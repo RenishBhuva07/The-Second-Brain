@@ -5,7 +5,9 @@ import { TopicCard } from '@/components/notes/TopicCard';
 import { categories } from '@/data/categories';
 import { getTopicsForCategory, getRecentlyAddedTopics, libraryStats, libraryTopics } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
+import { useRevision } from '@/context/RevisionContext';
 import { useSearch } from '@/context/SearchContext';
+import { RevisionOverview } from '@/components/revision/RevisionOverview';
 import { formatRelativeTime } from '@/lib/format';
 import { getReadingProgress } from '@/lib/readingProgress';
 import type { Topic } from '@/types/content';
@@ -24,6 +26,7 @@ function todayLabel(): string {
 
 export function DashboardPage() {
   const { bookmarks, recent, isBookmarked, toggleBookmark } = useUserData();
+  const { overviewStats } = useRevision();
   const { openSearch } = useSearch();
 
   const stats = [
@@ -117,6 +120,9 @@ export function DashboardPage() {
           </div>
         </section>
       )}
+
+      {/* Revision Tracker Overview */}
+      <RevisionOverview stats={overviewStats} />
 
       <section aria-labelledby="technology-categories" className="mt-12">
         <div className="mb-5 flex items-center justify-between">

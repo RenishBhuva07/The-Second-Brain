@@ -10,9 +10,12 @@ import { getCategory } from '@/data/categories';
 import { getAdjacentTopics, getTopic, libraryTopics } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
 import { useSettings } from '@/context/SettingsContext';
+import { useRevision } from '@/context/RevisionContext';
+import { RevisionAction } from '@/components/revision/RevisionAction';
+import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { formatDate } from '@/lib/format';
 import { saveReadingProgress } from '@/lib/readingProgress';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 const WIDTH_CLASS: Record<string, string> = {
   narrow: 'max-w-3xl',
@@ -33,10 +36,13 @@ function TopicView({ slug }: { slug: string }) {
   const topic = getTopic(slug)!;
   const { isBookmarked, toggleBookmark, recordView } = useUserData();
   const { settings } = useSettings();
+  const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
   const progress = useReadingProgress();
   const category = getCategory(topic.meta.category);
   const { previous, next } = getAdjacentTopics(slug);
   const bookmarked = isBookmarked(slug);
+  const revisionInfo = getTopicRevisions(slug);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
   const content = <topic.Content />;
   const tocItems = useTableOfContents(content);
@@ -98,6 +104,16 @@ function TopicView({ slug }: { slug: string }) {
                 {bookmarked ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
                 {bookmarked ? 'Bookmarked' : 'Bookmark'}
               </button>
+
+              <div className="sm:ml-auto">
+                <RevisionAction
+                  topicSlug={slug}
+                  topicTitle={topic.meta.title}
+                  revisionCount={revisionInfo.revisionCount}
+                  onRevise={markAsRevised}
+                  onOpenHistory={() => setHistoryModalOpen(true)}
+                />
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
@@ -113,6 +129,14 @@ function TopicView({ slug }: { slug: string }) {
           <div className="brain-prose notely-prose">
             <MDXProvider components={mdxComponents}>{content}</MDXProvider>
           </div>
+
+          <RevisionHistoryModal
+            isOpen={historyModalOpen}
+            onClose={() => setHistoryModalOpen(false)}
+            revisionInfo={revisionInfo}
+            topicTitle={topic.meta.title}
+            onDeleteRevision={(revId) => deleteRevision(slug, revId)}
+          />
 
           {topic.meta.related && (
             <nav aria-label="Related topics" className="mt-14">

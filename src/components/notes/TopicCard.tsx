@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, Clock, Code2 } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Clock, Code2, RotateCcw } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatDate } from '@/lib/format';
+import { useRevision } from '@/context/RevisionContext';
 import type { Topic } from '@/types/content';
 
 interface TopicCardProps {
@@ -14,6 +15,8 @@ interface TopicCardProps {
 
 export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: TopicCardProps) {
   const category = getCategory(topic.meta.category);
+  const { getTopicRevisions } = useRevision();
+  const revisionInfo = getTopicRevisions(topic.meta.slug);
   return (
     <motion.article
       initial={{ opacity: 0, y: 14 }}
@@ -29,15 +32,26 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
         >
           {category?.title ?? topic.meta.category}
         </Link>
-        <button
-          type="button"
-          onClick={() => onToggleBookmark(topic.meta.slug)}
-          aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
-          aria-pressed={bookmarked}
-          className={`rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}
-        >
-          {bookmarked ? <BookmarkCheck className="h-[18px] w-[18px]" /> : <Bookmark className="h-[18px] w-[18px]" />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {revisionInfo.revisionCount > 0 && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent shadow-xs"
+              title={`Revised ${revisionInfo.revisionCount} ${revisionInfo.revisionCount === 1 ? 'time' : 'times'}`}
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>{revisionInfo.revisionCount} {revisionInfo.revisionCount === 1 ? 'rev' : 'revs'}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => onToggleBookmark(topic.meta.slug)}
+            aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
+            aria-pressed={bookmarked}
+            className={`rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}
+          >
+            {bookmarked ? <BookmarkCheck className="h-[18px] w-[18px]" /> : <Bookmark className="h-[18px] w-[18px]" />}
+          </button>
+        </div>
       </div>
 
       <Link to={`/notes/${topic.meta.slug}`} className="block">
@@ -74,6 +88,8 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
 
 export function TopicRow({ topic, bookmarked, onToggleBookmark }: Omit<TopicCardProps, 'index'>) {
   const category = getCategory(topic.meta.category);
+  const { getTopicRevisions } = useRevision();
+  const revisionInfo = getTopicRevisions(topic.meta.slug);
   return (
     <article className="group relative flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition-shadow duration-300 hover:shadow-lift sm:px-5">
       <span
@@ -93,6 +109,15 @@ export function TopicRow({ topic, bookmarked, onToggleBookmark }: Omit<TopicCard
       >
         {category?.title}
       </span>
+      {revisionInfo.revisionCount > 0 && (
+        <span
+          className="hidden shrink-0 items-center gap-1 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent md:inline-flex"
+          title={`Revised ${revisionInfo.revisionCount} times`}
+        >
+          <RotateCcw className="h-3 w-3" />
+          {revisionInfo.revisionCount} {revisionInfo.revisionCount === 1 ? 'rev' : 'revs'}
+        </span>
+      )}
       <span className="hidden w-20 shrink-0 text-right text-xs text-muted md:inline">{topic.meta.readingTime} min</span>
       <button
         type="button"
