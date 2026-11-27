@@ -85,6 +85,15 @@ export function getTopicsForCategory(categorySlug: string): Topic[] {
   return libraryTopics.filter((topic) => topic.meta.category === categorySlug);
 }
 
+export function getCategoryStats(categorySlug: string) {
+  const topics = getTopicsForCategory(categorySlug);
+  return {
+    topicsCount: topics.length,
+    totalReadingTime: topics.reduce((acc, t) => acc + (t.meta.readingTime || 0), 0),
+    codeExamples: topics.reduce((acc, t) => acc + (t.codeExamples || 0), 0),
+  };
+}
+
 export function getAdjacentTopics(slug: string): { previous?: Topic; next?: Topic } {
   const index = libraryTopics.findIndex((topic) => topic.meta.slug === slug);
   return {

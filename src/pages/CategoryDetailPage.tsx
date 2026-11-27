@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, FolderTree, Layers } from 'lucide-react';
-import { Breadcrumbs, EmptyState, PageHeader } from '@/components/ui/PageHeader';
+import { ArrowRight, Layers } from 'lucide-react';
+import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { getCategory, categories } from '@/data/categories';
 import { getTopicsForCategory } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
+import { CategoryHero } from '@/components/categories/CategoryHero';
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const { isBookmarked, toggleBookmark } = useUserData();
   const category = slug ? getCategory(slug) : undefined;
 
@@ -20,6 +23,13 @@ export function CategoryDetailPage() {
   const ungrouped = topics.filter(
     (topic) => !topic.meta.subcategory || !category.subcategories.includes(topic.meta.subcategory),
   );
+
+  const displayedGroups = selectedSubcategory === 'all'
+    ? grouped
+    : grouped.filter((group) => group.subcategory === selectedSubcategory);
+
+  const showUngrouped = selectedSubcategory === 'all' && ungrouped.length > 0;
+
   const related = categories
     .filter((item) => item.slug !== category.slug)
     .filter((item) => item.subcategories.some((subcategory) => category.subcategories.includes(subcategory)))
@@ -30,32 +40,12 @@ export function CategoryDetailPage() {
     <div className="mx-auto max-w-6xl">
       <Breadcrumbs items={[{ label: 'Categories', to: '/categories' }, { label: category.title }]} />
 
-      <header className="mb-12 overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-          <span
-            className="inline-flex shrink-0 rounded-2xl p-4"
-            style={{ backgroundColor: `${category.accent}1f`, color: category.accent }}
-          >
-            <category.icon className="h-8 w-8" aria-hidden="true" />
-          </span>
-          <div className="flex-1">
-            <h1 className="text-3xl font-bold tracking-tight text-ink">{category.title}</h1>
-            <p className="mt-2 max-w-2xl leading-relaxed text-muted">{category.description}</p>
-            <div className="mt-4 flex flex-wrap gap-4 text-sm text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                {topics.length} {topics.length === 1 ? 'topic' : 'topics'}
-              </span>
-              {category.subcategories.length > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <FolderTree className="h-4 w-4" aria-hidden="true" />
-                  {category.subcategories.join(' · ')}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
+      <CategoryHero
+        category={category}
+        topics={topics}
+        selectedSubcategory={selectedSubcategory}
+        onSelectSubcategory={setSelectedSubcategory}
+      />
 
       {topics.length === 0 ? (
         <EmptyState
@@ -63,13 +53,30 @@ export function CategoryDetailPage() {
           title="No topics here yet"
           description="Notes for this category have not been added. New notes can be dropped into the content folder and they will appear here automatically."
         />
+      ) : displayedGroups.length === 0 && !showUngrouped ? (
+        <EmptyState
+          icon={Layers}
+          title={`No topics in "${selectedSubcategory}"`}
+          description="Try selecting a different subtopic above or click 'All' to browse all topics."
+        />
       ) : (
         <>
-          {grouped.map((group) => (
-            <TopicGroup key={group.subcategory} title={group.subcategory} topics={group.items} isBookmarked={isBookmarked} onToggleBookmark={toggleBookmark} />
+          {displayedGroups.map((group) => (
+            <TopicGroup
+              key={group.subcategory}
+              title={group.subcategory}
+              topics={group.items}
+              isBookmarked={isBookmarked}
+              onToggleBookmark={toggleBookmark}
+            />
           ))}
-          {ungrouped.length > 0 && (
-            <TopicGroup title={grouped.length > 0 ? 'More topics' : 'Topics'} topics={ungrouped} isBookmarked={isBookmarked} onToggleBookmark={toggleBookmark} />
+          {showUngrouped && (
+            <TopicGroup
+              title={grouped.length > 0 ? 'More topics' : 'Topics'}
+              topics={ungrouped}
+              isBookmarked={isBookmarked}
+              onToggleBookmark={toggleBookmark}
+            />
           )}
         </>
       )}
