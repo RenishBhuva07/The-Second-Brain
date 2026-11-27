@@ -1,0 +1,176 @@
+import { Navigate, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Tag } from 'lucide-react';
+import { MDXProvider } from '@mdx-js/react';
+import { Breadcrumbs } from '@/components/ui/PageHeader';
+import { mdxComponents } from '@/components/content/MdxComponents';
+import { TableOfContents, useActiveHeading, useTableOfContents } from '@/components/notes/TableOfContents';
+import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgress';
+import { getCategory } from '@/data/categories';
+import { getAdjacentTopics, getTopic, libraryTopics } from '@/lib/contentRegistry';
+import { useUserData } from '@/context/UserDataContext';
+import { useSettings } from '@/context/SettingsContext';
+import { formatDate } from '@/lib/format';
+import { saveReadingProgress } from '@/lib/readingProgress';
+import { useEffect } from 'react';
+
+const WIDTH_CLASS: Record<string, string> = {
+  narrow: 'max-w-3xl',
+  comfortable: 'max-w-4xl',
+  wide: 'max-w-5xl',
+};
+
+export function TopicPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const topic = slug ? getTopic(slug) : undefined;
+
+  if (!topic) return <Navigate to="/404" replace />;
+
+  return <TopicView key={topic.meta.slug} slug={topic.meta.slug} />;
+}
+
+function TopicView({ slug }: { slug: string }) {
+  const topic = getTopic(slug)!;
+  const { isBookmarked, toggleBookmark, recordView } = useUserData();
+  const { settings } = useSettings();
+  const progress = useReadingProgress();
+  const category = getCategory(topic.meta.category);
+  const { previous, next } = getAdjacentTopics(slug);
+  const bookmarked = isBookmarked(slug);
+
+  const content = <topic.Content />;
+  const tocItems = useTableOfContents(content);
+  const activeId = useActiveHeading(tocItems.map((item) => item.id));
+
+  useEffect(() => {
+    recordView(slug);
+  }, [slug, recordView]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveReadingProgress(slug, progress), 400);
+    return () => window.clearTimeout(timer);
+  }, [slug, progress]);
+
+  return (
+    <>
+      <ReadingProgressBar progress={progress} />
+
+      <div className={`mx-auto flex w-full gap-12 ${WIDTH_CLASS[settings.readingWidth] ?? WIDTH_CLASS.comfortable}`}>
+        <article className="min-w-0 flex-1">
+          <Breadcrumbs
+            items={[
+              { label: 'Home', to: '/' },
+              { label: category?.title ?? 'Notes', to: `/categories/${topic.meta.category}` },
+              { label: topic.meta.title },
+            ]}
+          />
+
+          <header className="mb-10 border-b border-line pb-8">
+            <Link
+              to={`/categories/${topic.meta.category}`}
+              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold"
+              style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
+            >
+              {category?.title ?? topic.meta.category}
+              {topic.meta.subcategory ? ` · ${topic.meta.subcategory}` : ''}
+            </Link>
+
+            <h1 className="text-balance mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl">{topic.meta.title}</h1>
+            <p className="mt-3 max-w-2xl text-lg leading-relaxed text-muted">{topic.meta.description}</p>
+
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4" aria-hidden="true" />
+                {topic.meta.readingTime} min read
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                Updated {formatDate(topic.meta.updatedAt)}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleBookmark(slug)}
+                aria-pressed={bookmarked}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
+                  bookmarked ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
+                }`}
+              >
+                {bookmarked ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+                {bookmarked ? 'Bookmarked' : 'Bookmark'}
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {topic.meta.tags.map((tag) => (
+                <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-1 text-xs font-medium text-muted">
+                  <Tag className="h-3 w-3" aria-hidden="true" />
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </header>
+
+          <div className="brain-prose notely-prose">
+            <MDXProvider components={mdxComponents}>{content}</MDXProvider>
+          </div>
+
+          {topic.meta.related && (
+            <nav aria-label="Related topics" className="mt-14">
+              <h2 className="mb-4 text-lg font-bold text-ink">Related concepts</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {topic.meta.related
+                  .map((relatedSlug) => libraryTopics.find((item) => item.meta.slug === relatedSlug))
+                  .filter((item): item is NonNullable<typeof item> => item !== undefined)
+                  .map((related) => (
+                    <Link
+                      key={related.meta.slug}
+                      to={`/notes/${related.meta.slug}`}
+                      className="group rounded-xl border border-line bg-surface px-4 py-3 shadow-soft transition hover:border-accent/40"
+                    >
+                      <p className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent">
+                        {related.meta.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-muted">{related.meta.description}</p>
+                    </Link>
+                  ))}
+              </div>
+            </nav>
+          )}
+
+          <nav aria-label="Topic navigation" className="mt-8 grid gap-4 border-t border-line pt-8 sm:grid-cols-2">
+            {previous ? (
+              <Link
+                to={`/notes/${previous.meta.slug}`}
+                className="group rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+              >
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Previous
+                </span>
+                <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{previous.meta.title}</span>
+              </Link>
+            ) : (
+              <span />
+            )}
+            {next && (
+              <Link
+                to={`/notes/${next.meta.slug}`}
+                className="group rounded-2xl border border-line bg-surface p-4 text-right shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+              >
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                  Next
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{next.meta.title}</span>
+              </Link>
+            )}
+          </nav>
+        </article>
+
+        <aside className="sticky top-12 hidden h-fit w-60 shrink-0 py-2 xl:block" aria-label="Reading helpers">
+          <TableOfContents items={tocItems} activeId={activeId} />
+        </aside>
+      </div>
+    </>
+  );
+}

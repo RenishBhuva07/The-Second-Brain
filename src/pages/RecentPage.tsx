@@ -1,0 +1,82 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { History, Library } from 'lucide-react';
+import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
+import { useUserData } from '@/context/UserDataContext';
+import { libraryTopics } from '@/lib/contentRegistry';
+import { formatRelativeTime } from '@/lib/format';
+import { getCategory } from '@/data/categories';
+import { getReadingProgress } from '@/lib/readingProgress';
+
+export function RecentPage() {
+  const { recent } = useUserData();
+
+  const entries = useMemo(
+    () =>
+      recent
+        .map((entry) => {
+          const topic = libraryTopics.find((item) => item.meta.slug === entry.slug);
+          if (!topic) return null;
+          return { topic, viewedAt: entry.viewedAt, progress: getReadingProgress()[entry.slug] ?? 0 };
+        })
+        .filter((entry): entry is { topic: (typeof libraryTopics)[number]; viewedAt: number; progress: number } => entry !== null),
+    [recent],
+  );
+
+  return (
+    <div className="mx-auto max-w-4xl">
+      <PageHeader
+        eyebrow="Pick up where you left off"
+        title="Recently Viewed"
+        description="Your reading history on this device, newest first."
+      />
+
+      {entries.length === 0 ? (
+        <EmptyState
+          icon={History}
+          title="Nothing read yet"
+          description="Open any note and it will show up here so you can easily return to it."
+          action={
+            <Link
+              to="/notes"
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-canvas transition hover:opacity-90"
+            >
+              <Library className="h-4 w-4" aria-hidden="true" />
+              Start reading
+            </Link>
+          }
+        />
+      ) : (
+        <ol className="space-y-3">
+          {entries.map(({ topic, viewedAt, progress }) => {
+            const category = getCategory(topic.meta.category);
+            return (
+              <li key={topic.meta.slug}>
+                <Link
+                  to={`/notes/${topic.meta.slug}`}
+                  className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift sm:px-5"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-10 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: category?.accent ?? '#8067F5' }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-ink transition-colors group-hover:text-accent">{topic.meta.title}</p>
+                    <p className="mt-0.5 text-sm text-muted">
+                      {category?.title} · {formatRelativeTime(viewedAt)}
+                    </p>
+                    <div className="mt-2 h-1 max-w-48 overflow-hidden rounded-full bg-surface-2">
+                      <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(progress * 100)}%` }} />
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs text-muted">{Math.round(progress * 100)}% read</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}

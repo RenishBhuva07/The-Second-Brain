@@ -1,0 +1,70 @@
+export const meta = {
+  slug: 'react-usememo-usecallback',
+  title: 'useMemo and useCallback',
+  category: 'react',
+  subcategory: 'Hooks',
+  description: 'What memoization actually caches, when it pays off, and when it is pure noise.',
+  tags: ['React', 'Hooks', 'Performance'],
+  readingTime: 7,
+  createdAt: '2026-11-15',
+  updatedAt: '2026-11-15',
+  order: 3,
+};
+
+## Both hooks cache a value between renders
+
+<code>useMemo</code> caches a <em>computed value</em>; <code>useCallback</code> caches a <em>function identity</em>. They are the same mechanism — in fact <code>useCallback(fn, deps)</code> is <code>useMemo(() =&gt; fn, deps)</code>.
+
+<Callout type="remember" title="Objects and functions are compared by reference">
+<code>{'{'}a: 1{'}'} === {'{'}a: 1{'}'}</code> is false. Every render creates fresh object and function literals, so any dependency on them changes every time — that is the problem these hooks solve.
+</Callout>
+
+## The problem they solve
+
+<CodeBlock language="tsx" title="FilterList.tsx" showLineNumbers highlightLines={[4, 12]} annotations={{4: 'new array identity every render — defeats the dependency check', 12: 'new function identity every render — re-renders the memoized child'}} code={"function FilterList({ items, onSelect }) {\n  const [query, setQuery] = useState('');\n\n  const filtered = items.filter((item) => item.name.includes(query));\n\n  return (\n    <>\n      <input value={query} onChange={(event) => setQuery(event.target.value)} />\n      <MemoizedItemsList items={filtered} onSelect={onSelect} />\n    </>\n  );\n}"} />
+
+Typing in the input re-renders the component. <code>filtered</code> becomes a brand-new array and <code>onSelect</code> a brand-new function — so even a <code>React.memo</code> child re-renders anyway.
+
+## The fix
+
+<CodeBlock language="tsx" title="FilterList.tsx" showLineNumbers highlightLines={[4, 10]} annotations={{4: 'recomputes only when items or query change', 10: 'stable identity across renders'}} code={"function FilterList({ items, onSelect }) {\n  const [query, setQuery] = useState('');\n\n  const filtered = useMemo(\n    () => items.filter((item) => item.name.includes(query)),\n    [items, query],\n  );\n\n  const handleSelect = useCallback(\n    (item) => onSelect(item),\n    [onSelect],\n  );\n\n  return (\n    <>\n      <input value={query} onChange={(event) => setQuery(event.target.value)} />\n      <MemoizedItemsList items={filtered} onSelect={handleSelect} />\n    </>\n  );\n}"} />
+
+## When memoization is worth it
+
+<DataTable
+  headers={['Situation', 'Worth memoizing?', 'Why']}
+  rows={[
+    ['Genuinely expensive computation', 'Yes', 'Skips the recalculation entirely'],
+    ['Referential equality needed', 'Yes', 'Memo child or effect depends on identity'],
+    ['Simple arithmetic or map/filter on small data', 'No', 'Caching costs more than computing'],
+  ]}
+  highlightRows={[1]}
+/>
+
+<Callout type="warning" title="Do not sprinkle useMemo everywhere">
+Each hook caches memory and adds dependency maintenance. Measure or reason first: a <code>.filter()</code> over fifty items is cheaper than the memo machinery guarding it.
+</Callout>
+
+## A decision flow you can follow
+
+<FlowDiagram
+  title="Should I memoize this?"
+  chart={`
+flowchart TD
+    A["Value or function recreated each render"] --> B{"Is it expensive to compute?"}
+    B -- "Yes" --> Y["useMemo"]
+    B -- "No" --> C{"Does a memoized child or effect depend on its identity?"}
+    C -- "Yes" --> Z["useCallback / useMemo"]
+    C -- "No" --> N["Leave it alone"]
+`}
+  caption="If nothing consumes the identity, memoization is overhead without a benefit."
+/>
+
+<KeyTakeaways
+  items={[
+    'useMemo caches values, useCallback caches function identity — same mechanism.',
+    'They matter when identity is consumed: memo children, effect dependencies, context values.',
+    'Cheap computations do not benefit; caching has its own cost.',
+    'Fix the dependency list first; memoization is the second resort.',
+  ]}
+/>

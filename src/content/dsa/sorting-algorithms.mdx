@@ -1,0 +1,115 @@
+export const meta = {
+  slug: 'dsa-sorting-algorithms',
+  title: 'Sorting Algorithms',
+  category: 'dsa',
+  subcategory: 'Searching and Sorting',
+  description: 'Bubble, merge and quick sort — how they work, what they cost and which one you actually use.',
+  tags: ['Algorithms', 'Sorting', 'Complexity'],
+  readingTime: 9,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 2,
+};
+
+## Three strategies for ordering data
+
+Every general-purpose sort is either quadratic-but-simple, or divide-and-conquer. Seeing one of each side by side builds the right intuition for why algorithm choice matters.
+
+<ComparisonTable
+  title="The three classics"
+  columns={['Bubble sort', 'Merge sort', 'Quick sort']}
+  rows={[
+    { label: 'Time (average)', values: ['O(n²)', 'O(n log n)', 'O(n log n) average'] },
+    { label: 'Time (worst)', values: ['O(n²)', 'O(n log n)', 'O(n²) with bad pivots'] },
+    { label: 'Space', values: ['O(1)', 'O(n) for the merge buffer', 'O(log n) recursion'] },
+    { label: 'Strategy', values: ['Swap neighbours', 'Divide and merge', 'Partition around a pivot'] },
+  ]}
+/>
+
+## Bubble sort: the teaching sort
+
+<CodeBlock language="javascript" title="bubble-sort.js" showLineNumbers highlightLines={[3]} annotations={{3: 'after pass k, the last k items are final — inner loop shrinks'}} code={`function bubbleSort(items) {
+  for (let end = items.length - 1; end > 0; end--) {
+    for (let i = 0; i < end; i++) {
+      if (items[i] > items[i + 1]) {
+        [items[i], items[i + 1]] = [items[i + 1], items[i]];
+      }
+    }
+  }
+  return items;
+}`} />
+
+<Callout type="warning" title="Why nobody ships bubble sort">
+Each pass compares every adjacent pair: roughly n²/2 comparisons for n items. At one million items that is ~500 billion operations. It exists to teach swapping and invariants.
+</Callout>
+
+## Merge sort: guaranteed O(n log n)
+
+<FlowDiagram
+  title="Divide and merge"
+  chart={`
+flowchart TD
+    A["[38, 27, 43, 10]"] --> B["[38, 27]"]
+    A --> C["[43, 10]"]
+    B --> D["[38]"]
+    B --> E["[27]"]
+    C --> F["[43]"]
+    C --> G["[10]"]
+    D --> H["[27, 38]"]
+    E --> H
+    F --> I["[10, 43]"]
+    G --> I
+    H --> J["[10, 27, 38, 43]"]
+    I --> J
+`}
+  caption="Halve until trivial, then merge sorted halves. Halving gives log n levels; each level merges n items total."
+/>
+
+<CodeBlock language="javascript" title="merge-sort.js" showLineNumbers code={`function mergeSort(items) {
+  if (items.length <= 1) return items;
+
+  const mid = Math.floor(items.length / 2);
+  return merge(mergeSort(items.slice(0, mid)), mergeSort(items.slice(mid)));
+}
+
+function merge(left, right) {
+  const result = [];
+  let i = 0;
+  let j = 0;
+
+  while (i < left.length && j < right.length) {
+    result.push(left[i] <= right[j] ? left[i++] : right[j++]);
+  }
+  return [...result, ...left.slice(i), ...right.slice(j)];
+}`} />
+
+<Callout type="info" title="Merge sort is stable">
+Equal elements keep their original order because the merge prefers the left half on ties. Stability matters when sorting by one column after sorting by another.
+</Callout>
+
+## Quick sort: fast in practice
+
+<CodeBlock language="javascript" title="quick-sort.js" showLineNumbers highlightLines={[4]} annotations={{4: 'the pivot choice decides performance — bad pivots cause the O(n^2) worst case'}} code={`function quickSort(items) {
+  if (items.length <= 1) return items;
+
+  const pivot = items[items.length - 1];
+  const smaller = items.filter((item) => item < pivot);
+  const larger = items.filter((item) => item > pivot);
+
+  return [...quickSort(smaller), pivot, ...quickSort(larger)];
+}`} />
+
+## Sorting in real code
+
+<Callout type="remember" title="Built-in sort is the right answer 99% of the time">
+<code>array.sort()</code> uses an optimized hybrid (TimSort in V8). Write your own sort to learn; use the built-in to ship. And remember it needs a comparator for numbers: <code>sort((a, b) =&gt; a - b)</code>.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'Bubble sort is O(n²) and educational; merge sort is O(n log n) and stable.',
+    'Quick sort averages O(n log n) but degrades to O(n²) with poor pivots.',
+    'Merge sort trades O(n) memory for guaranteed performance and stability.',
+    'In production, use the built-in sort with a proper comparator.',
+  ]}
+/>

@@ -1,0 +1,63 @@
+export const meta = {
+  slug: 'typescript-generics',
+  title: 'TypeScript Generics',
+  category: 'typescript',
+  subcategory: 'Advanced Types',
+  description: 'Types as functions of types — writing one implementation that stays precise for every input shape.',
+  tags: ['TypeScript', 'Generics', 'Types'],
+  readingTime: 8,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 1,
+};
+
+## A type that is a placeholder
+
+A generic is a type parameter: the function declares "I will tell you the type later" and the compiler fills it in from the call site. The result is one implementation that stays fully typed for every input.
+
+<CodeBlock language="typescript" title="first.ts" showLineNumbers highlightLines={[1]} annotations={{1: 'T is filled in from the argument — string here'}} code={"function first<T>(items: T[]): T | undefined {\n  return items[0];\n}\n\nconst name = first(['Ada', 'Grace']);   // string | undefined\nconst count = first([1, 2, 3]);          // number | undefined"} />
+
+<Callout type="info" title="Why not any?">
+With <code>any</code>, the return type is <code>any</code> and autocomplete dies. With a generic, the compiler knows the exact type at each call site. Same code, vastly better safety.
+</Callout>
+
+## Constraints: T must be able to do something
+
+<CodeBlock language="typescript" title="keys.ts" showLineNumbers highlightLines={[1]} annotations={{1: 'T must be an object; K must be one of its keys'}} code={"function pluck<T, K extends keyof T>(items: T[], key: K): T[K][] {\n  return items.map((item) => item[key]);\n}\n\nconst users = [{ name: 'Ada' }, { name: 'Grace' }];\npluck(users, 'name');  // string[]\npluck(users, 'age');   // Error: \"age\" does not exist"} />
+
+<Annotation note="keyof T turns the shape of T into a union of its keys — the constraint is computed from the input type.">
+Constraints make generics precise instead of permissive.
+</Annotation>
+
+## Generic types you will meet everywhere
+
+<DataTable
+  headers={['Pattern', 'Signature', 'Where you have seen it']}
+  rows={[
+    ['Box', 'Box<T>', 'Promise<string>, Array<number>'],
+    ['React component', '(props: P) => JSX.Element', 'React.FC<Props>, useState<T>'],
+    ['Record', 'Record<K, V>', 'Typed dictionaries and maps'],
+    ['Partial', 'Partial<T>', 'Update payloads, patch objects'],
+  ]}
+/>
+
+## Building a reusable typed hook
+
+<CodeBlock language="typescript" title="useFetch.ts" showLineNumbers highlightLines={[1, 12]} annotations={{1: 'the caller names the response type once', 12: 'the generic flows through the whole hook'}} code={"function useFetch<T>(url: string) {\n  const [data, setData] = useState<T | null>(null);\n  const [loading, setLoading] = useState(true);\n\n  useEffect(() => {\n    let active = true;\n    fetch(url)\n      .then((response) => response.json() as Promise<T>)\n      .then((json) => {\n        if (active) setData(json);\n      })\n      .finally(() => setLoading(false));\n    return () => { active = false; };\n  }, [url]);\n\n  return { data, loading };\n}\n\nconst { data } = useFetch<User>('/api/me'); // data: User | null"} />
+
+## Utility types are generics
+
+<CodeBlock language="typescript" title="utilities.ts" showLineNumbers code={"type User = { id: string; name: string; email: string };\n\ntype PublicUser = Omit<User, 'email'>;      // { id, name }\ntype UpdatePayload = Partial<User>;          // all fields optional\ntype IdLookup = Record<string, User>;        // dictionary of users"} />
+
+<Callout type="warning" title="Do not abstract types too early">
+A generic with one concrete use is speculative. Introduce the type parameter when the second shape actually appears — inference will make the refactor trivial.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'Generics keep one implementation precise for every input type.',
+    'Constraints (extends) let the type parameter make promises about its shape.',
+    'keyof, Record and Partial are the everyday generic vocabulary.',
+    'Introduce a type parameter when the second concrete shape appears.',
+  ]}
+/>

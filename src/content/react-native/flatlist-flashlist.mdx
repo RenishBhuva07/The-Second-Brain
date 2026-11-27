@@ -1,0 +1,82 @@
+export const meta = {
+  slug: 'react-native-flatlist-flashlist',
+  title: 'FlatList vs FlashList',
+  category: 'react-native',
+  subcategory: 'Performance',
+  description: 'Why long lists drop frames, how recycling fixes it, and when FlashList is the right tool.',
+  tags: ['React Native', 'Performance', 'Lists'],
+  readingTime: 7,
+  createdAt: '2026-11-15',
+  updatedAt: '2026-11-15',
+  order: 2,
+};
+
+## The problem: rendering thousands of rows
+
+A naive <code>map</code> over 5,000 items creates 5,000 native views. Scrolling then has to move and paint all of them, which drops frames on any device.
+
+<ChartBlock
+  type="bar"
+  title="Memory by rendering strategy (illustrative)"
+  description="Memory footprint of rendering 1,000 simple rows, normalized to the naive approach. FlashList recycles row views, so memory stays roughly flat as the list grows."
+  data={[
+    { name: 'map (naive)', memory: 100 },
+    { name: 'FlatList', memory: 45 },
+    { name: 'FlashList', memory: 20 },
+  ]}
+  xKey="name"
+  series={[{ key: 'memory', label: 'Relative memory' }]}
+  yLabel="Relative memory"
+  note="Illustrative comparison to show the shape of the difference, not measured numbers."
+/>
+
+## FlatList: windowing
+
+FlatList only mounts rows near the viewport, which already fixes the worst problem. But each row that scrolls in is a **fresh** native view, created and destroyed constantly.
+
+<Callout type="warning" title="Why FlatList still jitters">
+Creating a view is expensive. During fast scrolls, rows appear faster than the platform can construct them — the blank cell flash. <code>getItemLayout</code>, <code>windowSize</code> and <code>initialNumToRender</code> help, but creation cost remains.
+</Callout>
+
+## FlashList: recycling
+
+FlashList reuses row views. When a cell scrolls off, its view is re-bound to the data of a new index instead of being destroyed and rebuilt.
+
+<FlowDiagram
+  title="View recycling"
+  chart={`
+flowchart LR
+    subgraph FlatList
+    A1["Row 12 view"] --> B1["Destroy"] --> C1["Create Row 13 view"]
+    end
+    subgraph FlashList
+    A2["Row 12 view"] --> B2["Rebind content"] --> C2["Becomes Row 13 view"]
+    end
+`}
+  caption="Recycling trades a destroy-and-create for a cheap re-bind."
+/>
+
+<Callout type="important" title="Recycling needs deterministic row heights">
+A recycled view takes the size of the cell it replaces. Variable heights without <code>estimatedItemSize</code> cause layout jumps. Give FlashList a good estimate per item type.
+</Callout>
+
+## Choosing between them
+
+<DataTable
+  headers={['Scenario', 'Recommendation']}
+  rows={[
+    ['Short lists (under ~20 rows)', 'map, or ScrollView — overhead not justified'],
+    ['Medium lists, simple rows', 'FlatList is fine'],
+    ['Long lists, fast scrolling', 'FlashList'],
+    ['Mixed item types', 'FlashList with item types and estimates'],
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'Never render long lists with map — mount cost scales linearly with data.',
+    'FlatList windows the data but recreates row views while scrolling.',
+    'FlashList recycles views, trading creation cost for a cheap rebind.',
+    'Recycling works best with predictable row sizes; give item type estimates.',
+  ]}
+/>

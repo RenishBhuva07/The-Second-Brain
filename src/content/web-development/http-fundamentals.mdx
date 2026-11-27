@@ -1,0 +1,93 @@
+export const meta = {
+  slug: 'web-development-http-fundamentals',
+  title: 'HTTP Fundamentals',
+  category: 'web-development',
+  subcategory: 'HTTP',
+  description: 'The request-response protocol underneath everything: methods, status codes, headers and statelessness.',
+  tags: ['HTTP', 'Web', 'Fundamentals'],
+  readingTime: 8,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 1,
+};
+
+## A stateless conversation
+
+Every HTTP interaction is an independent request and response. The server remembers nothing between them — statelessness is what makes load balancing, caching and scaling possible.
+
+<FlowDiagram
+  title="One request, end to end"
+  chart={`
+sequenceDiagram
+    participant B as Browser
+    participant S as Server
+    B->>S: GET /api/users HTTP/1.1
+    S-->>B: 200 OK, body: users JSON
+    B->>S: POST /api/users (body)
+    S-->>B: 201 Created, Location header
+`}
+  caption="Each exchange carries everything the server needs — headers, method, body."
+/>
+
+## The methods that matter
+
+<DataTable
+  headers={['Method', 'Meaning', 'Safe?', 'Idempotent?']}
+  rows={[
+    ['GET', 'Read a resource', 'Yes', 'Yes'],
+    ['POST', 'Create / process', 'No', 'No'],
+    ['PUT', 'Replace entirely', 'No', 'Yes'],
+    ['PATCH', 'Partial update', 'No', 'No'],
+    ['DELETE', 'Remove', 'No', 'Yes'],
+  ]}
+  caption="Safe means it does not change server state; idempotent means repeating it has no extra effect."
+/>
+
+## Status codes are the API's vocabulary
+
+<DataTable
+  headers={['Code', 'Meaning', 'You will see it when']}
+  rows={[
+    ['200', 'OK', 'The request worked'],
+    ['201', 'Created', 'A POST created a resource'],
+    ['301 / 302', 'Redirect', 'The resource moved'],
+    ['304', 'Not Modified', 'A cache is still valid'],
+    ['400', 'Bad Request', 'The client sent malformed data'],
+    ['401 / 403', 'Unauthenticated / Forbidden', 'Who or permission is the problem'],
+    ['404', 'Not Found', 'No such resource'],
+    ['429', 'Too Many Requests', 'Rate limit hit'],
+    ['500', 'Server Error', 'The server broke'],
+  ]}
+  highlightRows={[6]}
+/>
+
+<Callout type="warning" title="401 vs 403 — get this right">
+401 says "I do not know who you are" (authentication missing or invalid). 403 says "I know you, and you cannot do this" (authorization failed). Confusing them leaks security details to attackers.
+</Callout>
+
+## Headers carry the real payload
+
+<CodeBlock language="http" title="exchange.txt" showLineNumbers code={"GET /api/notes HTTP/1.1\nHost: secondbrain.app\nAuthorization: Bearer eyJhbG...\nAccept: application/json\n\nHTTP/1.1 200 OK\nContent-Type: application/json\nCache-Control: max-age=60\nETag: \"abc123\""} />
+
+<Annotation note="ETag lets the server answer 304 Not Modified — the body is skipped and the client keeps its copy.">
+<code>Cache-Control</code> and <code>ETag</code> are what make the web feel fast.
+</Annotation>
+
+## Statelessness and the workarounds
+
+<StepList
+  steps={[
+    { title: 'Cookies', description: 'The browser echoes a small state token on every request.' },
+    { title: 'Sessions', description: 'A session id in a cookie; the server keeps the state.' },
+    { title: 'Tokens (JWT)', description: 'The state is signed into the token the client carries.' },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'HTTP is stateless: every request is independent and self-describing.',
+    'Safe methods do not change state; idempotent methods can be repeated harmlessly.',
+    'Status code families: 2xx success, 3xx redirect, 4xx client error, 5xx server error.',
+    '401 is authentication, 403 is authorization — never swap them.',
+  ]}
+/>

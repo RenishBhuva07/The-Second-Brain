@@ -1,0 +1,100 @@
+export const meta = {
+  slug: 'dsa-time-complexity-big-o',
+  title: 'Time Complexity and Big O Notation',
+  category: 'dsa',
+  subcategory: 'Complexity',
+  description: 'How algorithms scale as input grows — reading Big O, comparing common classes and dropping constants.',
+  tags: ['Algorithms', 'Big O', 'Complexity'],
+  readingTime: 9,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  featured: true,
+  order: 1,
+};
+
+## Big O describes growth, not speed
+
+Big O notation answers: as the input grows, how does the work grow? It ignores constants and machine details on purpose — a fast O(n) algorithm beats a slow O(1) one on small inputs, but O(1) wins as n grows.
+
+<DataTable
+  headers={['Notation', 'Name', 'Growth as n doubles']}
+  rows={[
+    ['O(1)', 'Constant', 'Same work'],
+    ['O(log n)', 'Logarithmic', 'One extra step'],
+    ['O(n)', 'Linear', 'Doubles'],
+    ['O(n log n)', 'Linearithmic', 'Slightly more than doubles'],
+    ['O(n²)', 'Quadratic', 'Quadruples'],
+    ['O(2ⁿ)', 'Exponential', 'Infeasible quickly'],
+  ]}
+  caption="Memorize the order — it is the vocabulary for every complexity discussion."
+/>
+
+## Seeing growth, not guessing
+
+<ChartBlock
+  type="line"
+  title="Operations as input grows"
+  description="Comparing how many basic operations each complexity class needs as the input size increases."
+  data={[
+    { n: 10, constant: 1, log: 3.3, linear: 10, nlogn: 33, quadratic: 100 },
+    { n: 50, constant: 1, log: 5.6, linear: 50, nlogn: 282, quadratic: 2500 },
+    { n: 100, constant: 1, log: 6.6, linear: 100, nlogn: 664, quadratic: 10000 },
+    { n: 200, constant: 1, log: 7.6, linear: 200, nlogn: 1529, quadratic: 40000 },
+  ]}
+  xKey="n"
+  series={[
+    { key: 'constant', label: 'O(1)' },
+    { key: 'log', label: 'O(log n)' },
+    { key: 'linear', label: 'O(n)' },
+    { key: 'nlogn', label: 'O(n log n)' },
+    { key: 'quadratic', label: 'O(n²)' },
+  ]}
+  xLabel="Input size (n)"
+  yLabel="Operations"
+  note="The lines separate dramatically: O(n²) is 400x its starting cost at n=200, while O(log n) has barely moved."
+/>
+
+## Reading complexity from code
+
+<CodeBlock language="javascript" title="patterns.js" showLineNumbers code={"function first(items) {\n  return items[0];                      // O(1)\n}\n\nfunction printAll(items) {\n  items.forEach((item) => console.log(item)); // O(n)\n}\n\nfunction printPairs(items) {\n  for (const a of items) {              // n\n    for (const b of items) {            // x n -> O(n^2)\n      console.log(a, b);\n    }\n  }\n}"} />
+
+<Callout type="important" title="Nested independent loops multiply">
+Two nested loops over the same n give O(n²). Two sequential loops give O(2n), which simplifies to O(n) — constants are dropped in Big O.
+</Callout>
+
+## Dropping constants and small terms
+
+<FormulaBlock tex="O(2n + 10) = O(n)" caption="Constants and lower-order terms disappear — growth shape is what remains." />
+
+<Callout type="warning" title="Do not optimize before you know the shape">
+Dropping constants means Big O cannot tell you that one O(n) implementation is 10x faster than another. Use Big O to choose the right <em>approach</em>, benchmarks to tune the implementation.
+</Callout>
+
+## Logarithmic: the shape of halving
+
+<Annotation note="Halving the problem each step is what produces log n — the inverse of doubling.">
+Binary search is the canonical O(log n): each comparison throws away half the remaining data.
+</Annotation>
+
+<CodeBlock language="javascript" title="binary-search.js" showLineNumbers code={"function binarySearch(sorted, target) {\n  let low = 0;\n  let high = sorted.length - 1;\n\n  while (low <= high) {\n    const mid = Math.floor((low + high) / 2);\n    if (sorted[mid] === target) return mid;\n    if (sorted[mid] < target) low = mid + 1;\n    else high = mid - 1;\n  }\n  return -1; // O(log n) — one comparison per halving\n}"} />
+
+## Interview classics, compared
+
+<ComparisonTable
+  title="Finding one value in different structures"
+  columns={['Array (unsorted)', 'Sorted array', 'Hash map']}
+  rows={[
+    { label: 'Lookup', values: ['O(n) scan', 'O(log n) binary search', 'O(1) average'] },
+    { label: 'Insert', values: ['O(1) push', 'O(n) to keep sorted', 'O(1) average'] },
+    { label: 'Trade-off', values: ['Simple', 'Sorted maintenance', 'Memory for the hash'] },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'Big O measures growth shape as input grows, ignoring constants and hardware.',
+    'Nested independent loops multiply; sequential loops add.',
+    'Logarithmic complexity means the problem halves each step.',
+    'Use Big O to choose approaches; use benchmarks to tune implementations.',
+  ]}
+/>

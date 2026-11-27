@@ -1,0 +1,74 @@
+export const meta = {
+  slug: 'javascript-array-methods',
+  title: 'Array Methods',
+  category: 'javascript',
+  subcategory: 'Objects and Arrays',
+  description: 'map, filter, reduce and friends — the vocabulary that turns most loops into a single readable line.',
+  tags: ['JavaScript', 'Arrays', 'Fundamentals'],
+  readingTime: 8,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  order: 8,
+};
+
+## Methods that return new arrays
+
+The trio you will use daily all take a callback and leave the original array untouched.
+
+<CodeBlock language="javascript" title="trio.js" showLineNumbers code={"const prices = [100, 250, 40, 900];\n\nconst withTax = prices.map((price) => price * 1.2);     // transform each item\nconst affordable = prices.filter((price) => price < 300); // keep some items\nconst total = prices.reduce((sum, price) => sum + price, 0); // fold to one value"} />
+
+<ComparisonTable
+  title="map vs filter vs reduce"
+  columns={['map', 'filter', 'reduce']}
+  rows={[
+    { label: 'Returns', values: ['Same length, new values', 'A subset, same items', 'Any single value'] },
+    { label: 'Callback returns', values: ['The new item', 'true to keep, false to drop', 'The accumulator'] },
+    { label: 'Use when', values: ['Transforming every item', 'Selecting items', 'Summarizing or grouping'] },
+  ]}
+/>
+
+## reduce is a shape-shifter
+
+<CodeBlock language="javascript" title="reduce.js" showLineNumbers highlightLines={[6]} annotations={{6: 'the accumulator can be anything — an object here'}} code={"const orders = [\n  { item: 'keyboard', category: 'hardware', price: 90 },\n  { item: 'mouse', category: 'hardware', price: 40 },\n  { item: 'monitor', category: 'display', price: 300 },\n];\n\nconst byCategory = orders.reduce((groups, order) => {\n  groups[order.category] = (groups[order.category] ?? 0) + order.price;\n  return groups;\n}, {});\n// { hardware: 130, display: 300 }"} />
+
+<Callout type="remember" title="Always give reduce an initial value">
+Without the second argument, the first array item becomes the accumulator. With an empty array that throws <code>TypeError</code>. Passing an explicit initial value makes the intent and the output type obvious.
+</Callout>
+
+## Finding and checking
+
+<DataTable
+  headers={['Method', 'Returns', 'Stops early?']}
+  rows={[
+    ['find / findLast', 'The matching item or undefined', 'Yes'],
+    ['findIndex', 'Index or -1', 'Yes'],
+    ['some', 'true if any item matches', 'Yes'],
+    ['every', 'true if all items match', 'Yes'],
+    ['includes', 'true if the exact value exists', 'Yes'],
+  ]}
+/>
+
+<Callout type="warning" title="includes uses SameValueZero, indexOf uses strict equality">
+For <code>NaN</code>, <code>[NaN].includes(NaN)</code> is <code>true</code> but <code>[NaN].indexOf(NaN)</code> is <code>-1</code>. Prefer <code>includes</code> for presence checks.
+</Callout>
+
+## Immutable rebuilds
+
+<CodeBlock language="javascript" title="immutable.js" showLineNumbers code={"const items = ['a', 'b', 'c'];\n\nconst withoutB = items.filter((item) => item !== 'b');   // ['a', 'c']\nconst withD = [...items, 'd'];                            // ['a', 'b', 'c', 'd']\nconst replaced = items.map((item) => (item === 'b' ? 'B' : item));"} />
+
+<Annotation note="In React state, replacing the array instead of mutating it is what makes renders predictable.">
+Every one of these returns a new array and leaves <code>items</code> alone.
+</Annotation>
+
+<Callout type="danger" title="splice, sort and reverse mutate">
+<code>sort()</code> and <code>reverse()</code> change the original array. Copy first when you need immutability: <code>{'[...items].sort()'}</code> or <code>'items.toSorted()'</code>.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'map transforms, filter selects, reduce folds — all leave the original array untouched.',
+    'Always pass an initial value to reduce.',
+    'find, some and every stop at the first answer, so they are cheap.',
+    'sort, reverse and splice mutate; copy first when working with shared state.',
+  ]}
+/>

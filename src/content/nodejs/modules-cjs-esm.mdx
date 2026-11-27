@@ -1,0 +1,56 @@
+export const meta = {
+  slug: 'nodejs-modules-cjs-esm',
+  title: 'CommonJS and ES Modules',
+  category: 'nodejs',
+  subcategory: 'Modules',
+  description: 'require vs import — the history, the differences that still bite, and how modern Node resolves both.',
+  tags: ['Node.js', 'Modules', 'Fundamentals'],
+  readingTime: 6,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 2,
+};
+
+## Two module systems, one runtime
+
+CommonJS (<code>require</code>) shipped with Node in 2009. ES Modules (<code>import</code>) became the language standard in 2015 and reached stable Node support in 2019. Today both work, and understanding the differences prevents real bugs.
+
+<ComparisonTable
+  title="require vs import"
+  columns={['CommonJS', 'ES Modules']}
+  rows={[
+    { label: 'Loaded', values: ['Synchronously, at call time', 'Asynchronously, before code runs'] },
+    { label: 'Exports', values: ['An object you mutate', 'Fixed bindings, live-linked'] },
+    { label: 'Conditional loading', values: ['require() anywhere', 'Static imports only; dynamic import() for lazy'] },
+    { label: 'Top-level await', values: ['Not available', 'Supported in .mjs and type: module'] },
+  ]}
+/>
+
+## The syntax side by side
+
+<CodeBlock language="javascript" title="modules.js" showLineNumbers code={"// CommonJS\nconst { readFile } = require('node:fs/promises');\nmodule.exports = { readFile };\n\n// ES Modules\nimport { readFile } from 'node:fs/promises';\nexport { readFile };"} />
+
+<Callout type="info" title="How Node decides which system a file uses">
+Files ending in <code>.mjs</code> are always ES Modules, <code>.cjs</code> always CommonJS, and <code>.js</code> follows the nearest <code>package.json</code> — <code>"type": "module"</code> makes it ESM, otherwise CommonJS.
+</Callout>
+
+## The circular dependency trap
+
+<CodeBlock language="javascript" title="circular.js" showLineNumbers highlightLines={[6]} annotations={{6: 'a.js has not finished exporting yet — the binding is undefined right now'}} code={"// a.js\nconst { bValue } = require('./b');\nconsole.log('a loaded', bValue);\n\n// b.js\nconst { aValue } = require('./a'); // a.js is mid-load\nconsole.log('b loaded', aValue);"} />
+
+<Callout type="danger" title="Why the value is undefined">
+With circular requires, one module receives a half-finished exports object. ES Modules soften this with live bindings — the value appears once the exporting module finishes — but circular dependencies remain a design smell. Break the cycle by extracting shared code into a third module.
+</Callout>
+
+## Live bindings in ESM
+
+<CodeBlock language="javascript" title="live.js" showLineNumbers annotations={{6: 'counter.js changed count — the import sees the new value'}} code={"// counter.js\nexport let count = 0;\nexport function increment() { count += 1; }\n\n// main.js\nimport { count, increment } from './counter.js';\nincrement();\nconsole.log(count); // 1 — not a snapshot, a live link"} />
+
+<KeyTakeaways
+  items={[
+    'CommonJS loads synchronously and exports objects; ESM loads async with live bindings.',
+    'File extension and the nearest package.json type decide the module system.',
+    'Circular dependencies yield half-finished modules; extract shared code to break them.',
+    'Use import syntax for new code — it is the standard and enables static analysis.',
+  ]}
+/>

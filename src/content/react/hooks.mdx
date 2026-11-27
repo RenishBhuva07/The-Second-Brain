@@ -1,0 +1,60 @@
+export const meta = {
+  slug: 'react-hooks',
+  title: 'React Hooks',
+  category: 'react',
+  subcategory: 'Hooks',
+  description: 'useState, useEffect and custom hooks — the rules that make hooks work and the patterns worth memorizing.',
+  tags: ['React', 'Hooks', 'Fundamentals'],
+  readingTime: 9,
+  createdAt: '2026-11-15',
+  updatedAt: '2026-11-15',
+  featured: true,
+  order: 2,
+};
+
+## Hooks are just function calls with rules
+
+A hook is a function that lets a component use React features: state, effects, context. React identifies hooks by **call order** — the same hooks must run in the same order on every render. That single fact explains every rule of hooks.
+
+<Callout type="important" title="The two rules, and why they exist">
+Call hooks only at the top level (never in conditions or loops), and only from React functions. If hook #3 exists on one render and not the next, React associates state with the wrong slot — hence the rule.
+</Callout>
+
+## useState in practice
+
+<CodeBlock language="tsx" title="Counter.tsx" showLineNumbers highlightLines={[4, 7]} annotations={{4: 'functional update: safe when the next value depends on the previous', 7: 'batched: React groups these into one render'}} code={"function Counter() {\n  const [count, setCount] = useState(0);\n\n  const addThreeBroken = () => {\n    setCount(count + 1);\n    setCount(count + 1);\n    setCount(count + 1);\n    // count + 1 every time — reads the stale closure value\n  };\n\n  const addThree = () => {\n    setCount((current) => current + 1);\n    setCount((current) => current + 1);\n    setCount((current) => current + 1);\n  };\n\n  return <button onClick={addThree}>{count}</button>;\n}"} />
+
+<Callout type="danger" title="Stale closures are the #1 hook bug">
+State variables are snapshots of the current render. If new state depends on old state, always use the functional updater form.
+</Callout>
+
+## useEffect for synchronizing with the outside
+
+<DataTable
+  headers={['Dependency array', 'Runs when']}
+  rows={[
+    ['No array', 'After every render'],
+    ['[]', 'After the first render only'],
+    ['[a, b]', 'After the first render, and whenever a or b changes'],
+  ]}
+  caption="The effect runs after paint; the cleanup of the previous run happens before the next one."
+/>
+
+<CodeBlock language="tsx" title="Chat.tsx" showLineNumbers highlightLines={[7, 11]} annotations={{7: 'setup per roomId change', 11: 'cleanup prevents duplicate connections'}} code={"function Chat({ roomId }) {\n  const [messages, setMessages] = useState([]);\n\n  useEffect(() => {\n    const connection = createConnection(roomId);\n    connection.on('message', setMessages);\n    connection.connect();\n\n    return () => {\n      connection.disconnect();\n    };\n  }, [roomId]);\n\n  return <MessageList messages={messages} />;\n}"} />
+
+## Custom hooks: extracting logic, not elements
+
+<CodeBlock language="tsx" title="useLocalStorage.ts" showLineNumbers code={"function useLocalStorage<T>(key: string, initial: T) {\n  const [value, setValue] = useState<T>(() => {\n    const saved = window.localStorage.getItem(key);\n    return saved ? (JSON.parse(saved) as T) : initial;\n  });\n\n  useEffect(() => {\n    window.localStorage.setItem(key, JSON.stringify(value));\n  }, [key, value]);\n\n  return [value, setValue] as const;\n}"} />
+
+<Callout type="info" title="A custom hook is state logic with a name">
+If it returns JSX it is a component; if it uses hooks and returns data it is a custom hook. Naming it <code>use...</code> is not cosmetic — it lets the linter enforce the rules of hooks inside it.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'React tracks hooks by call order; that is the reason for the rules of hooks.',
+    'State is a snapshot per render; functional updates avoid stale values.',
+    'The dependency array is the sync schedule; cleanup runs before every re-run.',
+    'Custom hooks reuse stateful logic, not markup.',
+  ]}
+/>

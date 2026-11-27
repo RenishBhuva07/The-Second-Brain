@@ -1,0 +1,62 @@
+export const meta = {
+  slug: 'javascript-scope',
+  title: 'Scope',
+  category: 'javascript',
+  subcategory: 'Functions and Scope',
+  description: 'Where variables live and how the engine finds them — function scope, block scope and the scope chain.',
+  tags: ['JavaScript', 'Fundamentals', 'Scope'],
+  readingTime: 6,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  order: 6,
+};
+
+## Scope is the rulebook for looking up names
+
+Scope answers one question: when I write <code>themeColor</code>, which variable am I referring to? JavaScript resolves names by walking outward through nested environments, from the innermost block to the global scope.
+
+<FlowDiagram
+  title="The scope chain lookup"
+  chart={`
+flowchart TD
+    A["Use themeColor inside innerFunction"] --> B{"Declared in the function?"}
+    B -- "Yes" --> C["Use it"]
+    B -- "No" --> D{"Declared in the block?"}
+    D -- "Yes" --> C
+    D -- "No" --> E{"Declared in the module / global?"}
+    E -- "Yes" --> C
+    E -- "No" --> F["ReferenceError"]
+`}
+  caption="The engine walks the chain outward and stops at the first match."
+/>
+
+## Function scope vs block scope
+
+<CodeBlock language="javascript" title="scope.js" showLineNumbers highlightLines={[2, 8]} annotations={{2: 'var leaks out of the block', 8: 'let stays inside the block'}} code={"if (true) {\n  var withVar = 'visible outside';\n}\n\nconsole.log(withVar); // 'visible outside'\n\nif (true) {\n  let withLet = 'block only';\n}\n\nconsole.log(withLet); // ReferenceError"} />
+
+<Callout type="important" title="let and const are block-scoped">
+Since ES6, <code>let</code> and <code>const</code> belong to the nearest enclosing block — any <code>{ }</code> pair. This is one of the strongest arguments for using them by default: variables behave where they are written.
+</Callout>
+
+## Lexical scope is decided at definition time
+
+JavaScript uses **lexical** (static) scoping: a function can see the scopes of the place it was <em>defined</em>, not the place it is <em>called</em>.
+
+<CodeBlock language="javascript" title="lexical.js" showLineNumbers annotations={{7: 'called inside sayHi, but its scope is where it was defined'}} code={"function sayHi() {\n  const name = 'Renish';\n  return greet();\n}\n\nfunction greet() {\n  return `Hello, ${typeof name === 'undefined' ? 'stranger' : name}`;\n}\n\nconsole.log(sayHi()); // \"Hello, stranger\""} />
+
+<Callout type="danger" title="Why the name is undefined here">
+<code>greet</code> was defined at the top level, so its scope chain contains the global scope — not <code>sayHi</code>. Being called from inside <code>sayHi</code> changes nothing. This is exactly what closures <em>do</em> change: a function defined inside another keeps access to that environment.
+</Callout>
+
+## Nested function scope
+
+<CodeBlock language="javascript" title="nested.js" showLineNumbers code={"function levelOne() {\n  const a = 1;\n  return function levelTwo() {\n    const b = 2;\n    return function levelThree() {\n      return a + b; // 3 — sees both outer scopes\n    };\n  };\n}\n\nlevelOne()()(); // 3"} />
+
+<KeyTakeaways
+  items={[
+    'Scope is the set of rules the engine uses to resolve variable names.',
+    'Lookup walks outward: block, function, module, global.',
+    'let and const are block-scoped; var is function-scoped.',
+    'Scope is decided where a function is defined, not where it is called.',
+  ]}
+/>

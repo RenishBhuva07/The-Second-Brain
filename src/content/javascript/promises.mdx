@@ -1,0 +1,103 @@
+export const meta = {
+  slug: 'javascript-promises',
+  title: 'Promises',
+  category: 'javascript',
+  subcategory: 'Asynchronous JavaScript',
+  description: 'The promise object as a placeholder for a future value — states, chaining, and error handling that actually works.',
+  tags: ['JavaScript', 'Async', 'Promises'],
+  readingTime: 8,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  featured: true,
+  order: 3,
+};
+
+## A placeholder for a future value
+
+A **Promise** is an object representing the eventual completion of an asynchronous operation. Instead of passing callbacks into a function, you get a value back immediately that you can attach handlers to. The value may not exist yet, but the placeholder does.
+
+<ConceptCard term="The three states">
+Every promise is in exactly one state: <strong>pending</strong> while work is ongoing, <strong>fulfilled</strong> when it succeeds, or <strong>rejected</strong> when it fails. Once it settles, the state is final — a promise never goes back to pending.
+</ConceptCard>
+
+<FlowDiagram
+  title="Promise state machine"
+  chart={`
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Fulfilled: resolve(value)
+    Pending --> Rejected: reject(error)
+    Fulfilled --> [*]
+    Rejected --> [*]
+`}
+  caption="Settling is a one-way door: a fulfilled or rejected promise is locked forever."
+/>
+
+## Chaining instead of nesting
+
+Each <code>.then()</code> returns a new promise, which is what lets flat chains replace nested callbacks.
+
+<CodeBlock language="javascript" title="chain.js" showLineNumbers highlightLines={[5]} annotations={{5: 'returning a value passes it to the next .then'}} code={"fetchUserProfile(userId)\n  .then((profile) => fetchOrders(profile.id))\n  .then((orders) => orders.filter((order) => order.total > 0))\n  .then((recent) => renderOrders(recent))\n  .catch((error) => showError(error.message))\n  .finally(() => hideSpinner());"} />
+
+<Callout type="important" title="Values flow through the chain">
+Whatever a <code>.then()</code> callback returns — even a plain value or another promise — becomes the input of the next <code>.then()</code>. A returned promise is automatically unwrapped, which is how chaining async calls stays flat.
+</Callout>
+
+## Error handling rules
+
+<DataTable
+  headers={['Method', 'Runs when', 'Typical use']}
+  rows={[
+    ['then(onFulfilled)', 'The promise fulfilled', 'Transform the value'],
+    ['catch(onRejected)', 'Any earlier step was rejected', 'One handler for the whole chain'],
+    ['finally(callback)', 'The promise settled either way', 'Cleanup like hiding a spinner'],
+  ]}
+  align={['left', 'left', 'left']}
+/>
+
+<Callout type="warning" title="catch swallows the error">
+A <code>.catch()</code> in the middle of a chain resolves the chain with whatever it returns. Only add <code>catch</code> where you can genuinely recover — otherwise the error disappears and the chain keeps running with the wrong data.
+</Callout>
+
+## Running work in parallel
+
+<CodeBlock language="javascript" title="parallel.js" showLineNumbers annotations={{3: 'fails fast — rejects as soon as any input rejects'}} code={"const [user, config, posts] = await Promise.all([\n  fetchUser(),\n  fetchConfig(),\n  fetchPosts(),\n]);"} />
+
+<DataTable
+  headers={['Combinator', 'Settles when', 'Rejects when']}
+  rows={[
+    ['Promise.all', 'All fulfill', 'As soon as one rejects'],
+    ['Promise.allSettled', 'All settle', 'Never — you inspect each result'],
+    ['Promise.race', 'The first one settles', 'If the first settler rejected'],
+    ['Promise.any', 'The first fulfills', 'Only if every input rejects'],
+  ]}
+  caption="Pick the combinator that matches how much you care about individual failures."
+/>
+
+## From callbacks to promises
+
+<BeforeAfter
+  language="javascript"
+  beforeLabel="Callback style"
+  afterLabel="Promise style"
+  before={`getUser(id, (error, user) => {
+  if (error) return handleError(error);
+  getOrders(user, (error2, orders) => {
+    if (error2) return handleError(error2);
+    render(user, orders);
+  });
+});`}
+  after={`getUser(id)
+  .then((user) => getOrders(user))
+  .then((orders) => render(user, orders))
+  .catch(handleError);`}
+/>
+
+<KeyTakeaways
+  items={[
+    'A promise is a placeholder with three states: pending, fulfilled, rejected.',
+    'Settled is permanent — a promise can never change state twice.',
+    'Every .then returns a new promise, which is what keeps chains flat.',
+    'Promise.all fails fast; Promise.allSettled waits for every result including failures.',
+  ]}
+/>

@@ -1,0 +1,75 @@
+export const meta = {
+  slug: 'javascript-hoisting',
+  title: 'Hoisting',
+  category: 'javascript',
+  subcategory: 'Functions and Scope',
+  description: 'Why declarations are available before their line runs — and why const and let refuse to play along.',
+  tags: ['JavaScript', 'Fundamentals', 'Scope'],
+  readingTime: 6,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  order: 4,
+};
+
+## Declarations are registered before code runs
+
+Before executing a script, JavaScript scans it and registers every declaration. This is why a function can be called from a line above its own definition. Nothing physically "moves" — the engine simply already knows the declaration exists.
+
+<Callout type="insight" title="The useful mental model">
+Hoisting is not about moving code up. It is about <em>when</em> a binding is created, and <em>how it behaves</em> until its line of code actually executes. Different keywords behave differently at exactly that point.
+</Callout>
+
+## How each keyword behaves
+
+<DataTable
+  headers={['Declaration', 'Usable before its line?', 'Value before its line', 'Scope']}
+  rows={[
+    ['function', 'Yes, fully callable', 'The whole function', 'Enclosing block or function'],
+    ['var', 'Yes, no error', 'undefined', 'Enclosing function'],
+    ['let / const', 'No — ReferenceError', 'Uninitialized (temporal dead zone)', 'Enclosing block'],
+    ['class', 'No — ReferenceError', 'Uninitialized', 'Enclosing block'],
+  ]}
+  caption="The table reads as: can I touch this name before the line that declares it executes?"
+/>
+
+## var and the temporal dead zone
+
+<CodeBlock language="javascript" title="hoisting.js" showLineNumbers highlightLines={[1, 6]} annotations={{1: 'undefined, not an error — var is initialized immediately', 6: 'ReferenceError: the temporal dead zone ends only at line 7'}} code={"console.log(themeColor); // undefined\nvar themeColor = 'purple';\n\nconsole.log('code ran fine');\n\nconsole.log(themeSize); // ReferenceError\nlet themeSize = 'large';"} />
+
+<Callout type="warning" title="What the temporal dead zone is">
+Between the start of the block and the <code>let</code>/<code>const</code> line, the variable exists but is uninitialized. Reading it throws. This is deliberate: it catches bugs where you use a variable before assigning it, which <code>var</code> silently allowed with <code>undefined</code>.
+</Callout>
+
+## Function declarations vs function expressions
+
+<CodeBlock language="javascript" title="functions.js" showLineNumbers highlightLines={[1, 7]} annotations={{1: 'works — the declaration is hoisted completely', 7: 'TypeError — the variable is hoisted but holds nothing yet'}} code={"sayHello(); // \"Hello!\"\n\nfunction sayHello() {\n  console.log('Hello!');\n}\n\nshout(); // TypeError: shout is not a function\n\nvar shout = function () {\n  console.log('HELLO!');\n};"} />
+
+<Annotation note="A function declaration is hoisted as a complete, callable unit. A function expression only hoists the variable — the assignment happens on the line it is written.">
+The difference is <em>what</em> gets hoisted, not whether hoisting happens.
+</Annotation>
+
+<BeforeAfter
+  language="javascript"
+  beforeLabel="Risky — relies on hoisting"
+  afterLabel="Clear — define before use"
+  before={`start();
+
+function start() {
+  // fifty lines later,
+  // nobody knows why this works
+}`}
+  after={`function start() {
+  // ...
+}
+
+start();`}
+/>
+
+<KeyTakeaways
+  items={[
+    'Declarations are registered before execution; that is all hoisting means.',
+    'var is initialized with undefined; let and const stay uninitialized until their line runs.',
+    'Function declarations are fully hoisted, function expressions are not.',
+    'The temporal dead zone turns premature access into a loud error instead of a silent undefined.',
+  ]}
+/>

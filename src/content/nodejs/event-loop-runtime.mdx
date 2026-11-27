@@ -1,0 +1,93 @@
+export const meta = {
+  slug: 'nodejs-event-loop-runtime',
+  title: 'Node.js and Its Event Loop',
+  category: 'nodejs',
+  subcategory: 'Runtime',
+  description: 'Same event loop idea as the browser, different phases — and why one blocking call stalls every request.',
+  tags: ['Node.js', 'Runtime', 'Async'],
+  readingTime: 7,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 1,
+};
+
+## One server process, thousands of connections
+
+Node.js handles many concurrent connections on a single thread by never waiting: I/O is asynchronous, and callbacks are queued for later. The event loop is the machinery that keeps serving new requests while old ones wait on the disk or network.
+
+<FlowDiagram
+  title="A request that does not block"
+  chart={`
+sequenceDiagram
+    participant Client
+    participant Node as Node.js event loop
+    participant Disk
+    Client->>Node: GET /file
+    Node->>Disk: readFile (async)
+    Node-->>Client: (loop stays free for other requests)
+    Disk-->>Node: file contents
+    Node-->>Client: 200 with the file
+`}
+  caption="While the disk works, the loop keeps accepting other requests."
+/>
+
+## The phases
+
+<DataTable
+  headers={['Phase', 'What runs there']}
+  rows={[
+    ['timers', 'setTimeout and setInterval callbacks'],
+    ['pending callbacks', 'Some system-level I/O callbacks'],
+    ['poll', 'Most I/O callbacks; the loop may wait here'],
+    ['check', 'setImmediate callbacks'],
+    ['close callbacks', 'socket.on("close") and friends'],
+  ]}
+  caption="Microtasks (promises) drain between every phase transition."
+/>
+
+<Callout type="warning" title="setImmediate vs setTimeout inside I/O">
+Outside I/O the order is unspecified. Inside an I/O callback, <code>setImmediate</code> always runs before <code>setTimeout(fn, 0)</code> because the check phase comes before the next timers phase.
+</Callout>
+
+## The one rule that matters: never block
+
+<CodeBlock language="javascript" title="blocking.js" showLineNumbers code={"// This single line stalls EVERY request for 5 seconds:\nconst hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512');\n\n// The async version keeps the loop free:\ncrypto.pbkdf2(password, salt, 100000, 64, 'sha512', done);"} />
+
+<ChartBlock
+  type="line"
+  title="Requests served while one call blocks (illustrative)"
+  description="A synchronous 2-second call freezes all request handling. Asynchronous I/O keeps serving new requests throughout."
+  data={[
+    { second: 0, blocked: 0, async: 40 },
+    { second: 1, blocked: 0, async: 42 },
+    { second: 2, blocked: 0, async: 41 },
+    { second: 3, blocked: 0, async: 43 },
+  ]}
+  xKey="second"
+  series={[
+    { key: 'blocked', label: 'With a blocking call' },
+    { key: 'async', label: 'With async I/O' },
+  ]}
+  xLabel="Seconds"
+  yLabel="Requests handled"
+  note="Illustrative. The point is the shape: a blocking call flattens throughput to zero for its duration."
+/>
+
+## CPU-heavy work off the loop
+
+<StepList
+  steps={[
+    { title: 'Worker threads', description: 'worker_threads for CPU-bound tasks like hashing or image processing.' },
+    { title: 'Child processes', description: 'Isolate heavy or untrusted work in a separate process.' },
+    { title: 'Break the work up', description: 'Chunk large loops with setImmediate between pieces.' },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'Node serves concurrency with async I/O on a single thread, not with more threads per request.',
+    'The loop runs in phases; promises drain between phases.',
+    'One synchronous call stalls every request in the process.',
+    'CPU-heavy work belongs in worker threads or child processes.',
+  ]}
+/>

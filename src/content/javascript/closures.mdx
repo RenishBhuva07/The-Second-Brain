@@ -1,0 +1,98 @@
+export const meta = {
+  slug: 'javascript-closures',
+  title: 'JavaScript Closures',
+  category: 'javascript',
+  subcategory: 'Functions and Scope',
+  description: 'How functions remember the environment they were created in, and why that powers callbacks, modules and hooks.',
+  tags: ['JavaScript', 'Functions', 'Scope'],
+  readingTime: 8,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-15',
+  featured: true,
+  order: 1,
+};
+
+## What a closure actually is
+
+A **closure** is a function bundled together with the variables it captured from the place where it was defined. When the inner function is returned or passed elsewhere, it carries that environment with it — even though the outer function has already finished running.
+
+<QuoteBlock author="Kyle Simpson" source="You Don't Know JS">
+Closure is when a function is able to remember and access its lexical scope even when that function is executing outside its original scope.
+</QuoteBlock>
+
+## The classic counter example
+
+<CodeBlock language="javascript" title="counter.js" showLineNumbers highlightLines={[2]} annotations={{2: 'count lives in the outer scope, not inside makeCounter'}} code={"function makeCounter() {\n  let count = 0;\n\n  return function increment() {\n    count += 1;\n    return count;\n  };\n}\n\nconst first = makeCounter();\nconst second = makeCounter();\n\nfirst();  // 1\nfirst();  // 2\nsecond(); // 1 — a fresh, independent scope"} />
+
+<Callout type="important" title="Each call creates a new environment">
+Calling <code>makeCounter()</code> twice produces two independent <code>count</code> variables. Closures capture the environment at creation time, not a shared reference to some global state.
+</Callout>
+
+## Why the variable survives
+
+Normally, when a function finishes, its local variables become garbage. A closure changes this: if an inner function still references an outer variable, the JavaScript engine keeps that variable alive.
+
+<FlowDiagram
+  title="Life of a closure"
+  chart={`
+flowchart TD
+    A["makeCounter() is called"] --> B["A new scope with count = 0 is created"]
+    B --> C["Inner function is returned"]
+    C --> D["Outer function finishes"]
+    D --> E{"Is count still referenced?"}
+    E -- "Yes, by the inner function" --> F["Scope is kept alive"]
+    E -- "No references left" --> G["Scope is garbage collected"]
+`}
+  caption="The captured scope lives exactly as long as something can still reach it."
+/>
+
+## Real places closures show up
+
+<StepList steps={[
+  { title: 'Callbacks and event handlers', description: 'A click handler remembers the props and state from the render it was created in.' },
+  { title: 'Module patterns', description: 'Private variables are just outer-scope variables that only exposed functions can reach.' },
+  { title: 'Debounce and throttle', description: 'A timer id stored in the wrapper is shared across every call of the debounced function.' },
+  { title: 'React hooks', description: 'Each render creates a new closure over that render\u2019s props and state.' },
+]} />
+
+## A practical private-state pattern
+
+<CodeBlock language="javascript" title="bankAccount.js" showLineNumbers highlightLines={[1, 9]} annotations={{1: 'balance can never be touched from outside', 9: 'the only door into the private state'}} code={"function createAccount(startingBalance) {\n  let balance = startingBalance;\n\n  return {\n    deposit(amount) {\n      balance += amount;\n      return balance;\n    },\n    getBalance() {\n      return balance;\n    },\n  };\n}\n\nconst account = createAccount(100);\naccount.deposit(50);       // 150\nconsole.log(account.balance); // undefined — there is no direct access"} />
+
+<Callout type="warning" title="The loop and var trap">
+Closures capture <em>variables</em>, not values. Using <code>var</code> in a loop creates one shared variable for all iterations, so every callback sees the final value. <code>let</code> creates a fresh binding per iteration, which is why it fixes this classic bug.
+</Callout>
+
+<BeforeAfter
+  language="javascript"
+  beforeLabel="Broken — var shares one binding"
+  afterLabel="Fixed — let gives each iteration its own"
+  before={`for (var i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i));
+}
+// logs: 3, 3, 3`}
+  after={`for (let i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i));
+}
+// logs: 0, 1, 2`}
+/>
+
+## Closure vs scope at a glance
+
+<ComparisonTable
+  columns={['Scope', 'Closure']}
+  rows={[
+    { label: 'What it is', values: ['The set of rules for looking up names', 'A function plus the captured scope'] },
+    { label: 'Lifetime', values: ['Exists while the function runs', 'Lives as long as the function is reachable'] },
+    { label: 'Created by', values: ['Every function call', 'Every function definition'] },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'A closure is a function plus the variable environment where it was defined.',
+    'Captured variables stay alive as long as any function can still reach them.',
+    'Every call to an outer function creates an independent captured environment.',
+    'Closures capture variables, not copies of their values — the loop bug is the proof.',
+  ]}
+/>

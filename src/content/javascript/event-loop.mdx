@@ -1,0 +1,103 @@
+export const meta = {
+  slug: 'javascript-event-loop',
+  title: 'The JavaScript Event Loop',
+  category: 'javascript',
+  subcategory: 'Event Loop',
+  description: 'How JavaScript runs one thing at a time yet handles timers, network calls and user input without freezing.',
+  tags: ['JavaScript', 'Async', 'Event Loop'],
+  readingTime: 9,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-15',
+  featured: true,
+  order: 2,
+};
+
+## One thread, no waiting
+
+JavaScript runs your code on a **single thread**. It can only execute one piece of code at a time, yet browsers handle clicks, timers and network responses all day long. The trick is that the runtime does not wait for slow work — it schedules a callback and moves on. The **event loop** is the scheduler that keeps checking: is the call stack empty? If yes, run the next queued callback.
+
+<QuoteBlock>
+The event loop answers one question over and over: is the stack free? When it is, the next callback gets its turn.
+</QuoteBlock>
+
+## The pieces that work together
+
+<DataTable
+  headers={['Piece', 'What it does']}
+  rows={[
+    ['Call stack', 'Where the currently running code lives. One frame at a time.'],
+    ['Macrotask queue', 'Timers, UI events, I/O callbacks. One macrotask per loop turn.'],
+    ['Microtask queue', 'Promise reactions and queueMicrotask. Drained completely after each task.'],
+    ['Event loop', 'The coordinator that moves queued work onto the stack.'],
+  ]}
+  caption="Understanding the two queues is the key to predicting execution order."
+/>
+
+## Order of execution, step by step
+
+<StepList steps={[
+  { title: 'Run the current script', description: 'Synchronous code executes top to bottom on the call stack.' },
+  { title: 'Drain the microtask queue', description: 'Every settled promise callback runs before anything else — the queue is emptied completely.' },
+  { title: 'Take one macrotask', description: 'A timer or event callback runs on the stack.' },
+  { title: 'Drain microtasks again', description: 'After every single task, microtasks run to completion first.' },
+  { title: 'Render when needed', description: 'The browser may paint a frame, then the cycle repeats.' },
+]} />
+
+## Predict the output
+
+<CodeBlock language="javascript" title="order.js" showLineNumbers highlightLines={[9, 10, 11]} annotations={{9: 'microtask — runs before the timeout', 10: 'macrotask — waits for its delay and a free stack', 11: 'microtask, queued after the console.log promise'}} code={"console.log('script start');\n\nsetTimeout(() => console.log('timeout'), 0);\n\nPromise.resolve()\n  .then(() => console.log('promise'));\n\nqueueMicrotask(() => console.log('queued microtask'));\n\nconsole.log('script end');\n\n// script start\n// script end\n// promise\n// queued microtask\n// timeout"} />
+
+<Callout type="danger" title="setTimeout(fn, 0) does not mean run in 0ms">
+The delay only says how long to wait before the callback may <em>join</em> the macrotask queue. It still waits for the stack to empty and all microtasks to drain first. A busy loop delays it indefinitely.
+</Callout>
+
+## Microtasks always win
+
+<ChartBlock
+  type="bar"
+  title="Illustrative: which queue runs first after a task"
+  description="After each macrotask, the runtime drains every microtask before touching the next macrotask. Values show the order the callbacks execute in."
+  data={[
+    { name: 'Promise .then', order: 2 },
+    { name: 'queueMicrotask', order: 3 },
+    { name: 'setTimeout 0ms', order: 4 },
+    { name: 'setInterval tick', order: 5 },
+  ]}
+  xKey="name"
+  series={[{ key: 'order', label: 'Execution order' }]}
+  yLabel="Execution order"
+  note="Illustrative ordering for one loop turn. The rule that matters: microtasks fully drain after every task."
+/>
+
+## A blocking loop freezes everything
+
+<CodeBlock language="javascript" title="blocking.js" code={"// While this runs, no timer, click or network callback can execute.\nfunction blockForAWhile(seconds) {\n  const start = Date.now();\n  while (Date.now() - start < seconds * 1000) {\n    // burn CPU — the event loop cannot run anything else\n  }\n}\n\nblockForAWhile(3);\nconsole.log('nothing else ran for 3 seconds');"} />
+
+<Callout type="insight" title="Why this matters for React and Node">
+In React, expensive renders block user input exactly like this. In Node.js, one slow synchronous call stalls every incoming request. Heavy work belongs in chunks, workers, or async I/O.
+</Callout>
+
+## Mental model of one loop turn
+
+<FlowDiagram
+  title="One turn of the event loop"
+  chart={`
+flowchart TD
+    A["Run the current task"] --> B["Is the stack empty?"]
+    B -- "No" --> A
+    B -- "Yes" --> C["Drain the entire microtask queue"]
+    C --> D["Browser paints a frame if needed"]
+    D --> E["Take the oldest macrotask"]
+    E --> C
+`}
+  caption="Microtasks are not just prioritized — they are fully drained between every task."
+/>
+
+<KeyTakeaways
+  items={[
+    'JavaScript is single-threaded; the event loop provides the concurrency model.',
+    'Microtasks (promises) fully drain after every task, before any timer or event callback.',
+    'A setTimeout delay is a minimum wait to join the queue, not a guaranteed run time.',
+    'Synchronous blocking code freezes the whole loop, so keep heavy work off the main path.',
+  ]}
+/>

@@ -1,0 +1,77 @@
+export const meta = {
+  slug: 'react-reconciliation',
+  title: 'Reconciliation and Keys',
+  category: 'react',
+  subcategory: 'Rendering',
+  description: 'How React decides what to update, remount or reuse — and why the key prop is the most misused feature.',
+  tags: ['React', 'Rendering', 'Keys'],
+  readingTime: 7,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 5,
+};
+
+## The diffing rules
+
+Comparing two trees in full would be O(n³). React makes it fast with two assumptions:
+
+<StepList
+  steps={[
+    { title: 'Different element types produce different trees', description: 'A <div> becoming a <section> tears down the whole subtree and rebuilds it, state included.' },
+    { title: 'Lists are matched by key', description: 'Children in a list are compared by their key prop, not their position in the array.' },
+  ]}
+/>
+
+## Why index keys corrupt state
+
+<CodeBlock language="jsx" title="TodoList.jsx" showLineNumbers highlightLines={[3, 7]} annotations={{3: 'key is the position, not the identity of the item'}} code={"// Broken: key={index}\n{todos.map((todo, index) => (\n  <TodoItem key={index} todo={todo} />\n))}\n\n// Correct: key is stable per item\n{todos.map((todo) => (\n  <TodoItem key={todo.id} todo={todo} />\n))}"} />
+
+<FlowDiagram
+  title="What happens when the first item is removed"
+  chart={`
+flowchart TD
+    subgraph "key={index} — position based"
+    A1["Item 0 deleted"] --> B1["All rows shift up"]
+    B1 --> C1["Every key re-matches different data"]
+    C1 --> D1["Input state sticks to the wrong todo"]
+    end
+    subgraph "key={todo.id} — identity based"
+    A2["Item with id 7 deleted"] --> B2["Key 7 disappears"]
+    B2 --> C2["Other keys still match their data"]
+    C2 --> D2["State stays with the right todos"]
+    end
+`}
+  caption="Keys tell React which DOM nodes and state belong to which data."
+/>
+
+<Callout type="danger" title="The classic symptom">
+Text typed into the first input "jumps" to a different row after deleting an item. That is index keys: React matched the input to whatever now sits at position 0.
+</Callout>
+
+## When remounting is exactly what you want
+
+<Annotation note="A key change is the cleanest way to force a full reset of a subtree.">
+Sometimes you want a remount. Changing a component's key deliberately destroys and recreates it, resetting all internal state:
+
+<CodeBlock language="jsx" title="ResetOnUser.tsx" showLineNumbers code={"<UserProfile key={userId} userId={userId} />"} />
+</Annotation>
+
+## Reconciliation checklist
+
+<DataTable
+  headers={['Symptom', 'Likely cause', 'Fix']}
+  rows={[
+    ['State jumps between list rows', 'Index used as key', 'Use a stable unique id'],
+    ['Whole list remounts on filter', 'Wrapper element type changes', 'Keep the element type stable'],
+    ['Child never updates', 'Same key reused for different data', 'Key must be unique among siblings'],
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'React diffs by element type and key, not by full tree comparison.',
+    'A type change remounts the subtree; a key change remounts that item.',
+    'Index keys break state when list order changes — use stable ids.',
+    'Key changes are also a tool: use them to intentionally reset a component.',
+  ]}
+/>

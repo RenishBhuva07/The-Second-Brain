@@ -1,0 +1,76 @@
+export const meta = {
+  slug: 'react-useeffect',
+  title: 'useEffect Deep Dive',
+  category: 'react',
+  subcategory: 'Hooks',
+  description: 'What effects are for, how the dependency array schedules them, and the cleanup pattern that prevents bugs.',
+  tags: ['React', 'Hooks', 'useEffect'],
+  readingTime: 7,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  featured: true,
+  order: 4,
+};
+
+## Effects synchronize with systems outside React
+
+Rendering calculates UI. An **effect** runs <em>after</em> rendering to reach things React does not control: subscriptions, timers, the DOM, analytics. The name says it — you are synchronizing your component with an external system.
+
+<Callout type="important" title="If it has no external system, it probably is not an effect">
+Derived data belongs in render, not in effects. <code>const filtered = items.filter(...)</code> during render is simpler and avoids extra renders entirely.
+</Callout>
+
+## The dependency array is a schedule
+
+<DataTable
+  headers={['You write', 'React understands']}
+  rows={[
+    ['useEffect(fn)', 'Run after every render'],
+    ['useEffect(fn, [])', 'Run once after mount'],
+    ['useEffect(fn, [roomId])', 'Run on mount and whenever roomId changes'],
+  ]}
+/>
+
+## The full lifecycle of one effect
+
+<FlowDiagram
+  title="Effect lifecycle on dependency change"
+  chart={`
+flowchart TD
+    A["Render with roomId = 1"] --> B["Effect setup runs"]
+    B --> C["roomId changes to 2"]
+    C --> D["Cleanup of the roomId = 1 effect runs first"]
+    D --> E["New setup runs for roomId = 2"]
+    E --> F["Component unmounts"]
+    F --> G["Final cleanup runs"]
+`}
+  caption="Cleanup always runs before the next setup and once more on unmount."
+/>
+
+## A complete, correct effect
+
+<CodeBlock language="tsx" title="Presence.tsx" showLineNumbers highlightLines={[6, 10]} annotations={{6: 'setup: subscribe with the current roomId', 10: 'cleanup: undo the subscription before the next one starts'}} code={"function Presence({ roomId }) {\n  const [online, setOnline] = useState(false);\n\n  useEffect(() => {\n    const socket = connect(roomId);\n    socket.on('presence', setOnline);\n\n    return () => {\n      socket.disconnect();\n    };\n  }, [roomId]);\n\n  return <Badge status={online ? 'online' : 'offline'} />;\n}"} />
+
+<Callout type="danger" title="Missing cleanup means duplicated listeners">
+Forget the return and every roomId change stacks another live connection. The listener from the old effect still fires and sets state on an unmounted concept.
+</Callout>
+
+## Common mistakes
+
+<DataTable
+  headers={['Mistake', 'Fix']}
+  rows={[
+    ['Using an effect for derived state', 'Compute during render instead'],
+    ['Omitting a dependency to "stop re-running"', 'List every dependency; restructure if it runs too often'],
+    ['Async callback passed directly to useEffect', 'Define an async function inside and call it'],
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'Effects exist to synchronize with external systems, not to compute UI data.',
+    'The dependency array tells React when to re-run; cleanup runs before each re-run and on unmount.',
+    'Always return a cleanup for subscriptions, timers and connections.',
+    'Never lie in the dependency array — restructure the effect instead.',
+  ]}
+/>

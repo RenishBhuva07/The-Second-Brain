@@ -1,0 +1,92 @@
+export const meta = {
+  slug: 'javascript-variables-data-types',
+  title: 'Variables and Data Types',
+  category: 'javascript',
+  subcategory: 'Fundamentals',
+  description: 'The seven primitives, the objects, and how values are actually compared and copied in JavaScript.',
+  tags: ['JavaScript', 'Fundamentals', 'Types'],
+  readingTime: 7,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  order: 7,
+};
+
+## Primitives and objects
+
+JavaScript has exactly **seven primitive types** — values compared and copied by content — and everything else is an **object**, compared by reference.
+
+<DataTable
+  headers={['Primitive', 'Example', 'typeof result']}
+  rows={[
+    ['string', "'hello'", "'string'"],
+    ['number', '42, 3.14, NaN', "'number'"],
+    ['boolean', 'true / false', "'boolean'"],
+    ['undefined', 'undefined', "'undefined'"],
+    ['null', 'null', "'object' (historical bug)"],
+    ['symbol', 'Symbol("id")', "'symbol'"],
+    ['bigint', '9007199254740993n', "'bigint'"],
+  ]}
+  highlightRows={[4]}
+  caption="typeof null returning 'object' is a bug kept for backwards compatibility."
+/>
+
+<Callout type="warning" title="NaN is a number that equals nothing">
+<code>NaN</code> has type <code>number</code> but is the only value not equal to itself. Use <code>Number.isNaN(value)</code> to detect it — <code>value === NaN</code> is always false.
+</Callout>
+
+## Value vs reference
+
+<CodeBlock language="javascript" title="value-vs-reference.js" showLineNumbers highlightLines={[5]} annotations={{5: 'objects copy the reference, not the contents'}} code={"let a = 10;\nlet b = a;     // b gets its own copy of 10\nb = 20;\nconsole.log(a); // 10 — untouched\n\nconst first = { count: 1 };\nconst second = first;      // same object, two names\nsecond.count = 99;\nconsole.log(first.count);  // 99"} />
+
+<FlowDiagram
+  title="What assignment actually copies"
+  chart={`
+flowchart LR
+    subgraph Primitives
+    A["a = 10"] -->|"copies the value"| B["b = 10"]
+    end
+    subgraph Objects
+    C["list1 = ref#1"] -->|"copies the reference"| D["list2 = ref#1"]
+    end
+    D --> E["One shared object in memory"]
+`}
+  caption="Primitives duplicate the value; objects duplicate the address."
+/>
+
+## Copying objects safely
+
+<CodeBlock language="javascript" title="copies.js" showLineNumbers annotations={{1: 'shallow: nested objects are still shared', 5: 'deep clone: handles nesting, dates, maps'}} code={"const shallow = { ...original };\n\nconst deep = structuredClone(original);"} />
+
+<DataTable
+  headers={['Method', 'Depth', 'Notes']}
+  rows={[
+    ['Spread / Object.assign', 'Shallow', 'Top level only; nested objects stay shared'],
+    ['structuredClone', 'Deep', 'Built in; handles cycles, but not functions'],
+    ['JSON round-trip', 'Deep-ish', 'Loses functions, Dates, undefined — avoid'],
+  ]}
+/>
+
+## Truthy, falsy and equality
+
+<DataTable
+  headers={['Value', 'Boolean in a condition']}
+  rows={[
+    ['false, 0, "", null, undefined, NaN', 'falsy'],
+    ['"0", "false", " ", [], {}', 'truthy'],
+  ]}
+  highlightRows={[1]}
+  caption="Empty arrays and objects are truthy — a common surprise."
+/>
+
+<Callout type="insight" title="Use === and know the one exception">
+Strict equality never coerces types. The only exception is <code>null === undefined</code>, which is <code>false</code> — they are different types, but <code>null == undefined</code> is <code>true</code>. Prefer <code>===</code> everywhere.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'Seven primitives are compared by value; everything else is an object compared by reference.',
+    'typeof null === "object" is a historical quirk, not a rule.',
+    'Spread copies one level; structuredClone copies nested data.',
+    'Empty arrays and objects are truthy; NaN is falsy and equals nothing.',
+  ]}
+/>

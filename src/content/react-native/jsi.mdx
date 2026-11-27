@@ -1,0 +1,67 @@
+export const meta = {
+  slug: 'react-native-jsi',
+  title: 'JSI: The JavaScript Interface',
+  category: 'react-native',
+  subcategory: 'Architecture',
+  description: 'The C++ layer that replaced the bridge — how JavaScript holds and calls native objects directly.',
+  tags: ['React Native', 'JSI', 'Performance'],
+  readingTime: 7,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 3,
+};
+
+## A bridge replacement, not a bridge
+
+**JSI** is a lightweight C++ API that lets JavaScript code hold references to C++ (and therefore native) objects and invoke methods on them. No serialization, no queues, no JSON.
+
+<ComparisonTable
+  title="Bridge vs JSI"
+  columns={['The bridge', 'JSI']}
+  rows={[
+    { label: 'Data crossing', values: ['JSON serialized copies', 'Direct references to host objects'] },
+    { label: 'Timing', values: ['Asynchronous always', 'Synchronous when the API allows'] },
+    { label: 'Engine coupling', values: ['Worked with any JS engine but indirectly', 'Engine-agnostic C++ layer, used by Hermes and others'] },
+  ]}
+/>
+
+## What becomes possible
+
+<DataTable
+  headers={['Capability', 'Why JSI enables it']}
+  rows={[
+    ['Synchronous native calls', 'No queue between the JS thread and native code'],
+    ['Zero-copy large data', 'JS holds a reference instead of a serialized copy'],
+    ['JS-driven native hosts', 'Host objects expose native classes directly to JS'],
+    ['Custom renderers', 'Fabric uses the same mechanism to drive native views'],
+  ]}
+/>
+
+## Host objects: the core idea
+
+<CodeBlock language="typescript" title="host-object.ts" showLineNumbers annotations={{1: 'a native class exposed to JS through JSI'}} code={"// Conceptual shape — the implementation is C++\nclass ImageCache : public HostObject {\n  // JS sees: cache.get(key), cache.set(key, data)\n}\n\n// From JavaScript:\nconst cache = global.__ImageCache;\ncache.set('avatar', buffer); // direct call, no serialization"} />
+
+<Callout type="insight" title="Every new-architecture piece stands on JSI">
+TurboModules call native code through JSI. Fabric synchronizes rendering through JSI. Reanimated 2+ runs animations on the UI thread via JSI. Learn JSI and the rest of the architecture falls into place.
+</Callout>
+
+<FlowDiagram
+  title="Who talks to whom now"
+  chart={`
+flowchart TD
+    JS["Your JS code"] -->|"method call"| Host["JSI Host Object (C++)"]
+    Host --> Native["Native platform APIs"]
+    Host --> TM["TurboModules"]
+    Host --> Fabric["Fabric renderer"]
+`}
+  caption="JSI host objects are the front door for every direct JS-to-native interaction."
+/>
+
+<KeyTakeaways
+  items={[
+    'JSI is a C++ layer giving JS direct references to native objects.',
+    'It removes serialization and enables synchronous native calls.',
+    'Host objects are how native capabilities are exposed to JavaScript.',
+    'TurboModules, Fabric and modern Reanimated are all built on JSI.',
+  ]}
+/>

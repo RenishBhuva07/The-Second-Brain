@@ -1,0 +1,57 @@
+export const meta = {
+  slug: 'typescript-narrowing',
+  title: 'TypeScript Narrowing',
+  category: 'typescript',
+  subcategory: 'Fundamentals',
+  description: 'How the compiler follows your runtime checks and shrinks a union to exactly the type you are holding.',
+  tags: ['TypeScript', 'Types', 'Fundamentals'],
+  readingTime: 7,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 2,
+};
+
+## Unions are honest; code must handle every case
+
+A value typed <code>string | number</code> can be either. Narrowing is the compiler following your runtime checks — <code>typeof</code>, <code>in</code>, truthiness — and letting you use the specific type inside each branch.
+
+<CodeBlock language="typescript" title="narrow.ts" showLineNumbers highlightLines={[2, 4]} annotations={{2: 'inside this branch, value is a string', 4: 'here, it is a number'}} code={"function format(value: string | number) {\n  if (typeof value === 'string') return value.trim();\n  return value.toFixed(2);\n}"} />
+
+## Discriminated unions: narrowing by shape
+
+Give every member of a union a literal <code>kind</code> field and TypeScript narrows on it perfectly — the single most useful pattern in typed React and state machines.
+
+<CodeBlock language="typescript" title="state.ts" showLineNumbers highlightLines={[9]} annotations={{9: 'each branch gets the exact fields of that state'}} code={"type RequestState =\n  | { kind: 'idle' }\n  | { kind: 'loading' }\n  | { kind: 'success'; data: string[] }\n  | { kind: 'error'; message: string };\n\nfunction render(state: RequestState) {\n  switch (state.kind) {\n    case 'idle': return 'Start';\n    case 'loading': return 'Loading...';\n    case 'success': return state.data.join(', ');\n    case 'error': return state.message;\n  }\n}"} />
+
+<Callout type="important" title="No default case, and still exhaustive">
+Because every union member is handled, the switch compiles without a default. Add a fifth state later and TypeScript points at every switch that is now incomplete — the compiler found your bugs before you did.
+</Callout>
+
+## Truthiness, in and instanceof
+
+<DataTable
+  headers={['Check', 'Narrows to', 'Watch out for']}
+  rows={[
+    ['if (value)', 'Removes null, undefined, "", 0', '0 and "" are falsy but valid values'],
+    ['"prop" in obj', 'Objects that have that property', 'Only works on object types'],
+    ['value instanceof Date', 'Class instances', 'Not usable across realms for built-ins'],
+    ['Array.isArray(value)', 'any[]', 'Does not tell you the element type'],
+  ]}
+/>
+
+<Callout type="warning" title="The truthiness trap">
+<code>if (count)</code> narrows <code>count: number | undefined</code> but also rejects legitimate zeros. Prefer explicit checks: <code>if (count !== undefined)</code>.
+</Callout>
+
+## Type predicates for reuse
+
+<CodeBlock language="typescript" title="predicate.ts" showLineNumbers highlightLines={[1]} annotations={{1: 'the return type is a promise to the compiler'}} code={"function isNonNull<T>(value: T | null): value is T {\n  return value !== null;\n}\n\nconst ids = [1, null, 2, null].filter(isNonNull); // number[]"} />
+
+<KeyTakeaways
+  items={[
+    'Narrowing is the compiler following real runtime checks, not a cast.',
+    'Discriminated unions with a kind field give exhaustive, error-proof switches.',
+    'Be careful with truthiness checks — 0 and "" are falsy but real values.',
+    'Custom type predicates (value is T) make checks reusable.',
+  ]}
+/>

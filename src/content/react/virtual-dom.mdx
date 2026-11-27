@@ -1,0 +1,78 @@
+export const meta = {
+  slug: 'react-virtual-dom',
+  title: 'The Virtual DOM',
+  category: 'react',
+  subcategory: 'Rendering',
+  description: 'Why React keeps a lightweight copy of the UI in memory and what it actually buys you.',
+  tags: ['React', 'Rendering', 'Performance'],
+  readingTime: 6,
+  createdAt: '2026-11-15',
+  updatedAt: '2026-11-15',
+  featured: true,
+  order: 1,
+};
+
+## A description of the UI, not the UI itself
+
+The **virtual DOM** is a plain JavaScript object tree that describes what the interface should look like. When state changes, React builds a new description, compares it with the previous one, and applies only the differences to the real DOM.
+
+<QuoteBlock>
+The DOM is slow not because it is bad, but because touching it triggers layout and paint. React's deal is: tell me what the UI should be, and I will figure out the smallest set of changes.
+</QuoteBlock>
+
+## The full path from state to pixels
+
+<FlowDiagram
+  title="From state change to screen update"
+  chart={`
+flowchart LR
+    A["State changes"] --> B["Component function runs"]
+    B --> C["New virtual DOM tree"]
+    C --> D["Diff against previous tree"]
+    D --> E["Minimal real DOM updates"]
+    E --> F["Browser paints"]
+`}
+  caption="Rendering means calculating, not touching. The real DOM is only touched in step E."
+/>
+
+## Why not touch the real DOM directly
+
+<DataTable
+  headers={['Operation', 'Direct DOM', 'With React']}
+  rows={[
+    ['Update one text node', 'querySelector + manual mutation', 'Describe the new state; React patches the node'],
+    ['Update 100 items', '100 manual steps, or innerHTML rebuild', 'One diff pass, minimal patches'],
+    ['Keep UI consistent with data', 'Your responsibility, everywhere', "React's responsibility, always"],
+  ]}
+/>
+
+<Callout type="insight" title="The virtual DOM is an abstraction, not a performance magic trick">
+For a single small update, hand-written DOM code can be faster. What the virtual DOM buys is a <em>programming model</em>: you declare what the UI should look like for any state, and updates stay correct as the app grows.
+</Callout>
+
+## A diff you can predict
+
+<CodeBlock language="jsx" title="Greeting.jsx" showLineNumbers highlightLines={[5]} annotations={{5: 'same position and type: React updates text in place, no remount'}} code={"function Greeting({ name }) {\n  return <h1 className=\"title\">Hello, {name}</h1>;\n}\n\n// name: \"Ada\" -> \"Grace\"\n// React diffs: same <h1>, same class, only the text changed."} />
+
+<Callout type="warning" title="Changing the element type remounts the subtree">
+If the root element switches from <code>&lt;div&gt;</code> to <code>&lt;section&gt;</code>, React destroys the old tree and builds a new one — including losing child state. Keys and stable element types are what keep the diff cheap.
+</Callout>
+
+## Where the model goes from here
+
+<StepList
+  steps={[
+    { title: 'Virtual DOM diff', description: 'The classic model: rebuild the tree, diff, patch.' },
+    { title: 'React Compiler', description: 'Memoization becomes automatic at build time.' },
+    { title: 'React Server Components', description: 'Whole components run on the server and never ship their code to the browser.' },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'The virtual DOM is a JS description of the UI; real DOM updates are derived from diffs.',
+    'Rendering means calculating the new description, not touching the screen.',
+    'Same type and position means update in place; a type change means remount.',
+    'The value is the declarative model, not raw speed on tiny updates.',
+  ]}
+/>

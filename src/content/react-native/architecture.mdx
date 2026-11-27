@@ -1,0 +1,88 @@
+export const meta = {
+  slug: 'react-native-architecture',
+  title: 'React Native Architecture',
+  category: 'react-native',
+  subcategory: 'Architecture',
+  description: 'How JavaScript talks to native views — from the old bridge to the new architecture with JSI.',
+  tags: ['React Native', 'Mobile', 'Architecture'],
+  readingTime: 9,
+  createdAt: '2026-11-15',
+  updatedAt: '2026-11-15',
+  featured: true,
+  order: 1,
+};
+
+## Two worlds, one component tree
+
+React Native runs your interface as React, but the pixels come from real native views. Your JavaScript thread and the native world must communicate, and the design of that communication defines the whole architecture.
+
+<FlowDiagram
+  title="The old architecture: asynchronous bridge"
+  chart={`
+flowchart LR
+    JS["JS thread"] <-->|"Serialized JSON messages"| Bridge["The Bridge"]
+    Bridge <--> Native["Native thread"]
+    Native --> UI["Native views"]
+`}
+  caption="Every message was batched and serialized — asynchronous, but never immediate."
+/>
+
+## What the bridge cost
+
+<DataTable
+  headers={['Aspect', 'Old bridge', 'Consequence']}
+  rows={[
+    ['Data format', 'JSON strings', 'Serialization on every call'],
+    ['Timing', 'Asynchronous queues', 'No synchronous access when needed'],
+    ['Large data (images, arrays)', 'Copied across', 'Congestion, dropped frames'],
+  ]}
+/>
+
+<Callout type="danger" title="The bridge was the bottleneck">
+Fast native capabilities were capped by how quickly data could cross the bridge. Streaming, synchronous APIs and high-frequency updates were all awkward.
+</Callout>
+
+## The new architecture: direct, synchronous access
+
+<StepList
+  steps={[
+    { title: 'JSI — JavaScript Interface', description: 'A C++ layer letting JS hold references to native objects and call them directly, no serialization.' },
+    { title: 'TurboModules', description: 'Native modules load lazily and talk over JSI instead of the bridge.' },
+    { title: 'Fabric', description: 'The new renderer: the render pipeline runs in C++ and can work synchronously with the JS thread.' },
+    { title: 'Codegen', description: 'Generates the C++/native glue from typed JavaScript specs at build time.' },
+  ]}
+/>
+
+<FlowDiagram
+  title="The new architecture: JSI in the middle"
+  chart={`
+flowchart LR
+    JS["JS thread"] <-->|"Direct, synchronous calls"| JSI["JSI (C++)"]
+    JSI <--> TM["TurboModules"]
+    JSI <--> Fabric["Fabric renderer"]
+    Fabric --> UI["Native views"]
+`}
+  caption="JSI replaces the bridge as the meeting point. Everything else is built on top of it."
+/>
+
+## Old vs new at a glance
+
+<ComparisonTable
+  title="Bridge vs new architecture"
+  columns={['Old (bridge)', 'New (JSI)']}
+  rows={[
+    { label: 'Communication', values: ['Async JSON batches', 'Synchronous direct calls'] },
+    { label: 'Module loading', values: ['All at startup', 'Lazy via TurboModules'] },
+    { label: 'Type safety', values: ['Runtime only', 'Build-time Codegen from types'] },
+    { label: 'Blocking behaviour', values: ['Queues can congest', 'JS can be blocked intentionally and cheaply'] },
+  ]}
+/>
+
+<KeyTakeaways
+  items={[
+    'React Native always had two worlds: JS and native views; architecture is the road between them.',
+    'The old bridge serialized JSON asynchronously and capped performance.',
+    'JSI gives JS direct synchronous access to native code; TurboModules and Fabric build on it.',
+    'Codegen turns your typed JavaScript specs into the native glue at build time.',
+  ]}
+/>

@@ -1,0 +1,86 @@
+export const meta = {
+  slug: 'system-design-caching',
+  title: 'Caching in System Design',
+  category: 'system-design',
+  subcategory: 'Scalability',
+  description: 'Where caches live, when they help, and the invalidation strategies that keep them honest.',
+  tags: ['System Design', 'Caching', 'Performance'],
+  readingTime: 8,
+  createdAt: '2026-11-16',
+  updatedAt: '2026-11-16',
+  order: 1,
+};
+
+## Stop computing the same answer twice
+
+A **cache** stores the result of expensive work so the next request for the same thing is cheap. Most web traffic is highly skewed — a small share of items gets most of the reads — which is exactly the pattern caching exploits.
+
+<FlowDiagram
+  title="Where a read request meets the cache"
+  chart={`
+flowchart LR
+    Client["Client"] --> LB["Load balancer"]
+    LB --> C{"Cache hit?"}
+    C -- "Yes, 90% of reads" --> R["Served in ~1ms"]
+    C -- "No, the rest" --> DB["Database"]
+    DB --> C2["Store the result"]
+    C2 --> R
+`}
+  caption="The database only sees the misses — that is the entire point."
+/>
+
+## Cache layers in a web request
+
+<DataTable
+  headers={['Layer', 'Example', 'Typical hit time']}
+  rows={[
+    ['Browser', 'HTTP cache, service worker', 'Instant, no network'],
+    ['CDN', 'Edge cache for static and semi-static content', 'Single-digit ms, near the user'],
+    ['Application', 'In-process memory (LRU map)', 'Sub-millisecond'],
+    ['Dedicated', 'Redis / Memcached', '~1ms over the network'],
+    ['Database', 'Buffer pool, query cache', 'Below full disk read'],
+  ]}
+/>
+
+## The hard part: invalidation
+
+<QuoteBlock author="Phil Karlton">
+There are only two hard things in computer science: cache invalidation and naming things.
+</QuoteBlock>
+
+<DataTable
+  headers={['Strategy', 'How it works', 'Trade-off']}
+  rows={[
+    ['TTL (time to live)', 'Entries expire after N seconds', 'Stale window, but zero bookkeeping'],
+    ['Write-through', 'Update cache and DB together', 'Always consistent, writes are slower'],
+    ['Evict on write', 'Delete the key when data changes', 'Next read recomputes — cache miss stampede risk'],
+  ]}
+/>
+
+<Callout type="danger" title="The stampede problem">
+When a popular key expires, thousands of requests all miss at once and all hit the database. Solutions: a lock so only one request recomputes, or serving slightly stale data while one worker refreshes.
+</Callout>
+
+## What to cache, what not to
+
+<ComparisonTable
+  title="Good and bad cache candidates"
+  columns={['Cache these', 'Do not cache these']}
+  rows={[
+    { label: 'Examples', values: ['Product pages, user profiles, feed pages', 'Personalized data, real-time balances, audit logs'] },
+    { label: 'Why', values: ['Read-heavy, shared, tolerably stale', 'Unique per user, or freshness is the feature'] },
+  ]}
+/>
+
+<Callout type="remember" title="Tune the hit rate, not the cache size">
+A 95% hit rate on your hottest keys beats a giant cache full of one-time reads. Measure which keys actually serve traffic before adding memory.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'Caches exploit skew: a few keys get most reads.',
+    'Browser, CDN, app memory and Redis form layers — each answers faster than the next.',
+    'Invalidation is the hard part; TTL, write-through and eviction each trade freshness for cost.',
+    'Guard against stampedes on hot keys; cache hit rate matters more than size.',
+  ]}
+/>

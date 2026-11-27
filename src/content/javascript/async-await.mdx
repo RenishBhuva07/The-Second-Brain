@@ -1,0 +1,80 @@
+export const meta = {
+  slug: 'javascript-async-await',
+  title: 'Async/Await',
+  category: 'javascript',
+  subcategory: 'Asynchronous JavaScript',
+  description: 'Promise syntax that reads like a to-do list — and the try/catch and parallel patterns that make it production ready.',
+  tags: ['JavaScript', 'Async', 'Promises'],
+  readingTime: 7,
+  createdAt: '2026-11-14',
+  updatedAt: '2026-11-14',
+  order: 5,
+};
+
+## Syntactic sugar with real ergonomics
+
+<code>async/await</code> is built directly on promises. An <code>async</code> function always returns a promise, and <code>await</code> pauses that function until a promise settles. Nothing about the runtime changes — it is the same event loop, with code that reads sequentially.
+
+<CodeBlock language="javascript" title="await-basics.js" showLineNumbers highlightLines={[1]} annotations={{1: 'async functions return a promise even without await inside'}} code={"async function loadDashboard() {\n  const profile = await fetchProfile();\n  const orders = await fetchOrders(profile.id);\n  return { profile, orders };\n}\n\nloadDashboard().then((data) => console.log(data));"} />
+
+<Callout type="info" title="await can only pause its own function">
+The pause is per function, not per program. Code outside the async function keeps running. That is why the event loop never blocks while you await.
+</Callout>
+
+## Error handling with try/catch
+
+<CodeBlock language="javascript" title="errors.js" showLineNumbers highlightLines={[4]} annotations={{4: 'one catch covers every awaited step above it'}} code={"async function saveProfile(profile) {\n  try {\n    const result = await validate(profile);\n    return await persist(result);\n  } catch (error) {\n    console.error('Saving failed:', error);\n    throw error; // rethrow so the caller can react too\n  } finally {\n    track('save-finished');\n  }\n}"} />
+
+## The sequential trap
+
+<Annotation note="Each await waits for the previous one even though the requests are independent — the total time is the sum, not the max.">
+This is the most common async/await performance bug.
+</Annotation>
+
+<BeforeAfter
+  language="javascript"
+  beforeLabel="Sequential — ~600ms"
+  afterLabel="Parallel — ~200ms"
+  before={`const user = await fetchUser();    // 200ms
+const posts = await fetchPosts();  // 200ms
+const stats = await fetchStats();  // 200ms
+// total: about 600ms`}
+  after={`const [user, posts, stats] = await Promise.all([
+  fetchUser(),
+  fetchPosts(),
+  fetchStats(),
+]);
+// total: about 200ms`}
+/>
+
+<Callout type="danger" title="Do not await inside Promise.all callbacks">
+Only the promises themselves should be created inside <code>Promise.all</code>. Awaiting one thing before starting the next is exactly the sequential trap, just hidden in an array.
+</Callout>
+
+## Combinators you will actually use
+
+<DataTable
+  headers={['Need', 'Tool', 'Behaviour on failure']}
+  rows={[
+    ['All results, fail fast', 'Promise.all', 'Rejects with the first error'],
+    ['Every result, even failures', 'Promise.allSettled', 'Never rejects; inspect each status'],
+    ['First success only', 'Promise.any', 'Rejects only if all fail'],
+  ]}
+/>
+
+## Awaiting in loops
+
+<CodeBlock language="javascript" title="loops.js" showLineNumbers annotations={{1: 'for...of runs sequentially — right when order matters'}} code={"// Sequential: correct when each call depends on the previous one\nfor (const id of ids) {\n  await process(id);\n}\n\n// Parallel: fine when calls are independent\nawait Promise.all(ids.map((id) => process(id)));"} />
+
+<Callout type="remember" title="forEach does not await">
+<code>array.forEach(async (item) =&gt; ...)</code> fires everything at once and returns immediately — the loop finishes before any callback does. Use <code>for...of</code> with <code>await</code>, or <code>map</code> with <code>Promise.all</code>.
+</Callout>
+
+<KeyTakeaways
+  items={[
+    'async/await is promise syntax; an async function always returns a promise.',
+    'try/catch around awaits handles both sync and async failures in one place.',
+    'Independent awaits belong in Promise.all, or you pay the sum of all latencies.',
+    'for...of with await is sequential; forEach with async callbacks is a bug.',
+  ]}
+/>
