@@ -24,6 +24,7 @@ export default {
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+        brand: ['ReagaVintage', 'Georgia', 'serif'],
       },
       boxShadow: {
         soft: '0 1px 2px rgb(16 16 30 / 0.04), 0 8px 24px -12px rgb(16 16 30 / 0.12)',

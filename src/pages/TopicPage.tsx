@@ -15,6 +15,8 @@ import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { formatDate } from '@/lib/format';
 import { saveReadingProgress } from '@/lib/readingProgress';
+import { RibbonStripBadge, MedalBadge3D } from '@/components/ui/RichBadge';
+import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import { useEffect, useState } from 'react';
 
 const WIDTH_CLASS: Record<string, string> = {
@@ -72,14 +74,24 @@ function TopicView({ slug }: { slug: string }) {
           />
 
           <header className="mb-10 border-b border-line pb-8">
-            <Link
-              to={`/categories/${topic.meta.category}`}
-              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold"
-              style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
-            >
-              {category?.title ?? topic.meta.category}
-              {topic.meta.subcategory ? ` · ${topic.meta.subcategory}` : ''}
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                to={`/categories/${topic.meta.category}`}
+                className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold"
+                style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
+              >
+                {category?.title ?? topic.meta.category}
+                {topic.meta.subcategory ? ` · ${topic.meta.subcategory}` : ''}
+              </Link>
+
+              {revisionInfo.revisionCount >= 3 && (
+                <RibbonStripBadge
+                  label={revisionInfo.revisionCount >= 5 ? 'Mastered Concept' : 'High Retention'}
+                  tier={revisionInfo.revisionCount >= 5 ? 'gold' : 'amethyst'}
+                  size="sm"
+                />
+              )}
+            </div>
 
             <h1 className="text-balance mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl">{topic.meta.title}</h1>
             <p className="mt-3 max-w-2xl text-lg leading-relaxed text-muted">{topic.meta.description}</p>
@@ -93,6 +105,16 @@ function TopicView({ slug }: { slug: string }) {
                 <CalendarDays className="h-4 w-4" aria-hidden="true" />
                 Updated {formatDate(topic.meta.updatedAt)}
               </span>
+
+              {revisionInfo.revisionCount > 0 && (
+                <RevisionBadge
+                  count={revisionInfo.revisionCount}
+                  size="sm"
+                  onClick={() => setHistoryModalOpen(true)}
+                  className="cursor-pointer"
+                />
+              )}
+
               <button
                 type="button"
                 onClick={() => toggleBookmark(slug)}

@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, Clock, Code2, RotateCcw } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Clock, Code2 } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
+import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import type { Topic } from '@/types/content';
 
 interface TopicCardProps {
@@ -17,12 +18,16 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
   const category = getCategory(topic.meta.category);
   const { getTopicRevisions } = useRevision();
   const revisionInfo = getTopicRevisions(topic.meta.slug);
+  const isMastered = revisionInfo.revisionCount >= 3;
+
   return (
     <motion.article
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.3), ease: [0.22, 1, 0.36, 1] }}
-      className="group relative flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-soft transition-shadow duration-300 hover:shadow-lift"
+      className={`group relative flex flex-col rounded-2xl border bg-surface p-5 shadow-soft transition-all duration-300 hover:shadow-lift ${
+        isMastered ? 'border-amber-400/40 hover:border-amber-500/60' : 'border-line hover:border-accent/40'
+      }`}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <Link
@@ -34,13 +39,7 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
         </Link>
         <div className="flex items-center gap-1.5">
           {revisionInfo.revisionCount > 0 && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent shadow-xs"
-              title={`Revised ${revisionInfo.revisionCount} ${revisionInfo.revisionCount === 1 ? 'time' : 'times'}`}
-            >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              <span>{revisionInfo.revisionCount} {revisionInfo.revisionCount === 1 ? 'rev' : 'revs'}</span>
-            </span>
+            <RevisionBadge count={revisionInfo.revisionCount} size="xs" />
           )}
           <button
             type="button"
@@ -110,13 +109,11 @@ export function TopicRow({ topic, bookmarked, onToggleBookmark }: Omit<TopicCard
         {category?.title}
       </span>
       {revisionInfo.revisionCount > 0 && (
-        <span
-          className="hidden shrink-0 items-center gap-1 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent md:inline-flex"
-          title={`Revised ${revisionInfo.revisionCount} times`}
-        >
-          <RotateCcw className="h-3 w-3" />
-          {revisionInfo.revisionCount} {revisionInfo.revisionCount === 1 ? 'rev' : 'revs'}
-        </span>
+        <RevisionBadge
+          count={revisionInfo.revisionCount}
+          size="xs"
+          className="hidden md:inline-flex shrink-0"
+        />
       )}
       <span className="hidden w-20 shrink-0 text-right text-xs text-muted md:inline">{topic.meta.readingTime} min</span>
       <button

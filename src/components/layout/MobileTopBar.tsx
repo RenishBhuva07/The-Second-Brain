@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Menu, NotebookPen, Search } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useSearch } from '@/context/SearchContext';
 
 interface MobileTopBarProps {
@@ -18,11 +19,11 @@ export function MobileTopBar({ onOpenMenu }: MobileTopBarProps) {
       >
         <Menu className="h-5 w-5" />
       </button>
-      <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight text-ink">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-canvas">
-          <NotebookPen className="h-4 w-4" aria-hidden="true" />
+      <Link to="/" className="flex items-center gap-2 text-ink">
+        <BrandLogo className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-soft" />
+        <span className="font-brand text-lg font-bold tracking-wide">
+          The Second Brain
         </span>
-        The Second Brain
       </Link>
       <button
         type="button"

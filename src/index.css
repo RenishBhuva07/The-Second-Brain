@@ -1,6 +1,23 @@
+@font-face {
+  font-family: 'ReagaVintage';
+  src: url('./assets/fonts/ReagaVintageRegular-nADaV.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer utilities {
+  .font-brand.font-bold,
+  .font-brand.font-semibold,
+  .font-bold .font-brand {
+    -webkit-text-stroke: 0.5px currentColor;
+    paint-order: stroke fill;
+  }
+}
 
 :root {
   --color-canvas: 248 248 252;

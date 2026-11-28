@@ -91,6 +91,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--font-scale', FONT_SCALE[settings.fontSize]);
     root.style.setProperty('--reading-width', READING_WIDTH[settings.readingWidth]);
     root.style.setProperty('--code-font-size', CODE_FONT_SIZE[settings.codeSize]);
+
+    // Dynamically update browser tab favicons to match the active color scheme
+    const scheme = settings.colorScheme;
+    const svgFavicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
+    const pngFavicon32 = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="32x32"]');
+    const pngFavicon16 = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="16x16"]');
+    const appleTouchIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+
+    if (svgFavicon) svgFavicon.href = `/favicon-${scheme}.svg`;
+    if (pngFavicon32) pngFavicon32.href = `/favicon-${scheme}-32x32.png`;
+    if (pngFavicon16) pngFavicon16.href = `/favicon-${scheme}-16x16.png`;
+    if (appleTouchIcon) appleTouchIcon.href = `/apple-touch-icon-${scheme}.png`;
+
+    const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.content = scheme === 'arctic' ? '#E4002B' : '#8067F5';
+    }
   }, [resolvedTheme, settings.colorScheme, settings.fontSize, settings.readingWidth, settings.codeSize]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
