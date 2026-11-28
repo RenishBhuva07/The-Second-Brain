@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Brain,
   Clock,
   History,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { TopicRevisionInfo } from '@/types/revision';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
+import { RevisionBadge } from '@/components/ui/RevisionBadge';
 
 interface RevisionHistoryModalProps {
   isOpen: boolean;
@@ -107,10 +109,7 @@ export function RevisionHistoryModal({
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs font-semibold text-accent">
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{revisionCount} {revisionCount === 1 ? 'rev' : 'revs'}</span>
-                </div>
+                <RevisionBadge count={revisionCount} size="sm" />
                 <button
                   type="button"
                   onClick={onClose}

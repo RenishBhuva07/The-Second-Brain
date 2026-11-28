@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CheckCircle2, History, Loader2, MessageSquarePlus, Plus } from 'lucide-react';
+import { Brain, Check, CheckCircle2, History, Loader2, MessageSquarePlus, Plus } from 'lucide-react';
 
 interface RevisionActionProps {
   topicSlug: string;
@@ -68,8 +68,9 @@ export function RevisionAction({
         )}
         <span>{showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}</span>
         {revisionCount > 0 && (
-          <span className="ml-1 inline-flex items-center justify-center rounded-full bg-accent px-1.5 py-0.2 text-[11px] font-semibold text-white">
-            {revisionCount}
+          <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.2 text-[11px] font-semibold text-white">
+            <Brain className="h-2.5 w-2.5" />
+            <span>{revisionCount}</span>
           </span>
         )}
       </button>
@@ -94,10 +95,10 @@ export function RevisionAction({
           title="View revision history"
           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-sm font-medium text-muted transition hover:border-accent/40 hover:text-ink active:scale-95"
         >
-          <History className="h-4 w-4 text-accent" />
-          <span className="hidden sm:inline">History</span>
+          <Brain className="h-4 w-4 text-accent" />
+          <span className="hidden sm:inline">Recall History</span>
           {revisionCount > 0 && (
-            <span className="rounded-full bg-surface-2 px-1.5 py-0.2 text-[11px] font-semibold text-ink">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 px-1.5 py-0.2 text-[11px] font-semibold text-ink">
               {revisionCount}
             </span>
           )}
