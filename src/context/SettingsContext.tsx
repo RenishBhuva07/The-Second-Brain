@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { readStorage, writeStorage } from '@/lib/storage';
 
 const STORAGE_KEY = 'second-brain.settings';
-const LEGACY_STORAGE_KEY = 'notely.settings';
 
 export const THEME_OPTIONS = ['light', 'dark', 'system'] as const;
 export const FONT_SIZE_OPTIONS = ['small', 'medium', 'large'] as const;
@@ -51,9 +50,7 @@ function pickOption<T extends string>(value: unknown, options: readonly T[], fal
 }
 
 function loadSettings(): Settings {
-  const stored =
-    readStorage<Partial<Settings> | null>(STORAGE_KEY, null) ??
-    readStorage<Partial<Settings>>(LEGACY_STORAGE_KEY, {});
+  const stored = readStorage<Partial<Settings>>(STORAGE_KEY, {});
   return {
     theme: pickOption(stored.theme, THEME_OPTIONS, DEFAULT_SETTINGS.theme),
     colorScheme: pickOption(stored.colorScheme, COLOR_SCHEME_OPTIONS, DEFAULT_SETTINGS.colorScheme),

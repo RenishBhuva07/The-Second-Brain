@@ -49,7 +49,7 @@ export function ResumeHeroCard({
       <div className="relative overflow-hidden rounded-3xl border border-accent/25 bg-gradient-to-br from-accent/10 via-surface to-surface p-7 shadow-soft sm:p-9">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
           <Sparkles className="h-4 w-4" />
-          <span>Welcome to Notely</span>
+          <span>Welcome to The Second Brain</span>
         </div>
         <h2 className="mt-3 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
           Build your personal developer second brain.

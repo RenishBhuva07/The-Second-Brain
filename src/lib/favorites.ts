@@ -1,12 +1,9 @@
 import { readStorage, writeStorage } from './storage.ts';
 
 export const FAVORITES_STORAGE_KEY = 'second-brain.favorites';
-export const LEGACY_FAVORITES_STORAGE_KEY = 'notely.favorites';
 
 export function loadStoredFavorites(): string[] {
-  const stored =
-    readStorage<unknown>(FAVORITES_STORAGE_KEY, null) ??
-    readStorage<unknown>(LEGACY_FAVORITES_STORAGE_KEY, []);
+  const stored = readStorage<unknown>(FAVORITES_STORAGE_KEY, []);
 
   if (Array.isArray(stored)) {
     const uniqueSlugs: string[] = [];

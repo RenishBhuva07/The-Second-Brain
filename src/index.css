@@ -127,8 +127,7 @@
 }
 
 @layer components {
-  .brain-prose,
-  .notely-prose {
+  .brain-prose {
     @apply text-ink;
     font-size: 1rem;
     line-height: 1.75;
@@ -136,13 +135,11 @@
     max-width: var(--reading-width, 46rem);
   }
 
-  .brain-prose > * + *,
-  .notely-prose > * + * {
+  .brain-prose > * + * {
     margin-top: 1.25em;
   }
 
-  .brain-prose h2,
-  .notely-prose h2 {
+  .brain-prose h2 {
     @apply text-ink;
     font-size: 1.75rem;
     font-weight: 700;
@@ -151,8 +148,7 @@
     scroll-margin-top: 6rem;
   }
 
-  .brain-prose h3,
-  .notely-prose h3 {
+  .brain-prose h3 {
     @apply text-ink;
     font-size: 1.25rem;
     font-weight: 600;
@@ -162,47 +158,37 @@
   }
 
   .brain-prose p,
-  .brain-prose li,
-  .notely-prose p,
-  .notely-prose li {
+  .brain-prose li {
     @apply text-ink;
   }
 
-  .brain-prose p,
-  .notely-prose p {
+  .brain-prose p {
     @apply text-ink;
     opacity: 0.92;
   }
 
   .brain-prose ul,
-  .brain-prose ol,
-  .notely-prose ul,
-  .notely-prose ol {
+  .brain-prose ol {
     padding-left: 1.4em;
   }
 
-  .brain-prose ul,
-  .notely-prose ul {
+  .brain-prose ul {
     list-style: disc;
   }
 
-  .brain-prose ol,
-  .notely-prose ol {
+  .brain-prose ol {
     list-style: decimal;
   }
 
-  .brain-prose li + li,
-  .notely-prose li + li {
+  .brain-prose li + li {
     margin-top: 0.4em;
   }
 
-  .brain-prose li::marker,
-  .notely-prose li::marker {
+  .brain-prose li::marker {
     color: rgb(var(--color-accent));
   }
 
-  .brain-prose a,
-  .notely-prose a {
+  .brain-prose a {
     color: rgb(var(--color-accent));
     text-decoration: underline;
     text-decoration-color: rgb(var(--color-accent) / 0.35);
@@ -210,19 +196,16 @@
     transition: text-decoration-color 200ms ease;
   }
 
-  .brain-prose a:hover,
-  .notely-prose a:hover {
+  .brain-prose a:hover {
     text-decoration-color: rgb(var(--color-accent));
   }
 
-  .brain-prose strong,
-  .notely-prose strong {
+  .brain-prose strong {
     @apply text-ink;
     font-weight: 600;
   }
 
-  .brain-prose :not(pre) > code,
-  .notely-prose :not(pre) > code {
+  .brain-prose :not(pre) > code {
     @apply font-mono;
     font-size: 0.85em;
     padding: 0.15em 0.4em;
@@ -231,40 +214,34 @@
     color: rgb(var(--color-accent));
   }
 
-  .brain-prose blockquote,
-  .notely-prose blockquote {
+  .brain-prose blockquote {
     border-left: 3px solid rgb(var(--color-accent));
     padding-left: 1.25em;
     color: rgb(var(--color-muted));
     font-style: italic;
   }
 
-  .brain-prose hr,
-  .notely-prose hr {
+  .brain-prose hr {
     border: 0;
     height: 1px;
     background: rgb(var(--color-line));
   }
 
-  .brain-prose table,
-  .notely-prose table {
+  .brain-prose table {
     display: table;
     width: 100%;
     font-size: 0.95rem;
   }
 
   .brain-prose th,
-  .brain-prose td,
-  .notely-prose th,
-  .notely-prose td {
+  .brain-prose td {
     padding: 0.6em 0.9em;
     border-bottom: 1px solid rgb(var(--color-line));
     text-align: left;
     vertical-align: top;
   }
 
-  .brain-prose th,
-  .notely-prose th {
+  .brain-prose th {
     font-weight: 600;
     color: rgb(var(--color-muted));
     font-size: 0.8rem;

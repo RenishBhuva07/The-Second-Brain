@@ -27,10 +27,6 @@ const BACKUP_STORAGE_KEYS = [
   'second-brain.reading-progress',
   'second-brain.revisions',
   'second-brain.sidebar-expanded-categories',
-  'notely.settings',
-  'notely.user-data',
-  'notely.favorites',
-  'notely.reading-progress',
 ];
 
 const SCHEME_META: Record<ColorScheme, { name: string; description: string; swatches: string[] }> = {

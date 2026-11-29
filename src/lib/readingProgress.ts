@@ -2,14 +2,12 @@ import { readStorage, writeStorage } from '@/lib/storage';
 import type { Category, Topic } from '@/types/content';
 
 const STORAGE_KEY = 'second-brain.reading-progress';
-const LEGACY_STORAGE_KEY = 'notely.reading-progress';
 
 let memoryCache: Record<string, number> | null = null;
 
 export function getReadingProgress(): Record<string, number> {
   if (memoryCache !== null) return memoryCache;
-  const current = readStorage<Record<string, number> | null>(STORAGE_KEY, null);
-  memoryCache = current !== null ? current : readStorage<Record<string, number>>(LEGACY_STORAGE_KEY, {});
+  memoryCache = readStorage<Record<string, number>>(STORAGE_KEY, {});
   return memoryCache;
 }
 

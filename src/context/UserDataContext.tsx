@@ -3,7 +3,6 @@ import { readStorage, writeStorage } from '@/lib/storage';
 import { getReadingProgress, saveReadingProgress as persistReadingProgress } from '@/lib/readingProgress';
 
 const STORAGE_KEY = 'second-brain.user-data';
-const LEGACY_STORAGE_KEY = 'notely.user-data';
 const MAX_RECENT = 20;
 
 export interface RecentView {
@@ -28,9 +27,7 @@ interface UserDataContextValue extends UserData {
 const UserDataContext = createContext<UserDataContextValue | null>(null);
 
 function loadUserData(): UserData {
-  const stored =
-    readStorage<Partial<UserData> | null>(STORAGE_KEY, null) ??
-    readStorage<Partial<UserData>>(LEGACY_STORAGE_KEY, {});
+  const stored = readStorage<Partial<UserData>>(STORAGE_KEY, {});
   return {
     bookmarks: Array.isArray(stored.bookmarks)
       ? stored.bookmarks.filter((slug): slug is string => typeof slug === 'string')

@@ -162,7 +162,7 @@ function TopicView({ slug }: { slug: string }) {
             </div>
           </header>
 
-          <div className="brain-prose notely-prose">
+          <div className="brain-prose">
             <MDXProvider components={mdxComponents}>{content}</MDXProvider>
           </div>
 
