@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { libraryTopics } from '@/lib/contentRegistry';
 import { useEffect, useMemo } from 'react';
 
 export function BookmarksPage() {
   const { bookmarks, isBookmarked, toggleBookmark } = useUserData();
+  const { isFavorited, toggleFavorite } = useFavorites();
 
   useEffect(() => {
     document.title = 'Bookmarks · The Second Brain';
@@ -50,6 +52,8 @@ export function BookmarksPage() {
               index={index}
               bookmarked={isBookmarked(topic.meta.slug)}
               onToggleBookmark={toggleBookmark}
+              favorited={isFavorited(topic.meta.slug)}
+              onToggleFavorite={toggleFavorite}
             />
           ))}
         </div>

@@ -21,6 +21,7 @@ import {
   libraryTopics,
 } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
 import { useSearch } from '@/context/SearchContext';
 import { RevisionOverview } from '@/components/revision/RevisionOverview';
@@ -98,6 +99,7 @@ function todayLabel(): string {
 export function DashboardPage() {
   const navigate = useNavigate();
   const { bookmarks, recent, isBookmarked, toggleBookmark, readingProgress } = useUserData();
+  const { isFavorited, toggleFavorite } = useFavorites();
   const { overviewStats, dueRevisions, retentionMetrics, markAsRevised } = useRevision();
   const { openSearch } = useSearch();
 
@@ -289,6 +291,12 @@ export function DashboardPage() {
                   : false
               }
               onToggleBookmark={toggleBookmark}
+              favorited={
+                primaryResumeEntry?.topic
+                  ? isFavorited(primaryResumeEntry.topic.meta.slug)
+                  : false
+              }
+              onToggleFavorite={toggleFavorite}
               onMarkRevised={markAsRevised}
             />
           </section>
@@ -371,6 +379,8 @@ export function DashboardPage() {
                   index={index}
                   bookmarked={isBookmarked(topic.meta.slug)}
                   onToggleBookmark={toggleBookmark}
+                  favorited={isFavorited(topic.meta.slug)}
+                  onToggleFavorite={toggleFavorite}
                 />
               ))}
             </div>

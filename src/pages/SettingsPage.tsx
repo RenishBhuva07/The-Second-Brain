@@ -23,11 +23,13 @@ const THEME_ICONS: Record<ThemeMode, LucideIcon> = { light: Sun, dark: Moon, sys
 const BACKUP_STORAGE_KEYS = [
   'second-brain.settings',
   'second-brain.user-data',
+  'second-brain.favorites',
   'second-brain.reading-progress',
   'second-brain.revisions',
   'second-brain.sidebar-expanded-categories',
   'notely.settings',
   'notely.user-data',
+  'notely.favorites',
   'notely.reading-progress',
 ];
 
@@ -225,7 +227,7 @@ export function SettingsPage() {
         {/* Data Management Section */}
         <SettingCard
           title="Backup & Data Management"
-          description="Export, restore, or reset your local reading progress, revisions, and bookmarks."
+          description="Export, restore, or reset your local reading progress, revisions, bookmarks, and favorites."
         >
           <div className="flex flex-wrap items-center gap-2.5">
             <button

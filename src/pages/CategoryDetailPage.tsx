@@ -6,12 +6,14 @@ import { TopicCard } from '@/components/notes/TopicCard';
 import { getCategory, categories } from '@/data/categories';
 import { getTopicsForCategory } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const { isBookmarked, toggleBookmark } = useUserData();
+  const { isFavorited, toggleFavorite } = useFavorites();
   const category = slug ? getCategory(slug) : undefined;
 
   useEffect(() => {
@@ -74,6 +76,8 @@ export function CategoryDetailPage() {
               topics={group.items}
               isBookmarked={isBookmarked}
               onToggleBookmark={toggleBookmark}
+              isFavorited={isFavorited}
+              onToggleFavorite={toggleFavorite}
             />
           ))}
           {showUngrouped && (
@@ -82,6 +86,8 @@ export function CategoryDetailPage() {
               topics={ungrouped}
               isBookmarked={isBookmarked}
               onToggleBookmark={toggleBookmark}
+              isFavorited={isFavorited}
+              onToggleFavorite={toggleFavorite}
             />
           )}
         </>
@@ -119,9 +125,18 @@ interface TopicGroupProps {
   topics: ReturnType<typeof getTopicsForCategory>;
   isBookmarked: (slug: string) => boolean;
   onToggleBookmark: (slug: string) => void;
+  isFavorited: (slug: string) => boolean;
+  onToggleFavorite: (slug: string) => void;
 }
 
-function TopicGroup({ title, topics, isBookmarked, onToggleBookmark }: TopicGroupProps) {
+function TopicGroup({
+  title,
+  topics,
+  isBookmarked,
+  onToggleBookmark,
+  isFavorited,
+  onToggleFavorite,
+}: TopicGroupProps) {
   return (
     <section aria-label={title} className="mb-12">
       <h2 className="mb-5 flex items-center gap-3 text-xl font-bold text-ink">
@@ -136,6 +151,8 @@ function TopicGroup({ title, topics, isBookmarked, onToggleBookmark }: TopicGrou
             index={index}
             bookmarked={isBookmarked(topic.meta.slug)}
             onToggleBookmark={onToggleBookmark}
+            favorited={isFavorited(topic.meta.slug)}
+            onToggleFavorite={onToggleFavorite}
           />
         ))}
       </div>

@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, Clock, Code2 } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Clock, Code2, Star } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import type { Topic } from '@/types/content';
 
@@ -11,12 +12,24 @@ interface TopicCardProps {
   topic: Topic;
   bookmarked: boolean;
   onToggleBookmark: (slug: string) => void;
+  favorited?: boolean;
+  onToggleFavorite?: (slug: string) => void;
   index?: number;
 }
 
-export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: TopicCardProps) {
+export function TopicCard({
+  topic,
+  bookmarked,
+  onToggleBookmark,
+  favorited,
+  onToggleFavorite,
+  index = 0,
+}: TopicCardProps) {
   const category = getCategory(topic.meta.category);
   const { getTopicRevisions } = useRevision();
+  const favoritesContext = useFavorites();
+  const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
+  const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
   const revisionInfo = getTopicRevisions(topic.meta.slug);
   const isMastered = revisionInfo.revisionCount >= 3;
 
@@ -43,7 +56,32 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
           )}
           <button
             type="button"
-            onClick={() => onToggleBookmark(topic.meta.slug)}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              handleToggleFavorite(topic.meta.slug);
+            }}
+            aria-label={
+              isFav
+                ? `Remove ${topic.meta.title} from favorites`
+                : `Add ${topic.meta.title} to favorites`
+            }
+            aria-pressed={isFav}
+            className={`rounded-lg p-1.5 transition-colors ${
+              isFav ? 'text-amber-500 hover:text-amber-600' : 'text-muted hover:text-ink'
+            }`}
+          >
+            <Star
+              className={`h-[18px] w-[18px] ${isFav ? 'fill-amber-400 text-amber-500' : ''}`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleBookmark(topic.meta.slug);
+            }}
             aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
             aria-pressed={bookmarked}
             className={`rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}
@@ -85,9 +123,18 @@ export function TopicCard({ topic, bookmarked, onToggleBookmark, index = 0 }: To
   );
 }
 
-export function TopicRow({ topic, bookmarked, onToggleBookmark }: Omit<TopicCardProps, 'index'>) {
+export function TopicRow({
+  topic,
+  bookmarked,
+  onToggleBookmark,
+  favorited,
+  onToggleFavorite,
+}: Omit<TopicCardProps, 'index'>) {
   const category = getCategory(topic.meta.category);
   const { getTopicRevisions } = useRevision();
+  const favoritesContext = useFavorites();
+  const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
+  const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
   const revisionInfo = getTopicRevisions(topic.meta.slug);
   return (
     <article className="group relative flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition-shadow duration-300 hover:shadow-lift sm:px-5">
@@ -118,7 +165,32 @@ export function TopicRow({ topic, bookmarked, onToggleBookmark }: Omit<TopicCard
       <span className="hidden w-20 shrink-0 text-right text-xs text-muted md:inline">{topic.meta.readingTime} min</span>
       <button
         type="button"
-        onClick={() => onToggleBookmark(topic.meta.slug)}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handleToggleFavorite(topic.meta.slug);
+        }}
+        aria-label={
+          isFav
+            ? `Remove ${topic.meta.title} from favorites`
+            : `Add ${topic.meta.title} to favorites`
+        }
+        aria-pressed={isFav}
+        className={`shrink-0 rounded-lg p-1.5 transition-colors ${
+          isFav ? 'text-amber-500 hover:text-amber-600' : 'text-muted hover:text-ink'
+        }`}
+      >
+        <Star
+          className={`h-[18px] w-[18px] ${isFav ? 'fill-amber-400 text-amber-500' : ''}`}
+        />
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onToggleBookmark(topic.meta.slug);
+        }}
         aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
         aria-pressed={bookmarked}
         className={`shrink-0 rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}

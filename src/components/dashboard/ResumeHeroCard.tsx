@@ -10,9 +10,11 @@ import {
   Clock,
   Loader2,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatRelativeTime } from '@/lib/format';
+import { useFavorites } from '@/context/FavoritesContext';
 import type { Topic } from '@/types/content';
 
 interface ResumeHeroCardProps {
@@ -21,6 +23,8 @@ interface ResumeHeroCardProps {
   viewedAt?: number;
   bookmarked: boolean;
   onToggleBookmark: (slug: string) => void;
+  favorited?: boolean;
+  onToggleFavorite?: (slug: string) => void;
   onMarkRevised: (slug: string) => Promise<unknown>;
 }
 
@@ -30,10 +34,15 @@ export function ResumeHeroCard({
   viewedAt,
   bookmarked,
   onToggleBookmark,
+  favorited,
+  onToggleFavorite,
   onMarkRevised,
 }: ResumeHeroCardProps) {
   const [revising, setRevising] = useState(false);
   const [revisedSuccess, setRevisedSuccess] = useState(false);
+  const favoritesContext = useFavorites();
+  const isFav = topic ? (favorited ?? favoritesContext.isFavorited(topic.meta.slug)) : false;
+  const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
 
   if (!topic) {
     return (
@@ -112,16 +121,38 @@ export function ResumeHeroCard({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleBookmark(topic.meta.slug)}
-          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark topic'}
-          className={`rounded-xl p-2 transition-colors ${
-            bookmarked ? 'text-accent bg-accent/10' : 'text-muted hover:bg-surface-2 hover:text-ink'
-          }`}
-        >
-          {bookmarked ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              handleToggleFavorite(topic.meta.slug);
+            }}
+            aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
+            aria-pressed={isFav}
+            className={`rounded-xl p-2 transition-colors ${
+              isFav ? 'text-amber-500 bg-amber-500/10' : 'text-muted hover:bg-surface-2 hover:text-ink'
+            }`}
+          >
+            <Star className={`h-5 w-5 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleBookmark(topic.meta.slug);
+            }}
+            aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark topic'}
+            aria-pressed={bookmarked}
+            className={`rounded-xl p-2 transition-colors ${
+              bookmarked ? 'text-accent bg-accent/10' : 'text-muted hover:bg-surface-2 hover:text-ink'
+            }`}
+          >
+            {bookmarked ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       <div className="mt-4">

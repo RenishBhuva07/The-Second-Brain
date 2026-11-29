@@ -8,6 +8,7 @@ import { categories } from '@/data/categories';
 import { libraryTopics } from '@/lib/contentRegistry';
 import { searchTopics } from '@/lib/search';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 
 type Layout = 'grid' | 'list';
 type SortKey = 'alpha' | 'recent';
@@ -24,6 +25,7 @@ const SORT_OPTIONS = [
 
 export function AllNotesPage() {
   const { isBookmarked, toggleBookmark } = useUserData();
+  const { isFavorited, toggleFavorite } = useFavorites();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [layout, setLayout] = useState<Layout>('grid');
@@ -118,13 +120,22 @@ export function AllNotesPage() {
               index={index}
               bookmarked={isBookmarked(topic.meta.slug)}
               onToggleBookmark={toggleBookmark}
+              favorited={isFavorited(topic.meta.slug)}
+              onToggleFavorite={toggleFavorite}
             />
           ))}
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((topic) => (
-            <TopicRow key={topic.meta.slug} topic={topic} bookmarked={isBookmarked(topic.meta.slug)} onToggleBookmark={toggleBookmark} />
+            <TopicRow
+              key={topic.meta.slug}
+              topic={topic}
+              bookmarked={isBookmarked(topic.meta.slug)}
+              onToggleBookmark={toggleBookmark}
+              favorited={isFavorited(topic.meta.slug)}
+              onToggleFavorite={toggleFavorite}
+            />
           ))}
         </div>
       )}

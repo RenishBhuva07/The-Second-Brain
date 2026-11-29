@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Star,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -298,6 +299,13 @@ function SidebarContent({
             to="/bookmarks"
             icon={Bookmark}
             label="Bookmarks"
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+          <NavItem
+            to="/favorites"
+            icon={Star}
+            label="Favorites"
             collapsed={collapsed}
             onNavigate={onNavigate}
           />

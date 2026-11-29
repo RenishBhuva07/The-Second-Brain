@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { UserDataProvider } from '@/context/UserDataContext';
+import { FavoritesProvider } from '@/context/FavoritesContext';
 import { RevisionProvider } from '@/context/RevisionContext';
 import { SearchProvider } from '@/context/SearchContext';
 
@@ -12,6 +13,7 @@ const CategoriesPage = lazy(() => import('@/pages/CategoriesPage').then((m) => (
 const CategoryDetailPage = lazy(() => import('@/pages/CategoryDetailPage').then((m) => ({ default: m.CategoryDetailPage })));
 const TopicPage = lazy(() => import('@/pages/TopicPage').then((m) => ({ default: m.TopicPage })));
 const BookmarksPage = lazy(() => import('@/pages/BookmarksPage').then((m) => ({ default: m.BookmarksPage })));
+const FavoritesPage = lazy(() => import('@/pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage })));
 const RecentPage = lazy(() => import('@/pages/RecentPage').then((m) => ({ default: m.RecentPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
@@ -28,11 +30,12 @@ export default function App() {
   return (
     <SettingsProvider>
       <UserDataProvider>
-        <RevisionProvider>
-          <BrowserRouter>
-            <SearchProvider>
-              <Routes>
-                <Route element={<AppLayout />}>
+        <FavoritesProvider>
+          <RevisionProvider>
+            <BrowserRouter>
+              <SearchProvider>
+                <Routes>
+                  <Route element={<AppLayout />}>
                   <Route
                     path="/"
                     element={
@@ -82,6 +85,14 @@ export default function App() {
                     }
                   />
                   <Route
+                    path="/favorites"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <FavoritesPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
                     path="/recent"
                     element={
                       <Suspense fallback={<PageFallback />}>
@@ -118,7 +129,8 @@ export default function App() {
             </SearchProvider>
           </BrowserRouter>
         </RevisionProvider>
-      </UserDataProvider>
-    </SettingsProvider>
+      </FavoritesProvider>
+    </UserDataProvider>
+  </SettingsProvider>
   );
 }

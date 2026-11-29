@@ -1,5 +1,5 @@
 import { Navigate, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Tag } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Star, Tag } from 'lucide-react';
 import { MDXProvider } from '@mdx-js/react';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { mdxComponents } from '@/components/content/MdxComponents';
@@ -8,6 +8,7 @@ import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgre
 import { getCategory } from '@/data/categories';
 import { getAdjacentTopics, getTopic, libraryTopics } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
 import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
@@ -28,11 +29,13 @@ export function TopicPage() {
 function TopicView({ slug }: { slug: string }) {
   const topic = getTopic(slug)!;
   const { isBookmarked, toggleBookmark, recordView, saveProgress } = useUserData();
+  const { isFavorited, toggleFavorite } = useFavorites();
   const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
   const progress = useReadingProgress();
   const category = getCategory(topic.meta.category);
   const { previous, next } = getAdjacentTopics(slug);
   const bookmarked = isBookmarked(slug);
+  const favorited = isFavorited(slug);
   const revisionInfo = getTopicRevisions(slug);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
@@ -112,6 +115,19 @@ function TopicView({ slug }: { slug: string }) {
                   className="cursor-pointer"
                 />
               )}
+
+              <button
+                type="button"
+                onClick={() => toggleFavorite(slug)}
+                aria-pressed={favorited}
+                aria-label={favorited ? 'Remove from favorites' : 'Add to favorites'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
+                  favorited ? 'bg-amber-500/10 text-amber-500' : 'text-muted hover:bg-surface-2 hover:text-ink'
+                }`}
+              >
+                <Star className={`h-4 w-4 ${favorited ? 'fill-amber-400 text-amber-500' : ''}`} />
+                {favorited ? 'Favorited' : 'Favorite'}
+              </button>
 
               <button
                 type="button"

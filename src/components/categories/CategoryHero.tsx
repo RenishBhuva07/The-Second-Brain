@@ -7,12 +7,14 @@ import {
   Code2,
   Bookmark,
   Sparkles,
+  Star,
   ArrowRight,
   Shuffle,
   CheckCircle2,
 } from 'lucide-react';
 import type { Category, Topic } from '@/types/content';
 import { useUserData } from '@/context/UserDataContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { getCategoryStats } from '@/lib/contentRegistry';
 import { CategoryVisualDispatcher } from './visuals/CategoryVisualDispatcher';
 
@@ -30,6 +32,7 @@ export function CategoryHero({
   onSelectSubcategory,
 }: CategoryHeroProps) {
   const { recent, isBookmarked } = useUserData();
+  const { isFavorited } = useFavorites();
 
   const stats = useMemo(() => getCategoryStats(category.slug), [category.slug]);
 
@@ -42,6 +45,11 @@ export function CategoryHero({
   const bookmarkedCount = useMemo(() => {
     return topics.filter((t) => isBookmarked(t.meta.slug)).length;
   }, [topics, isBookmarked]);
+
+  // Calculate favorited topics in this category
+  const favoritedCount = useMemo(() => {
+    return topics.filter((t) => isFavorited(t.meta.slug)).length;
+  }, [topics, isFavorited]);
 
   const progressPercent = topics.length > 0 ? Math.round((viewedCount / topics.length) * 100) : 0;
 
@@ -118,6 +126,13 @@ export function CategoryHero({
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 font-medium text-ink">
                   <Code2 className="h-3.5 w-3.5 text-muted" />
                   {stats.codeExamples} code {stats.codeExamples === 1 ? 'example' : 'examples'}
+                </span>
+              )}
+
+              {favoritedCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 font-medium text-amber-500">
+                  <Star className="h-3.5 w-3.5 fill-current" />
+                  {favoritedCount} favorited
                 </span>
               )}
 
