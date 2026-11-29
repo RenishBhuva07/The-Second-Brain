@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, FolderTree, Layers } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -5,6 +6,9 @@ import { categories } from '@/data/categories';
 import { getTopicsForCategory } from '@/lib/contentRegistry';
 
 export function CategoriesPage() {
+  useEffect(() => {
+    document.title = 'Categories · The Second Brain';
+  }, []);
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader

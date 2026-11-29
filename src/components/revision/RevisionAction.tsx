@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Check, CheckCircle2, History, Loader2, MessageSquarePlus, Plus } from 'lucide-react';
+import { Brain, Check, CheckCircle2, Loader2, MessageSquarePlus } from 'lucide-react';
 
 interface RevisionActionProps {
   topicSlug: string;

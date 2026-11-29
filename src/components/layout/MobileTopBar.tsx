@@ -21,7 +21,7 @@ export function MobileTopBar({ onOpenMenu }: MobileTopBarProps) {
       </button>
       <Link to="/" className="flex items-center gap-2 text-ink">
         <BrandLogo className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-soft" />
-        <span className="font-brand text-lg font-bold tracking-wide">
+        <span className="font-brand text-xl font-semibold tracking-wide">
           The Second Brain
         </span>
       </Link>

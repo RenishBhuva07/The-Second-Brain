@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readStorage, writeStorage } from '@/lib/storage';
+import { getReadingProgress, saveReadingProgress as persistReadingProgress } from '@/lib/readingProgress';
 
 const STORAGE_KEY = 'second-brain.user-data';
 const LEGACY_STORAGE_KEY = 'notely.user-data';
@@ -16,9 +17,12 @@ interface UserData {
 }
 
 interface UserDataContextValue extends UserData {
+  readingProgress: Record<string, number>;
   isBookmarked: (slug: string) => boolean;
   toggleBookmark: (slug: string) => void;
   recordView: (slug: string) => void;
+  saveProgress: (slug: string, progress: number) => void;
+  getProgress: (slug: string) => number;
 }
 
 const UserDataContext = createContext<UserDataContextValue | null>(null);
@@ -42,6 +46,7 @@ function loadUserData(): UserData {
 
 export function UserDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<UserData>(loadUserData);
+  const [readingProgress, setReadingProgress] = useState<Record<string, number>>(getReadingProgress);
 
   useEffect(() => {
     writeStorage(STORAGE_KEY, data);
@@ -68,9 +73,30 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const saveProgress = useCallback((slug: string, progress: number) => {
+    persistReadingProgress(slug, progress);
+    setReadingProgress((prev) => ({
+      ...prev,
+      [slug]: Math.min(1, Math.max(0, progress)),
+    }));
+  }, []);
+
+  const getProgress = useCallback(
+    (slug: string) => readingProgress[slug] ?? 0,
+    [readingProgress]
+  );
+
   const value = useMemo<UserDataContextValue>(
-    () => ({ ...data, isBookmarked, toggleBookmark, recordView }),
-    [data, isBookmarked, toggleBookmark, recordView],
+    () => ({
+      ...data,
+      readingProgress,
+      isBookmarked,
+      toggleBookmark,
+      recordView,
+      saveProgress,
+      getProgress,
+    }),
+    [data, readingProgress, isBookmarked, toggleBookmark, recordView, saveProgress, getProgress],
   );
 
   return <UserDataContext.Provider value={value}>{children}</UserDataContext.Provider>;

@@ -3,19 +3,19 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 
 interface PageHeaderProps {
-  eyebrow?: string;
-  title: string;
-  description?: string;
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
   actions?: ReactNode;
 }
 
 export function PageHeader({ eyebrow, title, description, actions }: PageHeaderProps) {
   return (
-    <header className="mb-10 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+    <header className="mb-10 flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
       <div className="max-w-2xl">
-        {eyebrow && <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-accent">{eyebrow}</p>}
+        {eyebrow && <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">{eyebrow}</div>}
         <h1 className="text-balance text-3xl font-bold tracking-tight text-ink sm:text-4xl">{title}</h1>
-        {description && <p className="mt-3 text-base leading-relaxed text-muted">{description}</p>}
+        {description && <div className="mt-2.5 text-base leading-relaxed text-muted">{description}</div>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-3">{actions}</div>}
     </header>

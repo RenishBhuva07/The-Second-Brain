@@ -1,0 +1,90 @@
+export const meta = {
+  slug: 'nodejs-streams-backpressure',
+  title: 'Node.js Streams & Backpressure',
+  category: 'nodejs',
+  subcategory: 'Streams',
+  description: 'Master readable, writable, duplex, and transform streams in Node.js, and how backpressure prevents out-of-memory crashes on large payloads.',
+  tags: ['Node.js', 'Streams', 'Backpressure', 'Performance', 'Memory'],
+  readingTime: 8,
+  createdAt: '2026-11-29',
+  updatedAt: '2026-11-29',
+  featured: true,
+  order: 3,
+  related: ['nodejs-event-loop-runtime', 'nodejs-modules-cjs-esm'],
+};
+
+## Why Streams Matter
+
+In Node.js, reading an entire 2 GB file into memory using `fs.readFile()` requires allocating 2 GB of RAM on the V8 heap, which quickly exhausts memory limits and blocks the event loop.
+
+Streams solve this by processing data **chunk by chunk** as it arrives, keeping memory consumption virtually flat (typically ~16 KB - 64 KB per stream) regardless of file size.
+
+<Callout type="info" title="The HighWaterMark Buffer">
+By default, standard streams buffer up to 64 KB of data (16 objects in objectMode) before pausing reading. This threshold is controlled by the highWaterMark configuration option.
+</Callout>
+
+## The Four Stream Types
+
+<ComparisonTable
+  headers={['Type', 'Direction', 'Key Methods / Events', 'Typical Examples']}
+  rows={[
+    ['Readable', 'Produces data', 'read(), on("data"), on("end"), pause(), resume()', 'fs.createReadStream(), http.IncomingMessage (req)'],
+    ['Writable', 'Consumes data', 'write(chunk), end(), on("drain"), on("finish")', 'fs.createWriteStream(), http.ServerResponse (res)'],
+    ['Duplex', 'Both readable & writable (independent)', 'Combines Readable and Writable methods', 'net.Socket (TCP network connection)'],
+    ['Transform', 'Duplex stream where output is computed from input', '_transform(chunk, encoding, callback)', 'zlib.createGzip(), crypto.createCipheriv()']
+  ]}
+/>
+
+## Understanding Backpressure
+
+Backpressure occurs when the **data producer writes faster than the consumer can process or flush it**.
+
+Without backpressure handling, unconsumed chunks accumulate in Node.js internal buffers until the process runs out of memory (`ERR_STRING_TOO_LONG` or `JavaScript heap out of memory`).
+
+```javascript
+// How writable stream signals backpressure:
+const canAcceptMore = writable.write(chunk);
+
+if (!canAcceptMore) {
+  // Buffer is full (hit highWaterMark)! Pause reading:
+  readable.pause();
+  // Wait until the buffer empties before resuming:
+  writable.once('drain', () => {
+    readable.resume();
+  });
+}
+```
+
+## The Modern Solution: pipeline()
+
+Never manually wire `.pipe()` in production because `.pipe()` does not automatically clean up destroyed streams or handle error forwarding. Instead, use `stream/promises` pipeline:
+
+```javascript
+import { pipeline } from 'node:stream/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { createGzip } from 'node:zlib';
+
+async function compressFile(sourcePath, destPath) {
+  try {
+    await pipeline(
+      createReadStream(sourcePath),
+      createGzip(),
+      createWriteStream(destPath)
+    );
+    console.log('Compression complete with automatic backpressure & cleanup!');
+  } catch (error) {
+    console.error('Pipeline failed safely:', error);
+  }
+}
+```
+
+## Key Takeaways
+
+<KeyTakeaways
+  items={[
+    'Streams allow processing gigabytes of data with flat, minimal memory overhead by buffering small chunks.',
+    'Writable.write() returns false when the highWaterMark threshold is reached, signaling that the writer is saturated.',
+    'Always listen for the "drain" event on the writable stream before resuming the readable stream to prevent memory exhaustion.',
+    'Prefer stream/promises pipeline() over raw .pipe() for automatic error propagation and resource cleanup.'
+  ]}
+/>

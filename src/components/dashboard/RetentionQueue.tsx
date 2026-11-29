@@ -1,0 +1,158 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  Brain,
+  CalendarCheck,
+  Check,
+  Clock,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import { libraryTopics } from '@/lib/contentRegistry';
+import { getCategory } from '@/data/categories';
+import type { DueRevisionItem } from '@/types/revision';
+import { RevisionBadge } from '@/components/ui/RevisionBadge';
+
+interface RetentionQueueProps {
+  dueItems: DueRevisionItem[];
+  onMarkRevised: (slug: string) => Promise<unknown>;
+}
+
+const topicsMap = new Map(libraryTopics.map((t) => [t.meta.slug, t]));
+
+export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps) {
+  const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
+  const [successSlug, setSuccessSlug] = useState<string | null>(null);
+
+  const handleRevise = async (slug: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    if (loadingSlug) return;
+    setLoadingSlug(slug);
+    try {
+      await onMarkRevised(slug);
+      setSuccessSlug(slug);
+      setTimeout(() => setSuccessSlug(null), 3000);
+    } finally {
+      setLoadingSlug(null);
+    }
+  };
+
+  const actionableItems = dueItems.filter(
+    (item) => item.urgency === 'overdue' || item.urgency === 'due_today'
+  );
+  const displayItems = actionableItems.length > 0 ? actionableItems : dueItems.slice(0, 4);
+
+  return (
+    <div className="rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-7">
+      <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent">
+            <Brain className="h-4 w-4" />
+          </span>
+          <div>
+            <h3 className="font-bold text-ink">Spaced Repetition Queue</h3>
+            <p className="text-xs text-muted">Active recall prompts to solidify retention</p>
+          </div>
+        </div>
+
+        {actionableItems.length > 0 && (
+          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+            {actionableItems.length} due
+          </span>
+        )}
+      </div>
+
+      {displayItems.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-line bg-surface-2/40 px-5 py-8 text-center">
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <p className="font-semibold text-ink text-sm">Retention in top shape!</p>
+          <p className="mt-1 text-xs text-muted max-w-xs mx-auto">
+            You have no pending revisions due today. Keep reading notes to build your spaced repetition queue.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {displayItems.map((item) => {
+            const topic = topicsMap.get(item.topicSlug);
+            if (!topic) return null;
+            const category = getCategory(topic.meta.category);
+            const isRevising = loadingSlug === item.topicSlug;
+            const isSuccess = successSlug === item.topicSlug;
+
+            return (
+              <div
+                key={item.topicSlug}
+                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5 transition-all hover:border-accent/40 hover:shadow-soft"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    className="mt-1 h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: category?.accent ?? '#8067F5' }}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/notes/${item.topicSlug}`}
+                        className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent"
+                      >
+                        {topic.meta.title}
+                      </Link>
+                      {item.revisionCount > 0 && (
+                        <RevisionBadge count={item.revisionCount} size="xs" />
+                      )}
+                    </div>
+                    <div className="mt-1 flex items-center gap-2">
+                      {item.urgency === 'overdue' && (
+                        <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          <AlertCircle className="h-3 w-3" />
+                          {item.daysOverdue}d overdue
+                        </span>
+                      )}
+                      {item.urgency === 'due_today' && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                          <CalendarCheck className="h-3 w-3" />
+                          Due today
+                        </span>
+                      )}
+                      {item.urgency === 'upcoming' && (
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <Clock className="h-3 w-3" />
+                          In {Math.abs(item.daysOverdue)}d
+                        </span>
+                      )}
+                      <span className="text-xs text-muted truncate">
+                        {category?.title}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 sm:self-center">
+                  <button
+                    type="button"
+                    onClick={(e) => handleRevise(item.topicSlug, e)}
+                    disabled={isRevising}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:opacity-50"
+                  >
+                    {isRevising ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                    ) : isSuccess ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5 text-accent" />
+                    )}
+                    <span>{isSuccess ? 'Revised!' : 'Recall'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

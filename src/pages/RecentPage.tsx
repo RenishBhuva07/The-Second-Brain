@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { History, Library } from 'lucide-react';
 import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
@@ -6,10 +6,14 @@ import { useUserData } from '@/context/UserDataContext';
 import { libraryTopics } from '@/lib/contentRegistry';
 import { formatRelativeTime } from '@/lib/format';
 import { getCategory } from '@/data/categories';
-import { getReadingProgress } from '@/lib/readingProgress';
+import type { Topic } from '@/types/content';
 
 export function RecentPage() {
-  const { recent } = useUserData();
+  const { recent, readingProgress } = useUserData();
+
+  useEffect(() => {
+    document.title = 'Recently Viewed · The Second Brain';
+  }, []);
 
   const entries = useMemo(
     () =>
@@ -17,10 +21,10 @@ export function RecentPage() {
         .map((entry) => {
           const topic = libraryTopics.find((item) => item.meta.slug === entry.slug);
           if (!topic) return null;
-          return { topic, viewedAt: entry.viewedAt, progress: getReadingProgress()[entry.slug] ?? 0 };
+          return { topic, viewedAt: entry.viewedAt, progress: readingProgress[entry.slug] ?? 0 };
         })
-        .filter((entry): entry is { topic: (typeof libraryTopics)[number]; viewedAt: number; progress: number } => entry !== null),
-    [recent],
+        .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null),
+    [recent, readingProgress],
   );
 
   return (

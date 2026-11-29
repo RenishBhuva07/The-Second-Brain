@@ -36,10 +36,12 @@ export function useTableOfContents(content: ReactNode): TocItem[] {
 
 export function useActiveHeading(ids: string[]): string {
   const [activeId, setActiveId] = useState('');
+  const idsKey = ids.join('|');
 
   useEffect(() => {
-    if (ids.length === 0) return;
-    const headings = ids
+    if (!idsKey) return;
+    const currentIds = idsKey.split('|').filter(Boolean);
+    const headings = currentIds
       .map((id) => document.getElementById(id))
       .filter((element): element is HTMLElement => element !== null);
     if (headings.length === 0) return;
@@ -56,7 +58,7 @@ export function useActiveHeading(ids: string[]): string {
 
     headings.forEach((heading) => observer.observe(heading));
     return () => observer.disconnect();
-  }, [ids.join('|')]);
+  }, [idsKey]);
 
   return activeId;
 }

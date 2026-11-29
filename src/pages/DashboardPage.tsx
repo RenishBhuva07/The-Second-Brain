@@ -1,210 +1,447 @@
-import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, BookOpen, Bookmark, FolderTree, Library, Sparkles, Star } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  Compass,
+  Moon,
+  Search,
+  Shuffle,
+  Star,
+  Sun,
+  SunMedium,
+  Sunset,
+} from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { categories } from '@/data/categories';
-import { getTopicsForCategory, getRecentlyAddedTopics, libraryStats, libraryTopics } from '@/lib/contentRegistry';
+import {
+  getRecentlyAddedTopics,
+  libraryTopics,
+} from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
 import { useRevision } from '@/context/RevisionContext';
 import { useSearch } from '@/context/SearchContext';
 import { RevisionOverview } from '@/components/revision/RevisionOverview';
 import { formatRelativeTime } from '@/lib/format';
-import { getReadingProgress } from '@/lib/readingProgress';
+import {
+  calculateLibraryReadingStats,
+  getCategoryReadingProgress,
+} from '@/lib/readingProgress';
 import type { Topic } from '@/types/content';
+import { MasteryHud } from '@/components/dashboard/MasteryHud';
+import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
+import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
+import { CategoryMasteryList } from '@/components/dashboard/CategoryMasteryList';
 
 const allTopicsBySlug = new Map(libraryTopics.map((topic) => [topic.meta.slug, topic]));
 
-const QUICK_LINKS = [
-  { to: '/notes', label: 'Browse all notes', icon: Library },
-  { to: '/categories', label: 'Explore categories', icon: FolderTree },
-  { to: '/bookmarks', label: 'View bookmarks', icon: Bookmark },
-];
+interface GreetingFlowInfo {
+  greeting: string;
+  period: 'morning' | 'afternoon' | 'evening' | 'night';
+  prompt: string;
+}
+
+function getUserName(): string {
+  try {
+    const stored = localStorage.getItem('second-brain.user-name');
+    if (stored && stored.trim()) return stored.trim();
+  } catch {
+    // fallback to default
+  }
+  return 'Renish';
+}
+
+function getGreetingFlow(name: string = getUserName()): GreetingFlowInfo {
+  const hour = new Date().getHours();
+  // Morning: 5:00 AM - 11:59 AM
+  if (hour >= 5 && hour < 12) {
+    return {
+      greeting: `Hi Good Morning, ${name}!`,
+      period: 'morning',
+      prompt: 'Every concept you understand becomes a part of your personal knowledge library.',
+    };
+  }
+  // Afternoon: 12:00 PM - 4:59 PM
+  if (hour >= 12 && hour < 17) {
+    return {
+      greeting: `Hi Good Afternoon, ${name}!`,
+      period: 'afternoon',
+      prompt: 'Keep your momentum going. Every concept you understand becomes a part of your personal knowledge library.',
+    };
+  }
+  // Evening: 5:00 PM - 9:59 PM
+  if (hour >= 17 && hour < 22) {
+    return {
+      greeting: `Hi Good Evening, ${name}!`,
+      period: 'evening',
+      prompt: 'Time to reflect and consolidate. Every concept you understand becomes a part of your personal knowledge library.',
+    };
+  }
+  // Night / Late night: 10:00 PM - 4:59 AM
+  return {
+    greeting: `Hi Good Night, ${name}!`,
+    period: 'night',
+    prompt: 'Rest well and let your mind solidify what you learned today.',
+  };
+}
 
 function todayLabel(): string {
-  return new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  return new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
 }
 
 export function DashboardPage() {
-  const { bookmarks, recent, isBookmarked, toggleBookmark } = useUserData();
-  const { overviewStats } = useRevision();
+  const navigate = useNavigate();
+  const { bookmarks, recent, isBookmarked, toggleBookmark, readingProgress } = useUserData();
+  const { overviewStats, dueRevisions, retentionMetrics, markAsRevised } = useRevision();
   const { openSearch } = useSearch();
 
-  const stats = [
-    { label: 'Topics', value: libraryStats.topics, icon: BookOpen },
-    { label: 'Categories', value: libraryStats.categories, icon: FolderTree },
-    { label: 'Code examples', value: libraryStats.codeExamples, icon: Sparkles },
-    { label: 'Bookmarked', value: bookmarks.length, icon: Bookmark },
-  ];
+  const [greetingFlow, setGreetingFlow] = useState<GreetingFlowInfo>(() => getGreetingFlow());
 
-  const continueLearning = recent
-    .map((entry) => {
-      const topic = allTopicsBySlug.get(entry.slug);
-      return topic ? { topic, viewedAt: entry.viewedAt, progress: getReadingProgress()[entry.slug] ?? 0 } : null;
-    })
-    .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null)
-    .slice(0, 3);
+  useEffect(() => {
+    document.title = 'The Second Brain · Personal Knowledge Library';
+  }, []);
 
-  const recentlyAdded = getRecentlyAddedTopics(4);
-  const pinned = bookmarks
-    .map((slug) => allTopicsBySlug.get(slug))
-    .filter((topic): topic is Topic => topic !== undefined)
-    .slice(0, 3);
+  useEffect(() => {
+    // Keep greeting flow updated across time boundaries
+    const checkGreeting = () => setGreetingFlow(getGreetingFlow());
+    const interval = setInterval(checkGreeting, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const PeriodIcon =
+    greetingFlow.period === 'morning'
+      ? SunMedium
+      : greetingFlow.period === 'afternoon'
+        ? Sun
+        : greetingFlow.period === 'evening'
+          ? Sunset
+          : Moon;
+
+  // Memoized reading analytics across the library
+  const readingStats = useMemo(() => {
+    return calculateLibraryReadingStats(libraryTopics, readingProgress);
+  }, [readingProgress]);
+
+  // Memoized category reading progress
+  const categoryProgress = useMemo(() => {
+    return categories.map((cat) => getCategoryReadingProgress(cat, libraryTopics, readingProgress));
+  }, [readingProgress]);
+
+  // Recent reading entries with memoized lookup
+  const continueLearning = useMemo(() => {
+    return recent
+      .map((entry) => {
+        const topic = allTopicsBySlug.get(entry.slug);
+        return topic
+          ? {
+              topic,
+              viewedAt: entry.viewedAt,
+              progress: readingProgress[entry.slug] ?? 0,
+            }
+          : null;
+      })
+      .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null);
+  }, [recent, readingProgress]);
+
+  // Primary topic for the Resume Hero Card:
+  // Prefer the most recent unfinished topic, or simply the most recent topic, or a featured starter topic
+  const primaryResumeEntry = useMemo(() => {
+    if (continueLearning.length === 0) {
+      const featured = libraryTopics.find((t) => t.meta.featured) ?? libraryTopics[0] ?? null;
+      return featured
+        ? {
+            topic: featured,
+            progress: readingProgress[featured.meta.slug] ?? 0,
+            viewedAt: undefined,
+          }
+        : null;
+    }
+
+    const unfinished = continueLearning.find((e) => e.progress < 0.9);
+    return unfinished ?? continueLearning[0];
+  }, [continueLearning, readingProgress]);
+
+  // Secondary items for "Continue Reading" shelf (excluding the primary hero topic)
+  const secondaryRecent = useMemo(() => {
+    if (!primaryResumeEntry) return [];
+    return continueLearning
+      .filter((e) => e.topic.meta.slug !== primaryResumeEntry.topic.meta.slug)
+      .slice(0, 2);
+  }, [continueLearning, primaryResumeEntry]);
+
+  // Recently added topics in the library
+  const recentlyAdded = useMemo(() => getRecentlyAddedTopics(4), []);
+
+  // Pinned bookmarks
+  const pinned = useMemo(() => {
+    return bookmarks
+      .map((slug) => allTopicsBySlug.get(slug))
+      .filter((topic): topic is Topic => topic !== undefined)
+      .slice(0, 4);
+  }, [bookmarks]);
+
+  // Quick random topic picker
+  const handleRandomTopic = () => {
+    if (libraryTopics.length === 0) return;
+    const randomIndex = Math.floor(Math.random() * libraryTopics.length);
+    const chosen = libraryTopics[randomIndex];
+    navigate(`/notes/${chosen.meta.slug}`);
+  };
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-7xl pb-16">
+      {/* Page Header */}
       <PageHeader
-        eyebrow={todayLabel()}
-        title="Your knowledge, beautifully organized."
-        description="Every concept you understand becomes a part of your personal knowledge library."
+        eyebrow={
+          <span className="inline-flex items-center gap-2">
+            <span>{todayLabel()}</span>
+            <span className="inline-block h-1 w-1 rounded-full bg-accent/60" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 uppercase font-semibold text-accent">
+              <PeriodIcon className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>{greetingFlow.period} flow</span>
+            </span>
+          </span>
+        }
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2.5">
+            <span>{greetingFlow.greeting}</span>
+            <span
+              className="inline-block animate-wave select-none text-2xl sm:text-3xl"
+              role="img"
+              aria-label="Waving hand"
+            >
+              👋
+            </span>
+          </span>
+        }
+        description={
+          <span className="block space-y-0.5">
+            <span className="block font-medium text-ink">
+              Your knowledge, beautifully organized.
+            </span>
+            <span className="block text-muted">
+              {greetingFlow.prompt}
+            </span>
+          </span>
+        }
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={openSearch}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-muted shadow-soft transition hover:border-accent/40 hover:text-ink"
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-muted shadow-soft transition hover:border-accent/40 hover:text-ink"
             >
-              Search the library
+              <Search className="h-4 w-4 text-muted" />
+              <span>Search</span>
+              <kbd className="hidden sm:inline-block rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                ⌘F
+              </kbd>
             </button>
+
+            <button
+              type="button"
+              onClick={handleRandomTopic}
+              title="Jump to a random topic"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink shadow-soft transition hover:border-accent/40 hover:text-accent"
+            >
+              <Shuffle className="h-4 w-4" />
+              <span className="hidden sm:inline">Surprise Note</span>
+            </button>
+
             <Link
               to="/notes"
-              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-canvas shadow-soft transition hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-canvas shadow-soft transition hover:opacity-90 active:scale-95"
             >
-              All notes
+              <span>Browse All</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-          </>
+          </div>
         }
       />
 
-      <section aria-label="Library statistics" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {stats.map((stat) => (
-          <div key={stat.label} className="rounded-2xl border border-line bg-surface p-5 shadow-soft">
-            <stat.icon className="mb-3 h-5 w-5 text-accent" aria-hidden="true" />
-            <p className="text-3xl font-bold tracking-tight text-ink">{stat.value}</p>
-            <p className="mt-1 text-sm text-muted">{stat.label}</p>
-          </div>
-        ))}
-      </section>
+      {/* Unified HUD Metrics */}
+      <MasteryHud
+        readingStats={readingStats}
+        retentionMetrics={retentionMetrics}
+        totalBookmarks={bookmarks.length}
+        totalRevisions={overviewStats.totalRevisions}
+      />
 
-      {continueLearning.length > 0 && (
-        <section aria-labelledby="continue-learning" className="mt-12">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 id="continue-learning" className="text-xl font-bold text-ink">
-              Continue learning
-            </h2>
-            <Link to="/recent" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
-              View history
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {continueLearning.map(({ topic, viewedAt, progress }) => (
-              <Link
-                key={topic.meta.slug}
-                to={`/notes/${topic.meta.slug}`}
-                className="group rounded-2xl border border-line bg-surface p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-              >
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-                  {categories.find((category) => category.slug === topic.meta.category)?.title}
-                </p>
-                <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent">{topic.meta.title}</p>
-                <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{topic.meta.description}</p>
-                <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(progress * 100)}%` }} />
-                </div>
-                <p className="mt-2 text-xs text-muted">
-                  {Math.round(progress * 100)}% read · Last viewed {formatRelativeTime(viewedAt)}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Revision Tracker Overview */}
-      <RevisionOverview stats={overviewStats} />
-
-      <section aria-labelledby="technology-categories" className="mt-12">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 id="technology-categories" className="text-xl font-bold text-ink">
-            Technology categories
-          </h2>
-          <Link to="/categories" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
-            All categories
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {categories.map((category) => {
-            const count = getTopicsForCategory(category.slug).length;
-            return (
-              <Link
-                key={category.slug}
-                to={`/categories/${category.slug}`}
-                className="group rounded-2xl border border-line bg-surface p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-              >
-                <span
-                  className="mb-4 inline-flex rounded-xl p-2.5"
-                  style={{ backgroundColor: `${category.accent}1f`, color: category.accent }}
-                >
-                  <category.icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <p className="font-semibold text-ink transition-colors group-hover:text-accent">{category.title}</p>
-                <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{category.description}</p>
-                <p className="mt-3 text-xs font-medium text-muted">
-                  {count} {count === 1 ? 'topic' : 'topics'}
-                </p>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      <section aria-labelledby="recently-added" className="mt-12">
-        <h2 id="recently-added" className="mb-5 text-xl font-bold text-ink">
-          Recently added
-        </h2>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {recentlyAdded.map((topic, index) => (
-            <TopicCard
-              key={topic.meta.slug}
-              topic={topic}
-              index={index}
-              bookmarked={isBookmarked(topic.meta.slug)}
+      {/* 2-Column Command Center Layout */}
+      <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left / Primary Workstream (8 cols) */}
+        <div className="space-y-10 lg:col-span-8">
+          {/* 1. Resume Hero Card */}
+          <section aria-label="Resume reading focus">
+            <ResumeHeroCard
+              topic={primaryResumeEntry?.topic ?? null}
+              progress={primaryResumeEntry?.progress ?? 0}
+              viewedAt={primaryResumeEntry?.viewedAt}
+              bookmarked={
+                primaryResumeEntry?.topic
+                  ? isBookmarked(primaryResumeEntry.topic.meta.slug)
+                  : false
+              }
               onToggleBookmark={toggleBookmark}
+              onMarkRevised={markAsRevised}
             />
-          ))}
-        </div>
-      </section>
+          </section>
 
-      {pinned.length > 0 && (
-        <section aria-labelledby="pinned-knowledge" className="mt-12 mb-4">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 id="pinned-knowledge" className="flex items-center gap-2 text-xl font-bold text-ink">
-              <Star className="h-5 w-5 text-warning" aria-hidden="true" />
-              Pinned knowledge
-            </h2>
-            <Link to="/bookmarks" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
-              All bookmarks
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {pinned.map((topic) => (
+          {/* 2. Secondary Continue Reading */}
+          {secondaryRecent.length > 0 && (
+            <section aria-labelledby="continue-reading-heading">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 id="continue-reading-heading" className="text-lg font-bold text-ink">
+                  Continue Reading
+                </h3>
+                <Link
+                  to="/recent"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+                >
+                  Reading history
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {secondaryRecent.map(({ topic, viewedAt, progress }) => (
+                  <Link
+                    key={topic.meta.slug}
+                    to={`/notes/${topic.meta.slug}`}
+                    className="group rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                      {categories.find((c) => c.slug === topic.meta.category)?.title}
+                    </p>
+                    <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
+                      {topic.meta.title}
+                    </p>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">
+                      {topic.meta.description}
+                    </p>
+                    <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-accent transition-all duration-300"
+                        style={{ width: `${Math.round(progress * 100)}%` }}
+                      />
+                    </div>
+                    <p className="mt-2 text-[11px] text-muted">
+                      {Math.round(progress * 100)}% read · Viewed {formatRelativeTime(viewedAt)}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 3. Revision Tracker Overview */}
+          <section aria-label="Revision mastery overview">
+            <RevisionOverview stats={overviewStats} />
+          </section>
+
+          {/* 4. Recently Added Topics */}
+          <section aria-labelledby="recently-added-heading">
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <h3 id="recently-added-heading" className="text-xl font-bold text-ink">
+                  Recently Added Notes
+                </h3>
+                <p className="text-xs text-muted">Latest concepts and technical write-ups</p>
+              </div>
               <Link
-                key={topic.meta.slug}
-                to={`/notes/${topic.meta.slug}`}
-                className="group rounded-2xl border border-warning/30 bg-warning/[0.06] p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+                to="/notes"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
               >
-                <Bookmark className="mb-3 h-4 w-4 text-warning" aria-hidden="true" />
-                <p className="font-semibold text-ink transition-colors group-hover:text-accent">{topic.meta.title}</p>
-                <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{topic.meta.description}</p>
+                All notes
+                <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
-            ))}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {recentlyAdded.map((topic, index) => (
+                <TopicCard
+                  key={topic.meta.slug}
+                  topic={topic}
+                  index={index}
+                  bookmarked={isBookmarked(topic.meta.slug)}
+                  onToggleBookmark={toggleBookmark}
+                />
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Right / Secondary Rail (4 cols) */}
+        <div className="space-y-8 lg:col-span-4">
+          {/* 1. Daily Spaced Repetition Queue */}
+          <RetentionQueue dueItems={dueRevisions} onMarkRevised={markAsRevised} />
+
+          {/* 2. Category Mastery Progress */}
+          <CategoryMasteryList categoryProgress={categoryProgress} />
+
+          {/* 3. Pinned / Bookmarked Quick Access */}
+          {pinned.length > 0 && (
+            <div className="rounded-3xl border border-warning/30 bg-warning/[0.04] p-6 shadow-soft">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Star className="h-4 w-4 text-warning" />
+                  <h3 className="font-bold text-ink text-sm">Pinned Notes</h3>
+                </div>
+                <Link
+                  to="/bookmarks"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+                >
+                  View all
+                  <ArrowUpRight className="h-3 w-3" />
+                </Link>
+              </div>
+
+              <div className="space-y-2.5">
+                {pinned.map((topic) => (
+                  <Link
+                    key={topic.meta.slug}
+                    to={`/notes/${topic.meta.slug}`}
+                    className="group flex items-center gap-2.5 rounded-xl border border-line bg-surface p-3 transition hover:border-accent/40 hover:shadow-soft"
+                  >
+                    <Bookmark className="h-4 w-4 shrink-0 text-warning" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-ink group-hover:text-accent transition-colors">
+                        {topic.meta.title}
+                      </p>
+                      <p className="truncate text-[11px] text-muted">{topic.meta.readingTime} min read</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 4. Quick Second Brain Explorer Card */}
+          <div className="rounded-3xl border border-line bg-surface p-6 shadow-soft text-center">
+            <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+              <Compass className="h-5 w-5" />
+            </div>
+            <h4 className="font-bold text-sm text-ink">Serendipitous Discovery</h4>
+            <p className="mt-1 text-xs text-muted leading-relaxed">
+              Strengthen associative thinking by exploring a random concept from the library.
+            </p>
+            <button
+              type="button"
+              onClick={handleRandomTopic}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Explore Random Concept</span>
+            </button>
           </div>
-        </section>
-      )}
+        </div>
+      </div>
     </div>
   );
 }
-

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { categories } from '@/data/categories';
-import type { Topic, TopicMeta } from '@/types/content';
+import type { Topic, TopicMeta, TocHeading } from '@/types/content';
+import { slugify } from '@/lib/text';
 
 interface TopicModule {
   default: ComponentType;
@@ -47,6 +48,19 @@ function countCodeExamples(source: string): number {
   return fencedCode + codeBlocks;
 }
 
+function extractHeadings(source: string): TocHeading[] {
+  const headings: TocHeading[] = [];
+  const regex = /^(#{2,3})\s+(.+)$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(source)) !== null) {
+    const level = match[1].length as 2 | 3;
+    const rawText = match[2].trim().replace(/`([^`]+)`/g, '$1');
+    const id = slugify(rawText);
+    headings.push({ id, text: rawText, level });
+  }
+  return headings;
+}
+
 function resolveSource(value: string | { default: string } | undefined): string {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object' && typeof value.default === 'string') return value.default;
@@ -66,6 +80,7 @@ const loadedTopics: Topic[] = Object.entries(topicModules).flatMap(([path, modul
       Content: module.default,
       plainText: toPlainText(source),
       codeExamples: countCodeExamples(source),
+      toc: extractHeadings(source),
     },
   ];
 });

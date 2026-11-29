@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef, memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import {
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { categories } from "@/data/categories";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import type { Category } from "@/types/content";
+import type { Category, Topic } from "@/types/content";
 import { useSettings } from "@/context/SettingsContext";
 import { useSearch } from "@/context/SearchContext";
 import { getTopic, getTopicsForCategory } from "@/lib/contentRegistry";
@@ -25,6 +25,13 @@ import { readStorage, writeStorage } from "@/lib/storage";
 
 const STORAGE_EXPANDED_CATEGORIES_KEY =
   "second-brain.sidebar-expanded-categories";
+
+const topicsByCategory = new Map<string, Topic[]>(
+  categories.map((category) => [
+    category.slug,
+    getTopicsForCategory(category.slug),
+  ]),
+);
 
 interface SidebarProps {
   drawerOpen: boolean;
@@ -138,11 +145,17 @@ function SidebarContent({
   const searchShortcut = isMac ? "⌘F" : "Ctrl F";
   const toggleShortcut = isMac ? "⌘B" : "Ctrl B";
 
-  // Manage expanded category state with persistence in localStorage
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
+  // Manage single expanded category state (accordion: only one open at a time)
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(
     () => {
-      const saved = readStorage<string[]>(STORAGE_EXPANDED_CATEGORIES_KEY, []);
-      return new Set(Array.isArray(saved) ? saved : []);
+      const saved = readStorage<string[] | string | null>(
+        STORAGE_EXPANDED_CATEGORIES_KEY,
+        null,
+      );
+      if (Array.isArray(saved)) {
+        return saved.length > 0 ? saved[0] : null;
+      }
+      return typeof saved === "string" ? saved : null;
     },
   );
 
@@ -182,25 +195,18 @@ function SidebarContent({
       lastAutoExpandedTopic.current !== activeTopicSlug
     ) {
       lastAutoExpandedTopic.current = activeTopicSlug;
-      setExpandedCategories((prev) => {
-        if (prev.has(activeCategorySlug)) return prev;
-        const next = new Set(prev);
-        next.add(activeCategorySlug);
-        writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, Array.from(next));
-        return next;
+      setExpandedCategory((prev) => {
+        if (prev === activeCategorySlug) return prev;
+        writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, [activeCategorySlug]);
+        return activeCategorySlug;
       });
     }
   }, [activeTopicSlug, activeCategorySlug]);
 
   const toggleCategory = useCallback((slug: string) => {
-    setExpandedCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(slug)) {
-        next.delete(slug);
-      } else {
-        next.add(slug);
-      }
-      writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, Array.from(next));
+    setExpandedCategory((prev) => {
+      const next = prev === slug ? null : slug;
+      writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, next ? [next] : []);
       return next;
     });
   }, []);
@@ -220,7 +226,7 @@ function SidebarContent({
           <BrandLogo className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-soft transition-transform duration-200 group-hover:scale-105" />
           {!collapsed && (
             <span className="flex flex-col leading-none">
-              <span className="font-brand text-lg font-bold tracking-wide text-ink">
+              <span className="font-brand text-xl font-semibold tracking-wide text-ink">
                 The Second Brain
               </span>
               <span className="mt-1 text-[11px] text-muted">
@@ -243,20 +249,20 @@ function SidebarContent({
       </div>
 
       {/* Search notes command trigger */}
-      <div className="p-3">
+      <div className="px-3 pt-3 pb-2">
         <button
           type="button"
           onClick={openSearch}
           aria-label="Search notes"
-          className={`group relative flex w-full items-center gap-3 rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm text-muted transition hover:border-accent/40 hover:text-ink ${
-            collapsed ? "justify-center" : ""
+          className={`group relative flex w-full items-center gap-2.5 rounded-xl border border-line bg-canvas text-sm text-muted transition hover:border-accent/40 hover:text-ink ${
+            collapsed ? "h-9 justify-center px-0" : "h-9 px-3"
           }`}
         >
-          <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <Search className="h-4 w-4 shrink-0 transition-colors group-hover:text-ink" aria-hidden="true" />
           {!collapsed && (
             <>
-              <span className="flex-1 text-left">Search notes</span>
-              <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted">
+              <span className="flex-1 truncate text-left text-[13px]">Search notes</span>
+              <kbd className="inline-flex shrink-0 items-center justify-center rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted">
                 {searchShortcut}
               </kbd>
             </>
@@ -270,7 +276,7 @@ function SidebarContent({
       {/* Main navigation list */}
       <nav
         aria-label="Main"
-        className="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-3 pb-4"
+        className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-3 pt-1 pb-4"
       >
         <NavSection label="Library" collapsed={collapsed}>
           <NavItem
@@ -317,11 +323,12 @@ function SidebarContent({
             <CategoryNavItem
               key={category.slug}
               category={category}
+              topics={topicsByCategory.get(category.slug) ?? []}
               collapsed={collapsed}
-              isExpanded={expandedCategories.has(category.slug)}
+              isExpanded={expandedCategory === category.slug}
               isCategoryActive={activeCategorySlug === category.slug}
               activeTopicSlug={activeTopicSlug}
-              onToggleExpand={() => toggleCategory(category.slug)}
+              onToggle={toggleCategory}
               onNavigate={onNavigate}
             />
           ))}
@@ -342,7 +349,7 @@ function SidebarContent({
             type="button"
             onClick={onToggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink ${
+            className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink ${
               collapsed ? "justify-center" : ""
             }`}
           >
@@ -384,9 +391,11 @@ function NavSection({
   return (
     <div>
       {collapsed ? (
-        <div className="mx-3 mb-2 h-px bg-line" aria-hidden="true" />
+        label !== "Library" ? (
+          <div className="mx-2 mb-2 h-px bg-line" aria-hidden="true" />
+        ) : null
       ) : (
-        <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+        <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted/80">
           {label}
         </p>
       )}
@@ -420,7 +429,7 @@ function NavItem({
       end={end}
       onClick={onNavigate}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+        `group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
           isActive ? "text-accent" : "text-muted hover:text-ink"
         } ${collapsed ? "justify-center" : ""}`
       }
@@ -449,25 +458,26 @@ function NavItem({
 
 interface CategoryNavItemProps {
   category: Category;
+  topics: Topic[];
   collapsed: boolean;
   isExpanded: boolean;
   isCategoryActive: boolean;
   activeTopicSlug: string | null;
-  onToggleExpand: () => void;
+  onToggle: (slug: string) => void;
   onNavigate?: () => void;
 }
 
-function CategoryNavItem({
+const CategoryNavItem = memo(function CategoryNavItem({
   category,
+  topics,
   collapsed,
   isExpanded,
   isCategoryActive,
   activeTopicSlug,
-  onToggleExpand,
+  onToggle,
   onNavigate,
 }: CategoryNavItemProps) {
   const Icon = category.icon;
-  const topics = getTopicsForCategory(category.slug);
   const hasTopics = topics.length > 0;
 
   // In collapsed mode: simple icon button with tooltip
@@ -476,7 +486,7 @@ function CategoryNavItem({
       <NavLink
         to={`/categories/${category.slug}`}
         onClick={onNavigate}
-        className={`group relative flex items-center justify-center rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+        className={`group relative flex items-center justify-center rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
           isCategoryActive ? "text-accent" : "text-muted hover:text-ink"
         }`}
       >
@@ -493,26 +503,48 @@ function CategoryNavItem({
     );
   }
 
+  const handleToggle = () => {
+    onToggle(category.slug);
+  };
+
   return (
-    <div className="space-y-0.5">
+    <div
+      className={`transition-all duration-200 ${
+        isExpanded
+          ? "rounded-2xl border p-1 shadow-xs my-1 bg-surface-2/50"
+          : "rounded-xl"
+      }`}
+      style={
+        isExpanded
+          ? {
+              borderColor: `${category.accent}45`,
+              backgroundColor: `color-mix(in srgb, ${category.accent} 7%, rgb(var(--color-surface-2)))`,
+            }
+          : undefined
+      }
+    >
       {/* Category Row: clicking the entire row toggles expansion */}
       <div
         role="button"
         tabIndex={0}
         aria-expanded={isExpanded}
-        onClick={onToggleExpand}
+        onClick={handleToggle}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            onToggleExpand();
+            handleToggle();
           }
         }}
-        className={`group relative flex w-full cursor-pointer select-none items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-          isCategoryActive && !isExpanded
-            ? "text-accent"
-            : isCategoryActive
-              ? "text-accent font-semibold"
-              : "text-muted hover:text-ink hover:bg-surface-2/60"
+        className={`group relative flex w-full cursor-pointer select-none items-center justify-between rounded-xl transition-colors ${
+          isExpanded
+            ? "px-2.5 py-2 hover:bg-surface/50"
+            : "px-3 py-2 hover:bg-surface-2/60"
+        } ${
+          isCategoryActive
+            ? "text-accent font-semibold"
+            : isExpanded
+              ? "text-ink font-semibold"
+              : "text-muted hover:text-ink"
         }`}
       >
         {isCategoryActive && !isExpanded && (
@@ -520,7 +552,7 @@ function CategoryNavItem({
         )}
 
         {/* Category Icon + Title */}
-        <div className="relative flex flex-1 items-center gap-3 truncate">
+        <div className="relative flex flex-1 items-center gap-2.5 truncate">
           <Icon
             className="h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110"
             style={{ color: category.accent }}
@@ -529,15 +561,28 @@ function CategoryNavItem({
           <span className="truncate">{category.title}</span>
         </div>
 
-        {/* Subtle expand/collapse chevron */}
+        {/* Note count pill & subtle expand/collapse chevron */}
         {hasTopics && (
-          <span className="relative ml-2 rounded-md p-0.5 text-muted/60 transition group-hover:text-ink">
-            <ChevronRight
-              className={`h-4 w-4 transition-transform duration-200 ${
-                isExpanded ? "rotate-90 text-ink" : ""
-              }`}
-            />
-          </span>
+          <div className="relative ml-2 flex items-center gap-1.5">
+            {isExpanded && (
+              <span
+                className="rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+                style={{
+                  backgroundColor: `${category.accent}1f`,
+                  color: category.accent,
+                }}
+              >
+                {topics.length}
+              </span>
+            )}
+            <span className="rounded-md p-0.5 text-muted/60 transition group-hover:text-ink">
+              <ChevronRight
+                className={`h-4 w-4 transition-transform duration-150 ${
+                  isExpanded ? "rotate-90 text-ink" : ""
+                }`}
+              />
+            </span>
+          </div>
         )}
       </div>
 
@@ -548,56 +593,62 @@ function CategoryNavItem({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
-            className="overflow-hidden space-y-0.5 pl-6 pr-1"
+            transition={{ duration: 0.15, ease: "easeOut" }}
+            className="overflow-hidden"
           >
-            {/* Overview link for category hub */}
-            <NavLink
-              to={`/categories/${category.slug}`}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                `group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
-                  isActive
-                    ? "bg-accent/10 text-accent font-semibold"
-                    : "text-muted/70 hover:bg-surface-2/60 hover:text-ink"
-                }`
-              }
+            {/* Guide rail container */}
+            <div
+              className="ml-4 pl-3 my-1 border-l-2 space-y-0.5 pb-0.5"
+              style={{ borderColor: `${category.accent}45` }}
             >
-              <span className="h-1 w-1 rounded-full bg-muted/40 group-hover:bg-muted" />
-              <span className="truncate">Overview</span>
-            </NavLink>
+              {/* Overview link for category hub */}
+              <NavLink
+                to={`/categories/${category.slug}`}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  `group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    isActive
+                      ? "bg-accent/15 text-accent font-semibold"
+                      : "text-muted hover:bg-surface/80 hover:text-ink"
+                  }`
+                }
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-muted/40 group-hover:bg-muted" />
+                <span className="truncate">Overview</span>
+              </NavLink>
 
-            {/* Subcategories / Topics */}
-            {topics.map((topic) => {
-              const isTopicActive = activeTopicSlug === topic.meta.slug;
-              return (
-                <NavLink
-                  key={topic.meta.slug}
-                  to={`/notes/${topic.meta.slug}`}
-                  onClick={onNavigate}
-                  className={`group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13.5px] font-medium transition-colors ${
-                    isTopicActive
-                      ? "bg-accent/10 text-accent font-semibold"
-                      : "text-muted hover:bg-surface-2/60 hover:text-ink"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full transition-colors ${
+              {/* Subcategories / Topics */}
+              {topics.map((topic) => {
+                const isTopicActive = activeTopicSlug === topic.meta.slug;
+                return (
+                  <NavLink
+                    key={topic.meta.slug}
+                    to={`/notes/${topic.meta.slug}`}
+                    onClick={onNavigate}
+                    className={`group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                       isTopicActive
-                        ? "bg-accent"
-                        : "bg-muted/40 group-hover:bg-muted"
+                        ? "bg-accent/15 text-accent font-semibold shadow-xs"
+                        : "text-muted hover:bg-surface/80 hover:text-ink"
                     }`}
-                  />
-                  <span className="truncate">{topic.meta.title}</span>
-                </NavLink>
-              );
-            })}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                        isTopicActive
+                          ? "bg-accent"
+                          : "bg-muted/40 group-hover:bg-muted"
+                      }`}
+                    />
+                    <span className="truncate">{topic.meta.title}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
-}
+});
 
 function SidebarTooltip({
   label,

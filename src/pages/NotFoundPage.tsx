@@ -1,8 +1,13 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, Home, Library } from 'lucide-react';
 import { EmptyState } from '@/components/ui/PageHeader';
 
 export function NotFoundPage() {
+  useEffect(() => {
+    document.title = 'Page Not Found · The Second Brain';
+  }, []);
+
   return (
     <div className="mx-auto flex min-h-[60vh] max-w-2xl flex-col items-center justify-center">
       <EmptyState

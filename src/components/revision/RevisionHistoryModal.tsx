@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Brain,
   Clock,
   History,
-  RotateCcw,
   Trash2,
   AlertCircle,
   X,

@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowUpDown, FileSearch, LayoutGrid, List, Library, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpDown, FileSearch, Search } from 'lucide-react';
 import { PageHeader, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard, TopicRow } from '@/components/notes/TopicCard';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import { categories } from '@/data/categories';
 import { libraryTopics } from '@/lib/contentRegistry';
+import { searchTopics } from '@/lib/search';
 import { useUserData } from '@/context/UserDataContext';
 
 type Layout = 'grid' | 'list';
@@ -28,14 +29,15 @@ export function AllNotesPage() {
   const [layout, setLayout] = useState<Layout>('grid');
   const [sort, setSort] = useState<SortKey>('alpha');
 
+  useEffect(() => {
+    document.title = 'All Notes · The Second Brain';
+  }, []);
+
   const filtered = useMemo(() => {
-    const lowerQuery = query.trim().toLowerCase();
-    const matches = libraryTopics.filter((topic) => {
-      const matchesCategory = category === 'all' || topic.meta.category === category;
-      if (!matchesCategory) return false;
-      if (!lowerQuery) return true;
-      const haystack = [topic.meta.title, topic.meta.description, ...topic.meta.tags].join(' ').toLowerCase();
-      return haystack.includes(lowerQuery);
+    const trimmed = query.trim();
+    const baseList = trimmed ? searchTopics(trimmed) : libraryTopics;
+    const matches = baseList.filter((topic) => {
+      return category === 'all' || topic.meta.category === category;
     });
     return matches.sort((a, b) =>
       sort === 'alpha'
@@ -64,19 +66,12 @@ export function AllNotesPage() {
             className="w-full rounded-xl border border-line bg-surface py-2.5 pl-10 pr-4 text-sm text-ink shadow-soft outline-none transition placeholder:text-muted focus:border-accent/50"
           />
         </div>
-        <select
+        <CategoryDropdown
           value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          aria-label="Filter by category"
-          className="rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm font-medium text-ink shadow-soft outline-none transition focus:border-accent/50"
-        >
-          <option value="all">All categories</option>
-          {categories.map((item) => (
-            <option key={item.slug} value={item.slug}>
-              {item.title}
-            </option>
-          ))}
-        </select>
+          onChange={setCategory}
+          categories={categories}
+          topics={libraryTopics}
+        />
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-hidden="true">
             <ArrowUpDown className="h-3.5 w-3.5" />

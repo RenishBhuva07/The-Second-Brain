@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, Layers } from 'lucide-react';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
@@ -13,6 +13,12 @@ export function CategoryDetailPage() {
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const { isBookmarked, toggleBookmark } = useUserData();
   const category = slug ? getCategory(slug) : undefined;
+
+  useEffect(() => {
+    if (category) {
+      document.title = `${category.title} · The Second Brain`;
+    }
+  }, [category]);
 
   if (!category) return <Navigate to="/404" replace />;
 

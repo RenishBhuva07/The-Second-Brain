@@ -1,0 +1,79 @@
+export const meta = {
+  slug: 'web-dev-browser-rendering-pipeline',
+  title: 'Browser Critical Rendering Path',
+  category: 'web-development',
+  subcategory: 'Rendering',
+  description: 'Understand how browsers turn HTML, CSS, and JavaScript into pixels on the screen: DOM, CSSOM, Render Tree, Layout, Paint, and Composite.',
+  tags: ['Web Development', 'Browser', 'Performance', 'Rendering', 'CSS'],
+  readingTime: 7,
+  createdAt: '2026-11-29',
+  updatedAt: '2026-11-29',
+  featured: true,
+  order: 2,
+  related: ['web-dev-http-fundamentals'],
+};
+
+## What is the Critical Rendering Path?
+
+The Critical Rendering Path (CRP) is the sequence of steps browsers execute to convert raw HTML, CSS, and JavaScript bytes into interactive pixels displayed on screen. Understanding this sequence is the secret to eliminating render-blocking resources, preventing layout shifts, and hitting 60 FPS animations.
+
+<Callout type="tip" title="Core Web Vitals Connection">
+Optimizing the Critical Rendering Path directly accelerates Largest Contentful Paint (LCP) and First Contentful Paint (FCP) by reducing render-blocking resources.
+</Callout>
+
+## The 5 Pipeline Stages
+
+<StepList
+  steps={[
+    {
+      title: '1. DOM Construction (HTML -> DOM)',
+      description: 'The browser streams HTML bytes, decodes characters into tokens, converts tokens into node objects, and builds the Document Object Model (DOM) tree.'
+    },
+    {
+      title: '2. CSSOM Construction (CSS -> CSSOM)',
+      description: 'CSS is render-blocking. The browser parses all stylesheet rules into the CSS Object Model (CSSOM) tree to compute cascaded specificity and inherited styles.'
+    },
+    {
+      title: '3. Render Tree (DOM + CSSOM)',
+      description: 'The browser merges visible DOM elements with CSSOM styles. Elements with display: none or <head> tags are excluded from the Render Tree, while visibility: hidden elements remain.'
+    },
+    {
+      title: '4. Layout / Reflow (Geometry & Coordinates)',
+      description: 'The browser calculates the exact pixel positions, widths, and heights of every box on the viewport based on box model rules and device width.'
+    },
+    {
+      title: '5. Paint & Composite (Pixels & GPU Layers)',
+      description: 'Vector draw operations fill colors, borders, shadows, and text into bitmaps (Paint). Then, individual layers are sent to the GPU to be combined and drawn to screen (Composite).'
+    }
+  ]}
+/>
+
+## Reflow vs Repaint vs Composite
+
+Not all DOM or style changes cost the same. Triggering a layout forces all subsequent stages to re-execute:
+
+<ComparisonTable
+  headers={['Operation', 'Triggers', 'Stages Re-executed', 'Performance Cost']}
+  rows={[
+    ['Reflow (Layout)', 'width, height, margin, fontSize, offsetTop, getBoundingClientRect()', 'Layout -> Paint -> Composite', 'Expensive (Can drop frames)'],
+    ['Repaint', 'color, background-color, visibility, border-style', 'Paint -> Composite', 'Moderate (CPU paint overhead)'],
+    ['Composite Only', 'transform (translate, scale, rotate), opacity', 'Composite (GPU-accelerated)', 'Minimal (Smooth 60/120 FPS)']
+  ]}
+/>
+
+## Golden Rules for Smooth Rendering
+
+1. **Animate only `transform` and `opacity`**: These bypass layout and paint completely, running directly on the GPU compositor thread without blocking the JavaScript main thread.
+2. **Avoid Layout Thrashing**: Never read a geometric property (`element.offsetHeight`, `window.getComputedStyle`) immediately after writing a style property in a loop.
+3. **Defer non-critical scripts**: Use `defer` or `async` on `<script>` tags to prevent HTML parsing from halting during download.
+
+## Key Takeaways
+
+<KeyTakeaways
+  items={[
+    'CSS is strictly render-blocking: the browser will not paint until the complete CSSOM tree is constructed.',
+    'Elements with display: none do not exist in the Render Tree, but visibility: hidden elements do take up layout space.',
+    'Always prioritize animating transform and opacity because they are GPU-composited and avoid costly Reflow and Repaint passes.',
+    'Batch DOM reads and writes together to prevent forced synchronous layouts (layout thrashing).'
+  ]}
+/>

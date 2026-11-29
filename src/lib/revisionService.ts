@@ -1,9 +1,28 @@
 import { readStorage, writeStorage } from '@/lib/storage';
-import type { RevisionOverviewStats, RevisionRecord, TopicRevisionInfo } from '@/types/revision';
+import type {
+  DueRevisionItem,
+  RetentionMetrics,
+  RevisionOverviewStats,
+  RevisionRecord,
+  SpacedRepetitionUrgency,
+  TopicRevisionInfo,
+} from '@/types/revision';
 
 export const REVISION_STORAGE_KEY = 'second-brain.revisions';
 
 export type RevisionStore = Record<string, RevisionRecord[]>;
+
+/**
+ * Standard spaced repetition intervals in days.
+ * 1st review: 1 day after reading
+ * 2nd review: 3 days after 1st review
+ * 3rd review: 7 days after 2nd review
+ * 4th review: 14 days after 3rd review
+ * 5th+ review: 30 days retention cadence
+ */
+export const REVISION_INTERVALS_DAYS = [1, 3, 7, 14, 30] as const;
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Generate a unique ID for a revision entry.
@@ -21,18 +40,22 @@ export function generateRevisionId(): string {
 export function sanitizeRevisionRecord(item: unknown, fallbackSlug?: string): RevisionRecord | null {
   if (!item || typeof item !== 'object') return null;
   const candidate = item as Partial<RevisionRecord>;
-  const topicSlug = typeof candidate.topicSlug === 'string' && candidate.topicSlug.trim()
-    ? candidate.topicSlug.trim()
-    : fallbackSlug;
-  const id = typeof candidate.id === 'string' && candidate.id.trim()
-    ? candidate.id.trim()
-    : generateRevisionId();
-  const revisedAt = typeof candidate.revisedAt === 'number' && !Number.isNaN(candidate.revisedAt)
-    ? candidate.revisedAt
-    : Date.now();
-  const remarks = typeof candidate.remarks === 'string' && candidate.remarks.trim()
-    ? candidate.remarks.trim()
-    : undefined;
+  const topicSlug =
+    typeof candidate.topicSlug === 'string' && candidate.topicSlug.trim()
+      ? candidate.topicSlug.trim()
+      : fallbackSlug;
+  const id =
+    typeof candidate.id === 'string' && candidate.id.trim()
+      ? candidate.id.trim()
+      : generateRevisionId();
+  const revisedAt =
+    typeof candidate.revisedAt === 'number' && !Number.isNaN(candidate.revisedAt)
+      ? candidate.revisedAt
+      : Date.now();
+  const remarks =
+    typeof candidate.remarks === 'string' && candidate.remarks.trim()
+      ? candidate.remarks.trim()
+      : undefined;
 
   if (!topicSlug) return null;
 
@@ -154,8 +177,8 @@ export function computeRevisionOverviewStats(
   const nowDate = new Date(now);
   const startOfDay = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
 
-  // Start of week (Sunday as beginning of week or Monday - standard start of week using current week Sunday)
-  const dayOfWeek = nowDate.getDay(); // 0 is Sunday
+  // Start of week (Sunday as beginning of week)
+  const dayOfWeek = nowDate.getDay();
   const startOfWeek = new Date(
     nowDate.getFullYear(),
     nowDate.getMonth(),
@@ -201,5 +224,199 @@ export function computeRevisionOverviewStats(
     revisionsToday,
     revisionsThisWeek,
     mostRevised: mostRevised.slice(0, 5),
+  };
+}
+
+/**
+ * Calculates due date for a topic based on its revision count and last revision date.
+ */
+export function getRevisionIntervalDays(revisionCount: number): number {
+  if (revisionCount <= 0) return REVISION_INTERVALS_DAYS[0];
+  const index = Math.min(revisionCount - 1, REVISION_INTERVALS_DAYS.length - 1);
+  return REVISION_INTERVALS_DAYS[index];
+}
+
+/**
+ * Computes spaced repetition due items based on revision history and recent views.
+ */
+export function computeDueRevisionItems(params: {
+  store: RevisionStore;
+  recentViews?: Array<{ slug: string; viewedAt: number }>;
+  now?: number;
+  limit?: number;
+}): DueRevisionItem[] {
+  const { store, recentViews = [], now = Date.now(), limit = 6 } = params;
+  const nowDate = new Date(now);
+  const startOfToday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+  const endOfToday = startOfToday + ONE_DAY_MS;
+
+  const viewsMap = new Map(recentViews.map((v) => [v.slug, v.viewedAt]));
+  const candidateSlugs = new Set<string>([
+    ...Object.keys(store),
+    ...recentViews.map((v) => v.slug),
+  ]);
+
+  const items: DueRevisionItem[] = [];
+
+  for (const slug of candidateSlugs) {
+    const records = store[slug] ?? [];
+    const count = records.length;
+    const lastRevisedAt = records.length > 0 ? records[0].revisedAt : null;
+    const lastViewedAt = viewsMap.get(slug) ?? null;
+
+    let dueDate: number;
+    let intervalDays: number;
+
+    if (lastRevisedAt !== null) {
+      intervalDays = getRevisionIntervalDays(count + 1);
+      dueDate = lastRevisedAt + intervalDays * ONE_DAY_MS;
+    } else if (lastViewedAt !== null) {
+      intervalDays = REVISION_INTERVALS_DAYS[0]; // 1 day after reading
+      dueDate = lastViewedAt + intervalDays * ONE_DAY_MS;
+    } else {
+      continue;
+    }
+
+    let urgency: SpacedRepetitionUrgency;
+    let daysOverdue = 0;
+
+    if (now >= dueDate + ONE_DAY_MS) {
+      urgency = 'overdue';
+      daysOverdue = Math.max(1, Math.floor((now - dueDate) / ONE_DAY_MS));
+    } else if (now >= dueDate && now < endOfToday) {
+      urgency = 'due_today';
+      daysOverdue = 0;
+    } else {
+      urgency = 'upcoming';
+      daysOverdue = -Math.max(1, Math.ceil((dueDate - now) / ONE_DAY_MS));
+    }
+
+    items.push({
+      topicSlug: slug,
+      revisionCount: count,
+      lastRevisedAt,
+      lastViewedAt,
+      dueDate,
+      urgency,
+      intervalDays,
+      daysOverdue,
+    });
+  }
+
+  // Sort: overdue first (highest daysOverdue first), then due_today, then upcoming (closest due date first)
+  const urgencyWeight: Record<SpacedRepetitionUrgency, number> = {
+    overdue: 3,
+    due_today: 2,
+    upcoming: 1,
+    unrevised: 0,
+  };
+
+  items.sort((a, b) => {
+    const weightDiff = urgencyWeight[b.urgency] - urgencyWeight[a.urgency];
+    if (weightDiff !== 0) return weightDiff;
+    if (a.urgency === 'overdue' && b.urgency === 'overdue') {
+      return b.daysOverdue - a.daysOverdue;
+    }
+    return a.dueDate - b.dueDate;
+  });
+
+  return items.slice(0, limit);
+}
+
+/**
+ * Calculates continuous study streak in days from revision and viewing events.
+ */
+export function computeLearningStreak(params: {
+  store: RevisionStore;
+  recentViews?: Array<{ viewedAt: number }>;
+  now?: number;
+}): number {
+  const { store, recentViews = [], now = Date.now() } = params;
+
+  const timestamps: number[] = [];
+  for (const records of Object.values(store)) {
+    for (const r of records) timestamps.push(r.revisedAt);
+  }
+  for (const v of recentViews) timestamps.push(v.viewedAt);
+
+  if (timestamps.length === 0) return 0;
+
+  const dateSet = new Set<string>();
+  for (const ts of timestamps) {
+    const d = new Date(ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    dateSet.add(key);
+  }
+
+  let streak = 0;
+  const current = new Date(now);
+
+  const formatKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  const todayKey = formatKey(current);
+  const checkDate = new Date(current);
+
+  // If no activity today yet, check if there was activity yesterday to keep streak active
+  if (!dateSet.has(todayKey)) {
+    checkDate.setDate(checkDate.getDate() - 1);
+    const yesterdayKey = formatKey(checkDate);
+    if (!dateSet.has(yesterdayKey)) {
+      return 0;
+    }
+  }
+
+  while (dateSet.has(formatKey(checkDate))) {
+    streak += 1;
+    checkDate.setDate(checkDate.getDate() - 1);
+  }
+
+  return streak;
+}
+
+/**
+ * Computes consolidated retention metrics for the dashboard HUD.
+ */
+export function computeRetentionMetrics(params: {
+  store: RevisionStore;
+  recentViews?: Array<{ slug: string; viewedAt: number }>;
+  now?: number;
+}): RetentionMetrics {
+  const { store, recentViews = [], now = Date.now() } = params;
+  const dueItems = computeDueRevisionItems({ store, recentViews, now, limit: 100 });
+
+  let masteredCount = 0;
+  let inProgressCount = 0;
+
+  for (const records of Object.values(store)) {
+    if (records.length >= 3) {
+      masteredCount += 1;
+    } else if (records.length > 0) {
+      inProgressCount += 1;
+    }
+  }
+
+  const overdueCount = dueItems.filter((i) => i.urgency === 'overdue').length;
+  const dueTodayCount = dueItems.filter((i) => i.urgency === 'due_today').length;
+  const totalUniqueRevised = Object.keys(store).length;
+
+  // Retention health score: starts at 100%, penalizes overdue reviews, rewards mastered topics
+  let score = 100;
+  if (totalUniqueRevised > 0 || recentViews.length > 0) {
+    const penalty = overdueCount * 8;
+    const bonus = Math.min(20, masteredCount * 4);
+    score = Math.max(30, Math.min(100, 100 - penalty + bonus));
+  }
+
+  const streakDays = computeLearningStreak({ store, recentViews, now });
+
+  return {
+    retentionHealthScore: score,
+    masteredCount,
+    inProgressCount,
+    dueTodayCount,
+    overdueCount,
+    totalUniqueRevised,
+    streakDays,
   };
 }

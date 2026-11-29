@@ -1,18 +1,28 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { UserDataProvider } from '@/context/UserDataContext';
 import { RevisionProvider } from '@/context/RevisionContext';
 import { SearchProvider } from '@/context/SearchContext';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { AllNotesPage } from '@/pages/AllNotesPage';
-import { CategoriesPage } from '@/pages/CategoriesPage';
-import { CategoryDetailPage } from '@/pages/CategoryDetailPage';
-import { TopicPage } from '@/pages/TopicPage';
-import { BookmarksPage } from '@/pages/BookmarksPage';
-import { RecentPage } from '@/pages/RecentPage';
-import { SettingsPage } from '@/pages/SettingsPage';
-import { NotFoundPage } from '@/pages/NotFoundPage';
+
+const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const AllNotesPage = lazy(() => import('@/pages/AllNotesPage').then((m) => ({ default: m.AllNotesPage })));
+const CategoriesPage = lazy(() => import('@/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })));
+const CategoryDetailPage = lazy(() => import('@/pages/CategoryDetailPage').then((m) => ({ default: m.CategoryDetailPage })));
+const TopicPage = lazy(() => import('@/pages/TopicPage').then((m) => ({ default: m.TopicPage })));
+const BookmarksPage = lazy(() => import('@/pages/BookmarksPage').then((m) => ({ default: m.BookmarksPage })));
+const RecentPage = lazy(() => import('@/pages/RecentPage').then((m) => ({ default: m.RecentPage })));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+    </div>
+  );
+}
 
 export default function App() {
   return (
@@ -23,16 +33,86 @@ export default function App() {
             <SearchProvider>
               <Routes>
                 <Route element={<AppLayout />}>
-                  <Route path="/" element={<DashboardPage />} />
-                  <Route path="/notes" element={<AllNotesPage />} />
-                  <Route path="/notes/:slug" element={<TopicPage />} />
-                  <Route path="/categories" element={<CategoriesPage />} />
-                  <Route path="/categories/:slug" element={<CategoryDetailPage />} />
-                  <Route path="/bookmarks" element={<BookmarksPage />} />
-                  <Route path="/recent" element={<RecentPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/404" element={<NotFoundPage />} />
-                  <Route path="*" element={<NotFoundPage />} />
+                  <Route
+                    path="/"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <DashboardPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/notes"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <AllNotesPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/notes/:slug"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <TopicPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/categories"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <CategoriesPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/categories/:slug"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <CategoryDetailPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/bookmarks"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <BookmarksPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/recent"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <RecentPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/settings"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <SettingsPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/404"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <NotFoundPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="*"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <NotFoundPage />
+                      </Suspense>
+                    }
+                  />
                 </Route>
               </Routes>
             </SearchProvider>

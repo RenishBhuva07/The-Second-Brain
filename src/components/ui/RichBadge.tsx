@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crown, Sparkles, Award, Medal, Check } from 'lucide-react';
+import { Crown, Sparkles, Award, Medal } from 'lucide-react';
 
 export type BadgeTier = 'gold' | 'silver' | 'bronze' | 'amethyst' | 'emerald';
 

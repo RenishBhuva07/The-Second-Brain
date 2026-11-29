@@ -1,4 +1,6 @@
-import { Check, Monitor, Moon, Sun } from 'lucide-react';import { PageHeader } from '@/components/ui/PageHeader';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, Download, Monitor, Moon, Sun, Trash2, Upload } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   CODE_SIZE_OPTIONS,
@@ -18,6 +20,17 @@ import type { LucideIcon } from 'lucide-react';
 
 const THEME_ICONS: Record<ThemeMode, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
 
+const BACKUP_STORAGE_KEYS = [
+  'second-brain.settings',
+  'second-brain.user-data',
+  'second-brain.reading-progress',
+  'second-brain.revisions',
+  'second-brain.sidebar-expanded-categories',
+  'notely.settings',
+  'notely.user-data',
+  'notely.reading-progress',
+];
+
 const SCHEME_META: Record<ColorScheme, { name: string; description: string; swatches: string[] }> = {
   classic: {
     name: 'Classic',
@@ -33,8 +46,90 @@ const SCHEME_META: Record<ColorScheme, { name: string; description: string; swat
 
 export function SettingsPage() {
   const { settings, updateSettings } = useSettings();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [resetConfirm, setResetConfirm] = useState(false);
+
+  useEffect(() => {
+    document.title = 'Settings · The Second Brain';
+  }, []);
+
+  const handleExportData = () => {
+    const backup: Record<string, unknown> = {
+      _app: 'The Second Brain',
+      _version: 1,
+      _exportedAt: new Date().toISOString(),
+      data: {},
+    };
+
+    const dataObj: Record<string, unknown> = {};
+    for (const key of BACKUP_STORAGE_KEYS) {
+      const val = localStorage.getItem(key);
+      if (val !== null) {
+        try {
+          dataObj[key] = JSON.parse(val);
+        } catch {
+          dataObj[key] = val;
+        }
+      }
+    }
+    backup.data = dataObj;
+
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `second-brain-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    setExportNotice('Library backup downloaded successfully!');
+    setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error('Invalid backup file format');
+        }
+        const data = (parsed.data ?? parsed) as Record<string, unknown>;
+        for (const [key, val] of Object.entries(data)) {
+          if (BACKUP_STORAGE_KEYS.includes(key)) {
+            localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
+          }
+        }
+        setExportNotice('Data restored! Reloading library...');
+        setTimeout(() => window.location.reload(), 1000);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Failed to import backup file');
+      }
+    };
+    reader.readAsText(file);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleResetData = () => {
+    if (!resetConfirm) {
+      setResetConfirm(true);
+      return;
+    }
+    for (const key of BACKUP_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+    window.location.reload();
+  };
+
   return (
-    <div className="mx-auto max-w-3xl">
+    <div
+      className="mx-auto transition-all duration-300 ease-out"
+      style={{ maxWidth: 'calc(var(--reading-width, 46rem) + 4rem)' }}
+    >
       <PageHeader
         eyebrow="Make it yours"
         title="Settings"
@@ -97,7 +192,7 @@ export function SettingsPage() {
           />
         </SettingCard>
 
-        <SettingCard title="Reading width" description="How wide topic pages stretch while reading.">
+        <SettingCard title="Reading width" description="How wide pages stretch while reading and viewing settings.">
           <SegmentedControl
             label="Reading width"
             value={settings.readingWidth}
@@ -126,6 +221,59 @@ export function SettingsPage() {
             ]}
           />
         </SettingCard>
+
+        {/* Data Management Section */}
+        <SettingCard
+          title="Backup & Data Management"
+          description="Export, restore, or reset your local reading progress, revisions, and bookmarks."
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportData}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-soft transition hover:border-accent/40 hover:text-accent"
+            >
+              <Download className="h-3.5 w-3.5 text-accent" />
+              <span>Export Backup</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-soft transition hover:border-accent/40 hover:text-accent"
+            >
+              <Upload className="h-3.5 w-3.5 text-accent" />
+              <span>Restore Backup</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleImportData}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              onClick={handleResetData}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                resetConfirm
+                  ? 'border-red-500 bg-red-500/10 text-red-600 dark:text-red-400'
+                  : 'border-line bg-surface text-muted hover:border-red-500/40 hover:text-red-500'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{resetConfirm ? 'Confirm Clear All?' : 'Reset All Data'}</span>
+            </button>
+          </div>
+        </SettingCard>
+
+        {exportNotice && (
+          <div className="flex items-center gap-2 rounded-xl bg-accent/10 px-4 py-2.5 text-xs font-medium text-accent">
+            <AlertCircle className="h-4 w-4" />
+            <span>{exportNotice}</span>
+          </div>
+        )}
 
         <SettingCard title="Content" description="A snapshot of the current library.">
           <p className="text-sm text-muted">

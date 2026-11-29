@@ -1,6 +1,6 @@
 @font-face {
-  font-family: 'ReagaVintage';
-  src: url('./assets/fonts/ReagaVintageRegular-nADaV.ttf') format('truetype');
+  font-family: "ReagaVintage";
+  src: url("./assets/fonts/ReagaVintageRegular-nADaV.ttf") format("truetype");
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -12,9 +12,14 @@
 
 @layer utilities {
   .font-brand.font-bold,
-  .font-brand.font-semibold,
   .font-bold .font-brand {
-    -webkit-text-stroke: 0.5px currentColor;
+    -webkit-text-stroke: 0.2px currentColor;
+    paint-order: stroke fill;
+  }
+
+  .font-brand.font-semibold,
+  .font-semibold .font-brand {
+    -webkit-text-stroke: 0.2px currentColor;
     paint-order: stroke fill;
   }
 }
@@ -54,7 +59,7 @@
 }
 
 /* Arctic Rebel — Polar White 60%, Glacier Blue 30%, Racing Red 10% */
-[data-scheme='arctic'] {
+[data-scheme="arctic"] {
   --color-canvas: 241 243 244;
   --color-surface: 255 255 255;
   --color-surface-2: 226 232 238;
@@ -71,7 +76,7 @@
   color-scheme: light;
 }
 
-[data-scheme='arctic'].dark {
+[data-scheme="arctic"].dark {
   --color-canvas: 14 19 26;
   --color-surface: 22 29 38;
   --color-surface-2: 32 42 54;
@@ -97,7 +102,9 @@
   body {
     @apply bg-canvas text-ink font-sans antialiased;
     line-height: 1.5;
-    transition: background-color 300ms ease, color 300ms ease;
+    transition:
+      background-color 300ms ease,
+      color 300ms ease;
   }
 
   h1,
@@ -125,6 +132,7 @@
     @apply text-ink;
     font-size: 1rem;
     line-height: 1.75;
+    width: 100%;
     max-width: var(--reading-width, 46rem);
   }
 
@@ -323,6 +331,23 @@
   .text-balance {
     text-wrap: balance;
   }
+
+  .animate-wave {
+    display: inline-block;
+    transform-origin: 70% 70%;
+    animation: wave-hand 2.5s ease-in-out infinite;
+  }
+}
+
+@keyframes wave-hand {
+  0% { transform: rotate(0deg); }
+  10% { transform: rotate(14deg); }
+  20% { transform: rotate(-8deg); }
+  30% { transform: rotate(14deg); }
+  40% { transform: rotate(-4deg); }
+  50% { transform: rotate(10deg); }
+  60% { transform: rotate(0deg); }
+  100% { transform: rotate(0deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

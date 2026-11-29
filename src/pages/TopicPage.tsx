@@ -1,5 +1,4 @@
-import { Navigate, useParams } from 'react-router-dom';
-import { Link } from 'react-router-dom';
+import { Navigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Tag } from 'lucide-react';
 import { MDXProvider } from '@mdx-js/react';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
@@ -9,21 +8,13 @@ import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgre
 import { getCategory } from '@/data/categories';
 import { getAdjacentTopics, getTopic, libraryTopics } from '@/lib/contentRegistry';
 import { useUserData } from '@/context/UserDataContext';
-import { useSettings } from '@/context/SettingsContext';
 import { useRevision } from '@/context/RevisionContext';
 import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { formatDate } from '@/lib/format';
-import { saveReadingProgress } from '@/lib/readingProgress';
-import { RibbonStripBadge, MedalBadge3D } from '@/components/ui/RichBadge';
+import { RibbonStripBadge } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import { useEffect, useState } from 'react';
-
-const WIDTH_CLASS: Record<string, string> = {
-  narrow: 'max-w-3xl',
-  comfortable: 'max-w-4xl',
-  wide: 'max-w-5xl',
-};
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -36,8 +27,7 @@ export function TopicPage() {
 
 function TopicView({ slug }: { slug: string }) {
   const topic = getTopic(slug)!;
-  const { isBookmarked, toggleBookmark, recordView } = useUserData();
-  const { settings } = useSettings();
+  const { isBookmarked, toggleBookmark, recordView, saveProgress } = useUserData();
   const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
   const progress = useReadingProgress();
   const category = getCategory(topic.meta.category);
@@ -47,24 +37,32 @@ function TopicView({ slug }: { slug: string }) {
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
   const content = <topic.Content />;
-  const tocItems = useTableOfContents(content);
+  const dynamicToc = useTableOfContents(content);
+  const tocItems = topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
   const activeId = useActiveHeading(tocItems.map((item) => item.id));
+
+  useEffect(() => {
+    document.title = `${topic.meta.title} · The Second Brain`;
+  }, [topic.meta.title]);
 
   useEffect(() => {
     recordView(slug);
   }, [slug, recordView]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => saveReadingProgress(slug, progress), 400);
+    const timer = window.setTimeout(() => saveProgress(slug, progress), 400);
     return () => window.clearTimeout(timer);
-  }, [slug, progress]);
+  }, [slug, progress, saveProgress]);
 
   return (
     <>
       <ReadingProgressBar progress={progress} />
 
-      <div className={`mx-auto flex w-full gap-12 ${WIDTH_CLASS[settings.readingWidth] ?? WIDTH_CLASS.comfortable}`}>
-        <article className="min-w-0 flex-1">
+      <div className="mx-auto flex w-full justify-center gap-8 xl:gap-12 transition-all duration-300 ease-out">
+        <article
+          className="w-full min-w-0 transition-all duration-300 ease-out"
+          style={{ maxWidth: 'var(--reading-width, 46rem)' }}
+        >
           <Breadcrumbs
             items={[
               { label: 'Home', to: '/' },
@@ -94,7 +92,7 @@ function TopicView({ slug }: { slug: string }) {
             </div>
 
             <h1 className="text-balance mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl">{topic.meta.title}</h1>
-            <p className="mt-3 max-w-2xl text-lg leading-relaxed text-muted">{topic.meta.description}</p>
+            <p className="mt-3 text-lg leading-relaxed text-muted">{topic.meta.description}</p>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
               <span className="inline-flex items-center gap-1.5">
@@ -213,9 +211,11 @@ function TopicView({ slug }: { slug: string }) {
           </nav>
         </article>
 
-        <aside className="sticky top-12 hidden h-fit w-60 shrink-0 py-2 xl:block" aria-label="Reading helpers">
-          <TableOfContents items={tocItems} activeId={activeId} />
-        </aside>
+        {tocItems && tocItems.length > 0 && (
+          <aside className="sticky top-12 hidden h-fit w-60 shrink-0 py-2 xl:block" aria-label="Reading helpers">
+            <TableOfContents items={tocItems} activeId={activeId} />
+          </aside>
+        )}
       </div>
     </>
   );

@@ -4,10 +4,14 @@ import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { useUserData } from '@/context/UserDataContext';
 import { libraryTopics } from '@/lib/contentRegistry';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 export function BookmarksPage() {
   const { bookmarks, isBookmarked, toggleBookmark } = useUserData();
+
+  useEffect(() => {
+    document.title = 'Bookmarks · The Second Brain';
+  }, []);
 
   const saved = useMemo(
     () => bookmarks.map((slug) => libraryTopics.find((topic) => topic.meta.slug === slug)).filter((topic) => topic !== undefined),

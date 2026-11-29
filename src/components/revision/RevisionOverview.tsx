@@ -1,23 +1,17 @@
 import { Link } from 'react-router-dom';
 import {
   Brain,
-  RotateCcw,
   BookCheck,
   CalendarCheck,
   TrendingUp,
-  Sparkles,
-  ArrowRight,
   Flame,
 } from 'lucide-react';
 import type { RevisionOverviewStats } from '@/types/revision';
 import { libraryTopics } from '@/lib/contentRegistry';
 import { formatRelativeTime } from '@/lib/format';
 import {
-  MasteredConceptsBadge,
   CrownRankBadge3D,
-  RibbonStripBadge,
-  MedalBadge3D,
-  type BadgeTier,
+  MasteredConceptsBadge,
 } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
 
@@ -113,14 +107,6 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
               const rank = index + 1;
               const isMastered = item.count >= 5;
               const isProficient = item.count >= 3;
-
-              // Dynamic tier and label based on revision cadence & rank
-              const tier: BadgeTier =
-                isMastered && rank === 1
-                  ? 'gold'
-                  : isProficient || rank === 1
-                  ? (rank === 1 ? 'gold' : rank === 2 ? 'silver' : 'bronze')
-                  : 'amethyst';
 
               const rankLabel =
                 isMastered

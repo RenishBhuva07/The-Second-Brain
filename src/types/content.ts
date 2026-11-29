@@ -16,11 +16,18 @@ export interface TopicMeta {
   related?: string[];
 }
 
+export interface TocHeading {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
 export interface Topic {
   meta: TopicMeta;
   Content: ComponentType;
   plainText: string;
   codeExamples: number;
+  toc?: TocHeading[];
 }
 
 export interface Category {

@@ -1,0 +1,81 @@
+export const meta = {
+  slug: 'system-design-load-balancing',
+  title: 'Load Balancing & Reverse Proxies',
+  category: 'system-design',
+  subcategory: 'Scalability',
+  description: 'How load balancers distribute traffic across server pools, health checks, Layer 4 vs Layer 7 routing, and high availability.',
+  tags: ['System Design', 'Scalability', 'Load Balancer', 'Networking', 'Architecture'],
+  readingTime: 8,
+  createdAt: '2026-11-29',
+  updatedAt: '2026-11-29',
+  featured: true,
+  order: 2,
+  related: ['system-design-caching'],
+};
+
+## What is a Load Balancer?
+
+A load balancer acts as a reverse proxy and traffic dispatcher sitting in front of your backend instances. Rather than clients connecting directly to a single server, all incoming requests hit the load balancer, which distributes traffic across a pool of healthy servers according to a routing algorithm.
+
+<Callout type="info" title="The Single Point of Failure Fallacy">
+Putting a load balancer in front of your application eliminates single backend server failures, but introduces the load balancer itself as a potential failure point. In production, load balancers run in active-passive or active-active pairs with floating virtual IPs (VRRP/Keepalived) or DNS round-robin across multiple balancer clusters.
+</Callout>
+
+## Layer 4 vs Layer 7 Load Balancing
+
+Load balancing happens primarily at two OSI layers:
+
+<ComparisonTable
+  headers={['Feature', 'Layer 4 (Transport)', 'Layer 7 (Application)']}
+  rows={[
+    ['Protocol', 'TCP / UDP', 'HTTP / HTTPS / gRPC / WebSockets'],
+    ['Inspection', 'IP addresses, TCP ports only', 'Headers, cookies, URLs, payloads'],
+    ['Performance', 'Extremely fast (packet-level routing)', 'Higher compute overhead (TLS termination & parsing)'],
+    ['Routing logic', 'Round-robin, least connections, IP hash', 'Path-based (/api vs /static), header inspection, auth token routing'],
+    ['TLS Termination', 'Pass-through (encrypted end-to-end)', 'Terminates TLS, inspects plaintext, re-encrypts or forwards HTTP'],
+    ['Common tools', 'HAProxy, AWS NLB, IPVS', 'NGINX, Envoy, Traefik, AWS ALB']
+  ]}
+/>
+
+## Common Load Balancing Algorithms
+
+Choosing the right distribution algorithm depends on your workloads and connection characteristics:
+
+<StepList
+  steps={[
+    {
+      title: 'Round Robin',
+      description: 'Requests are sent sequentially across servers (Server A -> B -> C -> A). Ideal when all machines have identical hardware specs and incoming requests take similar processing time.'
+    },
+    {
+      title: 'Weighted Round Robin',
+      description: 'Servers with higher capacity receive proportionately more traffic. A server assigned weight 3 receives three requests for every one sent to a weight 1 server.'
+    },
+    {
+      title: 'Least Connections',
+      description: 'Traffic goes to the server currently handling the fewest active connections. Best for long-lived connections such as WebSockets, database sessions, or long CPU-bound tasks.'
+    },
+    {
+      title: 'IP / Consistent Hashing',
+      description: 'Hashes client IP addresses or user session IDs to guarantee a client consistently routes to the exact same backend server, maximizing local cache hits.'
+    }
+  ]}
+/>
+
+## Health Checks & Server Pools
+
+A load balancer is only effective if it detects failed nodes before clients notice:
+
+- **Active Health Checks**: The balancer periodically pings `/healthz` endpoints. If a server fails 3 consecutive checks (e.g. 5xx responses or timeouts), it is taken out of rotation automatically.
+- **Passive Health Checks**: The balancer observes live traffic. If an instance starts returning socket errors or connection resets, it is throttled or removed on the fly.
+
+## Key Takeaways
+
+<KeyTakeaways
+  items={[
+    'Layer 4 balances raw TCP/UDP packets quickly without reading payload contents.',
+    'Layer 7 balances HTTP/gRPC requests with rich routing rules (URL paths, cookies, authorization headers) at the cost of terminating TLS.',
+    'Use Least Connections for variable, long-running requests; use Weighted Round Robin when backend hardware is heterogeneous.',
+    'Always pair load balancers in active-passive configurations with floating IPs to prevent the balancer itself from being a single point of failure.'
+  ]}
+/>

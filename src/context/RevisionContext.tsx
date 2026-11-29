@@ -7,9 +7,17 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { RevisionOverviewStats, RevisionRecord, TopicRevisionInfo } from '@/types/revision';
+import type {
+  DueRevisionItem,
+  RetentionMetrics,
+  RevisionOverviewStats,
+  RevisionRecord,
+  TopicRevisionInfo,
+} from '@/types/revision';
 import {
   addTopicRevision,
+  computeDueRevisionItems,
+  computeRetentionMetrics,
   computeRevisionOverviewStats,
   deleteTopicRevision,
   getTopicRevisionInfo,
@@ -17,6 +25,7 @@ import {
   saveRevisionStore,
   type RevisionStore,
 } from '@/lib/revisionService';
+import { useUserData } from '@/context/UserDataContext';
 
 interface RevisionContextValue {
   revisions: RevisionStore;
@@ -24,12 +33,15 @@ interface RevisionContextValue {
   markAsRevised: (slug: string, remarks?: string) => Promise<RevisionRecord>;
   deleteRevision: (slug: string, revisionId: string) => Promise<boolean>;
   overviewStats: RevisionOverviewStats;
+  dueRevisions: DueRevisionItem[];
+  retentionMetrics: RetentionMetrics;
 }
 
 const RevisionContext = createContext<RevisionContextValue | null>(null);
 
 export function RevisionProvider({ children }: { children: ReactNode }) {
   const [revisions, setRevisions] = useState<RevisionStore>(loadRevisionStore);
+  const { recent } = useUserData();
 
   useEffect(() => {
     saveRevisionStore(revisions);
@@ -44,7 +56,6 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
 
   const markAsRevised = useCallback(
     async (slug: string, remarks?: string): Promise<RevisionRecord> => {
-      // Async interface allows seamless migration to Supabase/backend later
       let created: RevisionRecord;
       setRevisions((prev) => {
         const { updatedStore, newRecord } = addTopicRevision(prev, slug, { remarks });
@@ -73,6 +84,21 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     return computeRevisionOverviewStats(revisions);
   }, [revisions]);
 
+  const dueRevisions = useMemo(() => {
+    return computeDueRevisionItems({
+      store: revisions,
+      recentViews: recent,
+      limit: 6,
+    });
+  }, [revisions, recent]);
+
+  const retentionMetrics = useMemo(() => {
+    return computeRetentionMetrics({
+      store: revisions,
+      recentViews: recent,
+    });
+  }, [revisions, recent]);
+
   const value = useMemo<RevisionContextValue>(
     () => ({
       revisions,
@@ -80,8 +106,18 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       markAsRevised,
       deleteRevision,
       overviewStats,
+      dueRevisions,
+      retentionMetrics,
     }),
-    [revisions, getTopicRevisions, markAsRevised, deleteRevision, overviewStats]
+    [
+      revisions,
+      getTopicRevisions,
+      markAsRevised,
+      deleteRevision,
+      overviewStats,
+      dueRevisions,
+      retentionMetrics,
+    ]
   );
 
   return <RevisionContext.Provider value={value}>{children}</RevisionContext.Provider>;
