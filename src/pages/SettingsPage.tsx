@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Download, Monitor, Moon, Sun, Trash2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, Download, Monitor, Moon, RotateCcw, Sun, Trash2, Upload } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { libraryTopics } from '@/lib/contentRegistry';
 import {
   CODE_SIZE_OPTIONS,
   COLOR_SCHEME_OPTIONS,
@@ -15,7 +16,7 @@ import {
   type ReadingWidth,
   type ThemeMode,
 } from '@/context/SettingsContext';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import type { LucideIcon } from 'lucide-react';
 
 const THEME_ICONS: Record<ThemeMode, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
@@ -43,10 +44,16 @@ const SCHEME_META: Record<ColorScheme, { name: string; description: string; swat
 };
 
 export function SettingsPage() {
+  const { notes, restoreNote } = useNotes();
   const { settings, updateSettings } = useSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
+
+  const hiddenBuiltinTopics = useMemo(() => {
+    const currentSlugs = new Set(notes.map((n) => n.meta.slug));
+    return libraryTopics.filter((bt) => !currentSlugs.has(bt.meta.slug));
+  }, [notes]);
 
   useEffect(() => {
     document.title = 'Settings · The Second Brain';
@@ -273,10 +280,42 @@ export function SettingsPage() {
           </div>
         )}
 
+        {hiddenBuiltinTopics.length > 0 && (
+          <SettingCard
+            title={`Hidden Built-in Notes (${hiddenBuiltinTopics.length})`}
+            description="Built-in notes that were deleted/hidden from your library. Click restore to make them visible again."
+          >
+            <div className="flex flex-col gap-2 max-w-md w-full">
+              {hiddenBuiltinTopics.map((topic) => (
+                <div
+                  key={topic.meta.slug}
+                  className="flex items-center justify-between gap-4 py-1.5 px-3 rounded-xl border border-line bg-surface-2/40"
+                >
+                  <span className="text-xs font-medium text-ink truncate">
+                    {topic.meta.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await restoreNote(topic.id);
+                      setExportNotice(`Restored "${topic.meta.title}" to your library.`);
+                      setTimeout(() => setExportNotice(null), 3500);
+                    }}
+                    className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/20 transition"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </SettingCard>
+        )}
+
         <SettingCard title="Content" description="A snapshot of the current library.">
           <p className="text-sm text-muted">
-            {COLOR_SCHEME_OPTIONS.length} palettes · {libraryTopics.length}{' '}
-            {libraryTopics.length === 1 ? 'topic' : 'topics'} across all categories, served entirely from local
+            {COLOR_SCHEME_OPTIONS.length} palettes · {notes.length}{' '}
+            {notes.length === 1 ? 'topic' : 'topics'} across all categories, served entirely from local
             MDX files.
           </p>
         </SettingCard>

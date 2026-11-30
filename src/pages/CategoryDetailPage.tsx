@@ -4,13 +4,15 @@ import { ArrowRight, Layers } from 'lucide-react';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { getCategory, categories } from '@/data/categories';
-import { getTopicsForCategory } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
+import type { Topic } from '@/types/content';
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const { getNotesForCategory } = useNotes();
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
@@ -24,7 +26,7 @@ export function CategoryDetailPage() {
 
   if (!category) return <Navigate to="/404" replace />;
 
-  const topics = getTopicsForCategory(category.slug);
+  const topics = getNotesForCategory(category.slug);
   const grouped = category.subcategories
     .map((subcategory) => ({ subcategory, items: topics.filter((topic) => topic.meta.subcategory === subcategory) }))
     .filter((group) => group.items.length > 0);
@@ -109,7 +111,7 @@ export function CategoryDetailPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold text-ink transition-colors group-hover:text-accent">{item.title}</span>
-                <span className="block text-xs text-muted">{getTopicsForCategory(item.slug).length} topics</span>
+                <span className="block text-xs text-muted">{getNotesForCategory(item.slug).length} topics</span>
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
             </Link>
@@ -122,7 +124,7 @@ export function CategoryDetailPage() {
 
 interface TopicGroupProps {
   title: string;
-  topics: ReturnType<typeof getTopicsForCategory>;
+  topics: Topic[];
   isBookmarked: (slug: string) => boolean;
   onToggleBookmark: (slug: string) => void;
   isFavorited: (slug: string) => boolean;

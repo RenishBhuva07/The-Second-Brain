@@ -16,10 +16,7 @@ import {
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { categories } from '@/data/categories';
-import {
-  getRecentlyAddedTopics,
-  libraryTopics,
-} from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
@@ -35,8 +32,6 @@ import { MasteryHud } from '@/components/dashboard/MasteryHud';
 import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
 import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
 import { CategoryMasteryList } from '@/components/dashboard/CategoryMasteryList';
-
-const allTopicsBySlug = new Map(libraryTopics.map((topic) => [topic.meta.slug, topic]));
 
 interface GreetingFlowInfo {
   greeting: string;
@@ -98,6 +93,7 @@ function todayLabel(): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const { notes, getNoteBySlug } = useNotes();
   const { bookmarks, recent, isBookmarked, toggleBookmark, readingProgress } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const { overviewStats, dueRevisions, retentionMetrics, markAsRevised } = useRevision();
@@ -127,19 +123,19 @@ export function DashboardPage() {
 
   // Memoized reading analytics across the library
   const readingStats = useMemo(() => {
-    return calculateLibraryReadingStats(libraryTopics, readingProgress);
-  }, [readingProgress]);
+    return calculateLibraryReadingStats(notes, readingProgress);
+  }, [notes, readingProgress]);
 
   // Memoized category reading progress
   const categoryProgress = useMemo(() => {
-    return categories.map((cat) => getCategoryReadingProgress(cat, libraryTopics, readingProgress));
-  }, [readingProgress]);
+    return categories.map((cat) => getCategoryReadingProgress(cat, notes, readingProgress));
+  }, [notes, readingProgress]);
 
   // Recent reading entries with memoized lookup
   const continueLearning = useMemo(() => {
     return recent
       .map((entry) => {
-        const topic = allTopicsBySlug.get(entry.slug);
+        const topic = getNoteBySlug(entry.slug);
         return topic
           ? {
               topic,
@@ -149,13 +145,13 @@ export function DashboardPage() {
           : null;
       })
       .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null);
-  }, [recent, readingProgress]);
+  }, [recent, readingProgress, getNoteBySlug]);
 
   // Primary topic for the Resume Hero Card:
   // Prefer the most recent unfinished topic, or simply the most recent topic, or a featured starter topic
   const primaryResumeEntry = useMemo(() => {
     if (continueLearning.length === 0) {
-      const featured = libraryTopics.find((t) => t.meta.featured) ?? libraryTopics[0] ?? null;
+      const featured = notes.find((t) => t.meta.featured) ?? notes[0] ?? null;
       return featured
         ? {
             topic: featured,
@@ -167,7 +163,7 @@ export function DashboardPage() {
 
     const unfinished = continueLearning.find((e) => e.progress < 0.9);
     return unfinished ?? continueLearning[0];
-  }, [continueLearning, readingProgress]);
+  }, [continueLearning, readingProgress, notes]);
 
   // Secondary items for "Continue Reading" shelf (excluding the primary hero topic)
   const secondaryRecent = useMemo(() => {
@@ -178,21 +174,25 @@ export function DashboardPage() {
   }, [continueLearning, primaryResumeEntry]);
 
   // Recently added topics in the library
-  const recentlyAdded = useMemo(() => getRecentlyAddedTopics(4), []);
+  const recentlyAdded = useMemo(() => {
+    return [...notes]
+      .sort((a, b) => b.meta.createdAt.localeCompare(a.meta.createdAt))
+      .slice(0, 4);
+  }, [notes]);
 
   // Pinned bookmarks
   const pinned = useMemo(() => {
     return bookmarks
-      .map((slug) => allTopicsBySlug.get(slug))
+      .map((slug) => getNoteBySlug(slug))
       .filter((topic): topic is Topic => topic !== undefined)
       .slice(0, 4);
-  }, [bookmarks]);
+  }, [bookmarks, getNoteBySlug]);
 
   // Quick random topic picker
   const handleRandomTopic = () => {
-    if (libraryTopics.length === 0) return;
-    const randomIndex = Math.floor(Math.random() * libraryTopics.length);
-    const chosen = libraryTopics[randomIndex];
+    if (notes.length === 0) return;
+    const randomIndex = Math.floor(Math.random() * notes.length);
+    const chosen = notes[randomIndex];
     navigate(`/notes/${chosen.meta.slug}`);
   };
 

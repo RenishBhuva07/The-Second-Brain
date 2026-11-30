@@ -1,12 +1,13 @@
 import { Navigate, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Star, Tag } from 'lucide-react';
-import { MDXProvider } from '@mdx-js/react';
+import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Pencil, Star, Tag, Trash2 } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
-import { mdxComponents } from '@/components/content/MdxComponents';
+import { NoteBody } from '@/components/content/NoteBody';
+import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
+import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
 import { TableOfContents, useActiveHeading, useTableOfContents } from '@/components/notes/TableOfContents';
 import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgress';
 import { getCategory } from '@/data/categories';
-import { getAdjacentTopics, getTopic, libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
@@ -19,7 +20,8 @@ import { useEffect, useState } from 'react';
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
-  const topic = slug ? getTopic(slug) : undefined;
+  const { getNoteBySlug } = useNotes();
+  const topic = slug ? getNoteBySlug(slug) : undefined;
 
   if (!topic) return <Navigate to="/404" replace />;
 
@@ -27,19 +29,22 @@ export function TopicPage() {
 }
 
 function TopicView({ slug }: { slug: string }) {
-  const topic = getTopic(slug)!;
+  const { getNoteBySlug, getAdjacentNotes } = useNotes();
+  const topic = getNoteBySlug(slug)!;
   const { isBookmarked, toggleBookmark, recordView, saveProgress } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
   const progress = useReadingProgress();
   const category = getCategory(topic.meta.category);
-  const { previous, next } = getAdjacentTopics(slug);
+  const { previous, next } = getAdjacentNotes(slug);
   const bookmarked = isBookmarked(slug);
   const favorited = isFavorited(slug);
   const revisionInfo = getTopicRevisions(slug);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
-  const content = <topic.Content />;
+  const content = topic.Content ? <topic.Content /> : null;
   const dynamicToc = useTableOfContents(content);
   const tocItems = topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
   const activeId = useActiveHeading(tocItems.map((item) => item.id));
@@ -141,6 +146,26 @@ function TopicView({ slug }: { slug: string }) {
                 {bookmarked ? 'Bookmarked' : 'Bookmark'}
               </button>
 
+              <button
+                type="button"
+                onClick={() => setEditModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-muted hover:bg-surface-2 hover:text-ink transition"
+                title="Edit this note"
+              >
+                <Pencil className="h-4 w-4" />
+                Edit
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-muted hover:bg-danger/10 hover:text-danger transition"
+                title={topic.meta.source === 'builtin' ? 'Hide built-in note' : 'Delete note'}
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete
+              </button>
+
               <div className="sm:ml-auto">
                 <RevisionAction
                   topicSlug={slug}
@@ -162,9 +187,7 @@ function TopicView({ slug }: { slug: string }) {
             </div>
           </header>
 
-          <div className="brain-prose">
-            <MDXProvider components={mdxComponents}>{content}</MDXProvider>
-          </div>
+          <NoteBody note={topic} />
 
           <RevisionHistoryModal
             isOpen={historyModalOpen}
@@ -174,12 +197,24 @@ function TopicView({ slug }: { slug: string }) {
             onDeleteRevision={(revId) => deleteRevision(slug, revId)}
           />
 
+          <NoteEditorModal
+            open={editModalOpen}
+            onClose={() => setEditModalOpen(false)}
+            noteToEdit={topic}
+          />
+
+          <DeleteNoteModal
+            open={deleteModalOpen}
+            onClose={() => setDeleteModalOpen(false)}
+            note={topic}
+          />
+
           {topic.meta.related && (
             <nav aria-label="Related topics" className="mt-14">
               <h2 className="mb-4 text-lg font-bold text-ink">Related concepts</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {topic.meta.related
-                  .map((relatedSlug) => libraryTopics.find((item) => item.meta.slug === relatedSlug))
+                  .map((relatedSlug) => getNoteBySlug(relatedSlug))
                   .filter((item): item is NonNullable<typeof item> => item !== undefined)
                   .map((related) => (
                     <Link

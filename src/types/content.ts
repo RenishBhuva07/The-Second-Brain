@@ -1,5 +1,8 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import type { ContentBlock } from './structuredContent.ts';
+
+export type NoteSource = 'builtin' | 'user';
 
 export interface TopicMeta {
   slug: string;
@@ -14,6 +17,17 @@ export interface TopicMeta {
   featured?: boolean;
   order?: number;
   related?: string[];
+  // Optional extensions for backward-compatible metadata
+  id?: string;
+  source?: NoteSource;
+}
+
+export interface NoteMeta extends TopicMeta {
+  id: string;              // Deterministic UUID for builtin notes, random UUID for user notes
+  source: NoteSource;      // 'builtin' | 'user'
+  userId?: string | null;  // For future Supabase compatibility
+  isArchived?: boolean;    // Soft-delete / archive flag
+  version?: number;        // Revision counter
 }
 
 export interface TocHeading {
@@ -22,13 +36,18 @@ export interface TocHeading {
   level: 2 | 3;
 }
 
-export interface Topic {
-  meta: TopicMeta;
-  Content: ComponentType;
+export interface Note {
+  id: string;
+  meta: NoteMeta;
   plainText: string;
   codeExamples: number;
-  toc?: TocHeading[];
+  toc: TocHeading[];
+  Content?: ComponentType;
+  content?: string;
+  contentBlocks?: ContentBlock[];
 }
+
+export type Topic = Note;
 
 export interface Category {
   slug: string;
@@ -37,4 +56,48 @@ export interface Category {
   icon: LucideIcon;
   accent: string;
   subcategories: string[];
+}
+
+export interface CreateNoteInput {
+  title: string;
+  slug?: string;
+  category: string;
+  subcategory?: string;
+  description: string;
+  content: string;
+  tags?: string[];
+  readingTime?: number;
+  featured?: boolean;
+  order?: number;
+  related?: string[];
+}
+
+export interface UpdateNoteInput {
+  title?: string;
+  slug?: string;
+  category?: string;
+  subcategory?: string;
+  description?: string;
+  content?: string;
+  tags?: string[];
+  readingTime?: number;
+  featured?: boolean;
+  order?: number;
+  related?: string[];
+  isArchived?: boolean;
+}
+
+export interface StoredUserNote {
+  id: string;
+  meta: NoteMeta;
+  content: string;
+  plainText: string;
+  codeExamples: number;
+  toc: TocHeading[];
+}
+
+export interface NoteTombstone {
+  id: string;
+  slug: string;
+  deletedAt: number;
 }

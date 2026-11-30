@@ -4,10 +4,11 @@ import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { useEffect, useMemo } from 'react';
 
 export function FavoritesPage() {
+  const { getNoteBySlug } = useNotes();
   const { isBookmarked, toggleBookmark } = useUserData();
   const { favorites, isFavorited, toggleFavorite } = useFavorites();
 
@@ -18,9 +19,9 @@ export function FavoritesPage() {
   const savedFavorites = useMemo(
     () =>
       favorites
-        .map((slug) => libraryTopics.find((topic) => topic.meta.slug === slug))
+        .map((slug) => getNoteBySlug(slug))
         .filter((topic): topic is NonNullable<typeof topic> => topic !== undefined),
-    [favorites],
+    [favorites, getNoteBySlug],
   );
 
   return (

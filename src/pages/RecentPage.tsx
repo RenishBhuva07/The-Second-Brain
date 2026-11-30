@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { History, Library } from 'lucide-react';
 import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { useUserData } from '@/context/UserDataContext';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { formatRelativeTime } from '@/lib/format';
 import { getCategory } from '@/data/categories';
 import type { Topic } from '@/types/content';
 
 export function RecentPage() {
+  const { getNoteBySlug } = useNotes();
   const { recent, readingProgress } = useUserData();
 
   useEffect(() => {
@@ -19,12 +20,12 @@ export function RecentPage() {
     () =>
       recent
         .map((entry) => {
-          const topic = libraryTopics.find((item) => item.meta.slug === entry.slug);
+          const topic = getNoteBySlug(entry.slug);
           if (!topic) return null;
           return { topic, viewedAt: entry.viewedAt, progress: readingProgress[entry.slug] ?? 0 };
         })
         .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null),
-    [recent, readingProgress],
+    [recent, readingProgress, getNoteBySlug],
   );
 
   return (

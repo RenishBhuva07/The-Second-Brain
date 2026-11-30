@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, FolderTree, Layers } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { categories } from '@/data/categories';
-import { getTopicsForCategory } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 
 export function CategoriesPage() {
+  const { getNotesForCategory } = useNotes();
   useEffect(() => {
     document.title = 'Categories · The Second Brain';
   }, []);
@@ -18,7 +19,7 @@ export function CategoriesPage() {
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {categories.map((category) => {
-          const topics = getTopicsForCategory(category.slug);
+          const topics = getNotesForCategory(category.slug);
           return (
             <Link
               key={category.slug}
