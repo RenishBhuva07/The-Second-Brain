@@ -7,7 +7,7 @@ import {
   Flame,
 } from 'lucide-react';
 import type { RevisionOverviewStats } from '@/types/revision';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { formatRelativeTime } from '@/lib/format';
 import {
   CrownRankBadge3D,
@@ -19,9 +19,8 @@ interface RevisionOverviewProps {
   stats: RevisionOverviewStats;
 }
 
-const topicsMap = new Map(libraryTopics.map((t) => [t.meta.slug, t]));
-
 export function RevisionOverview({ stats }: RevisionOverviewProps) {
+  const { getNoteBySlug } = useNotes();
   const { totalRevisions, uniqueTopicsRevised, revisionsToday, revisionsThisWeek, mostRevised } =
     stats;
 
@@ -101,7 +100,7 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
 
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             {mostRevised.map((item, index) => {
-              const topic = topicsMap.get(item.slug);
+              const topic = getNoteBySlug(item.slug);
               if (!topic) return null;
 
               const rank = index + 1;

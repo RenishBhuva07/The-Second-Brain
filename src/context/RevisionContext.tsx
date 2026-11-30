@@ -32,6 +32,7 @@ interface RevisionContextValue {
   getTopicRevisions: (slug: string) => TopicRevisionInfo;
   markAsRevised: (slug: string, remarks?: string) => Promise<RevisionRecord>;
   deleteRevision: (slug: string, revisionId: string) => Promise<boolean>;
+  clearTopicRevisions: (slug: string) => void;
   overviewStats: RevisionOverviewStats;
   dueRevisions: DueRevisionItem[];
   retentionMetrics: RetentionMetrics;
@@ -80,6 +81,15 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const clearTopicRevisions = useCallback((slug: string) => {
+    setRevisions((prev) => {
+      if (!(slug in prev)) return prev;
+      const rest = { ...prev };
+      delete rest[slug];
+      return rest;
+    });
+  }, []);
+
   const overviewStats = useMemo(() => {
     return computeRevisionOverviewStats(revisions);
   }, [revisions]);
@@ -105,6 +115,7 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       getTopicRevisions,
       markAsRevised,
       deleteRevision,
+      clearTopicRevisions,
       overviewStats,
       dueRevisions,
       retentionMetrics,
@@ -114,6 +125,7 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       getTopicRevisions,
       markAsRevised,
       deleteRevision,
+      clearTopicRevisions,
       overviewStats,
       dueRevisions,
       retentionMetrics,

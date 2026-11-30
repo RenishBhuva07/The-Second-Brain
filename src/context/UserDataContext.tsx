@@ -22,6 +22,7 @@ interface UserDataContextValue extends UserData {
   recordView: (slug: string) => void;
   saveProgress: (slug: string, progress: number) => void;
   getProgress: (slug: string) => number;
+  removeTopicUserData: (slug: string) => void;
 }
 
 const UserDataContext = createContext<UserDataContextValue | null>(null);
@@ -83,6 +84,19 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
     [readingProgress]
   );
 
+  const removeTopicUserData = useCallback((slug: string) => {
+    setData((previous) => ({
+      bookmarks: previous.bookmarks.filter((bookmark) => bookmark !== slug),
+      recent: previous.recent.filter((entry) => entry.slug !== slug),
+    }));
+    setReadingProgress((prev) => {
+      if (!(slug in prev)) return prev;
+      const rest = { ...prev };
+      delete rest[slug];
+      return rest;
+    });
+  }, []);
+
   const value = useMemo<UserDataContextValue>(
     () => ({
       ...data,
@@ -92,8 +106,9 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
       recordView,
       saveProgress,
       getProgress,
+      removeTopicUserData,
     }),
-    [data, readingProgress, isBookmarked, toggleBookmark, recordView, saveProgress, getProgress],
+    [data, readingProgress, isBookmarked, toggleBookmark, recordView, saveProgress, getProgress, removeTopicUserData],
   );
 
   return <UserDataContext.Provider value={value}>{children}</UserDataContext.Provider>;

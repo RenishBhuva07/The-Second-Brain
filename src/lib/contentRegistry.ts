@@ -1,19 +1,27 @@
 import type { ComponentType } from 'react';
-import { categories } from '@/data/categories';
-import type { Topic, TopicMeta, TocHeading } from '@/types/content';
-import { slugify } from '@/lib/text';
+import { categories } from '../data/categories.ts';
+import type { Topic, TopicMeta, NoteMeta } from '../types/content.ts';
+import { countCodeExamples, extractHeadings, toPlainText } from './noteUtils.ts';
+import { slugToUUID } from './uuid.ts';
 
 interface TopicModule {
   default: ComponentType;
   meta: TopicMeta;
 }
 
-const topicModules = import.meta.glob<TopicModule>('/src/content/**/*.mdx', { eager: true });
-const topicSources = import.meta.glob<string | { default: string }>('/src/content/**/*.mdx', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-});
+let topicModules: Record<string, TopicModule> = {};
+let topicSources: Record<string, string | { default: string }> = {};
+
+try {
+  topicModules = import.meta.glob<TopicModule>('/src/content/**/*.mdx', { eager: true });
+  topicSources = import.meta.glob<string | { default: string }>('/src/content/**/*.mdx', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  });
+} catch {
+  // Non-Vite / Node test environment fallback
+}
 
 const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));
 
@@ -32,35 +40,6 @@ function isTopicMeta(meta: Partial<TopicMeta> | undefined): meta is TopicMeta {
   );
 }
 
-function toPlainText(source: string): string {
-  return source
-    .replace(/^export\s+const\s+meta[\s\S]*?^\};?/m, ' ')
-    .replace(/^import\s.*$/gm, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[#*_`>|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function countCodeExamples(source: string): number {
-  const fencedCode = source.match(/^```(?!mermaid)[\w-]+/gm)?.length ?? 0;
-  const codeBlocks = source.match(/<CodeBlock\b/g)?.length ?? 0;
-  return fencedCode + codeBlocks;
-}
-
-function extractHeadings(source: string): TocHeading[] {
-  const headings: TocHeading[] = [];
-  const regex = /^(#{2,3})\s+(.+)$/gm;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(source)) !== null) {
-    const level = match[1].length as 2 | 3;
-    const rawText = match[2].trim().replace(/`([^`]+)`/g, '$1');
-    const id = slugify(rawText);
-    headings.push({ id, text: rawText, level });
-  }
-  return headings;
-}
-
 function resolveSource(value: string | { default: string } | undefined): string {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object' && typeof value.default === 'string') return value.default;
@@ -74,10 +53,18 @@ const loadedTopics: Topic[] = Object.entries(topicModules).flatMap(([path, modul
     return [];
   }
   const source = resolveSource(topicSources[path]);
+  const id = slugToUUID(meta.slug);
+  const noteMeta: NoteMeta = {
+    ...meta,
+    id,
+    source: 'builtin',
+  };
   return [
     {
-      meta,
+      id,
+      meta: noteMeta,
       Content: module.default,
+      content: source,
       plainText: toPlainText(source),
       codeExamples: countCodeExamples(source),
       toc: extractHeadings(source),
@@ -85,7 +72,60 @@ const loadedTopics: Topic[] = Object.entries(topicModules).flatMap(([path, modul
   ];
 });
 
-export const libraryTopics: Topic[] = loadedTopics.sort(
+function loadNodeMdxTopics(): Topic[] {
+  try {
+    const proc = (globalThis as unknown as { process?: { getBuiltinModule?: (name: string) => unknown } }).process;
+    if (typeof proc?.getBuiltinModule !== 'function') return [];
+    const fs = proc.getBuiltinModule('node:fs') as {
+      readdirSync: (dir: string, opts: { recursive: boolean }) => string[];
+      readFileSync: (path: string, enc: string) => string;
+    };
+    const path = proc.getBuiltinModule('node:path') as {
+      resolve: (...args: string[]) => string;
+      join: (...args: string[]) => string;
+    };
+    if (!fs?.readdirSync || !path?.resolve) return [];
+
+    const contentDir = path.resolve('src/content');
+    const files = fs.readdirSync(contentDir, { recursive: true }).filter((f) => f.endsWith('.mdx'));
+    const topics: Topic[] = [];
+
+    for (const relPath of files) {
+      const fullPath = path.join(contentDir, relPath);
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      const metaMatch = raw.match(/export\s+const\s+meta\s*=\s*(\{[\s\S]*?\n\};)/);
+      if (!metaMatch) continue;
+
+      const metaObj = new Function('return ' + metaMatch[1].replace(/;$/, ''))() as Partial<TopicMeta>;
+      if (!isTopicMeta(metaObj)) continue;
+
+      const id = slugToUUID(metaObj.slug);
+      const noteMeta: NoteMeta = {
+        ...metaObj,
+        id,
+        source: 'builtin',
+      };
+
+      topics.push({
+        id,
+        meta: noteMeta,
+        Content: undefined as unknown as ComponentType,
+        content: raw,
+        plainText: toPlainText(raw),
+        codeExamples: countCodeExamples(raw),
+        toc: extractHeadings(raw),
+      });
+    }
+
+    return topics;
+  } catch {
+    return [];
+  }
+}
+
+const topicsSource = loadedTopics.length > 0 ? loadedTopics : loadNodeMdxTopics();
+
+export const libraryTopics: Topic[] = topicsSource.sort(
   (a, b) =>
     (categoryOrder.get(a.meta.category) ?? 0) - (categoryOrder.get(b.meta.category) ?? 0) ||
     (a.meta.order ?? 0) - (b.meta.order ?? 0) ||

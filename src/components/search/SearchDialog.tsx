@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, FileSearch, Search } from 'lucide-react';
-import { libraryTopics } from '@/lib/contentRegistry';
 import { searchTopics, splitHighlight } from '@/lib/search';
+import { useNotes } from '@/context/NotesContext';
 import { getCategory } from '@/data/categories';
 import type { Topic } from '@/types/content';
 
@@ -20,14 +20,15 @@ export function SearchDialog({ open, onClose }: SearchDialogProps) {
 
 function SearchPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const { notes } = useNotes();
   const listRef = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const hasQuery = query.trim().length > 0;
 
   const results = useMemo(
-    () => (hasQuery ? searchTopics(query) : libraryTopics.slice(0, SUGGESTION_COUNT)),
-    [hasQuery, query],
+    () => (hasQuery ? searchTopics(query, notes) : notes.slice(0, SUGGESTION_COUNT)),
+    [hasQuery, query, notes],
   );
   const safeIndex = Math.min(activeIndex, Math.max(results.length - 1, 0));
 

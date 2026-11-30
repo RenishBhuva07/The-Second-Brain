@@ -1,0 +1,930 @@
+import { useEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import {
+  X,
+  Eye,
+  Columns,
+  Code2,
+  Sparkles,
+  Info,
+  AlertCircle,
+  Check,
+  Tag,
+  FileText,
+  Clock,
+  Layers,
+  Table,
+  Cpu,
+  ChevronDown,
+} from 'lucide-react';
+import { categories } from '@/data/categories';
+import { useNotes } from '@/context/NotesContext';
+import { NoteBody } from '@/components/content/NoteBody';
+import { estimateReadingTime, generateSlug, stripMdxMeta, toPlainText, countCodeExamples, extractHeadings } from '@/lib/noteUtils';
+import type { Note, NoteMeta } from '@/types/content';
+
+interface NoteEditorModalProps {
+  open: boolean;
+  onClose: () => void;
+  noteToEdit?: Note | null;
+  onSuccess?: (note: Note) => void;
+}
+
+type ViewMode = 'split' | 'edit' | 'preview';
+
+/**
+ * Isolates preview rendering errors so the editor, save, and discard remain fully functional.
+ */
+interface PreviewErrorBoundaryProps {
+  children: ReactNode;
+}
+
+interface PreviewErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class PreviewErrorBoundary extends Component<
+  PreviewErrorBoundaryProps,
+  PreviewErrorBoundaryState
+> {
+  constructor(props: PreviewErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): PreviewErrorBoundaryState {
+    return { hasError: true, errorMessage: error.message };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn('Note preview rendering error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-sm text-ink">
+          <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Preview temporarily unavailable</span>
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            The preview encountered an error while parsing components. You can continue editing, save your note, or discard changes.
+          </p>
+          <p className="mt-2 rounded bg-surface p-2 font-mono text-[11px] text-danger border border-line">
+            {this.state.errorMessage}
+          </p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const SNIPPET_TEMPLATES = [
+  {
+    label: 'Callout (Tip)',
+    icon: Sparkles,
+    snippet: `<Callout type="tip" title="Practical tip">
+Write your tip explanation here.
+</Callout>\n\n`,
+  },
+  {
+    label: 'Callout (Important)',
+    icon: AlertCircle,
+    snippet: `<Callout type="important" title="Important notice">
+Important context or requirement goes here.
+</Callout>\n\n`,
+  },
+  {
+    label: 'Key Takeaways',
+    icon: Layers,
+    snippet: `<KeyTakeaways title="Key Takeaways">
+- Core concept or rule 1
+- Key trade-off or pitfall 2
+- Practical takeaway 3
+</KeyTakeaways>\n\n`,
+  },
+  {
+    label: 'Code Block',
+    icon: Code2,
+    snippet: `<CodeBlock
+  language="typescript"
+  title="example.ts"
+  showLineNumbers
+  code={\`function example() {\\n  return "Hello, Second Brain!";\\n}\`}
+/>\n\n`,
+  },
+  {
+    label: 'Comparison Table',
+    icon: Table,
+    snippet: `<ComparisonTable
+  conceptA="Option A"
+  conceptB="Option B"
+  points={[
+    { aspect: "Performance", a: "Fast and lightweight", b: "Heavier with more overhead" },
+    { aspect: "Complexity", a: "Simpler mental model", b: "Steeper learning curve" }
+  ]}
+/>\n\n`,
+  },
+  {
+    label: 'Data Table',
+    icon: Table,
+    snippet: `<DataTable
+  headers={["Feature", "Status", "Notes"]}
+  rows={[
+    ["Architecture", "Approved", "Production ready"],
+    ["Persistence", "IndexedDB", "Client-side and offline-first"]
+  ]}
+/>\n\n`,
+  },
+  {
+    label: 'Formula Block',
+    icon: Cpu,
+    snippet: `<FormulaBlock
+  formula="O(n \\\\log n)"
+  description="Optimal time complexity for comparison sorts."
+/>\n\n`,
+  },
+  {
+    label: 'Flow Diagram',
+    icon: Layers,
+    snippet: `<FlowDiagram
+  title="Flow Sequence"
+  chart={\`
+flowchart TD
+    A[Start] --> B{Valid?}
+    B -- Yes --> C[Process Note]
+    B -- No --> D[Show Error]
+\`}
+/>\n\n`,
+  },
+];
+
+export function NoteEditorModal({
+  open,
+  onClose,
+  noteToEdit,
+  onSuccess,
+}: NoteEditorModalProps) {
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <NoteEditorModalContent
+          noteToEdit={noteToEdit}
+          onClose={onClose}
+          onSuccess={onSuccess}
+        />
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}
+
+function NoteEditorModalContent({
+  noteToEdit,
+  onClose,
+  onSuccess,
+}: {
+  noteToEdit?: Note | null;
+  onClose: () => void;
+  onSuccess?: (note: Note) => void;
+}) {
+  const navigate = useNavigate();
+  const { notes, createNote, updateNote } = useNotes();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const isEditMode = !!noteToEdit;
+  const isBuiltin = noteToEdit?.meta.source === 'builtin';
+
+  // Form states
+  const [title, setTitle] = useState(noteToEdit?.meta.title || '');
+  const [slug, setSlug] = useState(noteToEdit?.meta.slug || '');
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(isEditMode);
+  const [description, setDescription] = useState(noteToEdit?.meta.description || '');
+  const [category, setCategory] = useState(noteToEdit?.meta.category || categories[0]?.slug || 'javascript');
+  const [subcategory, setSubcategory] = useState(noteToEdit?.meta.subcategory || '');
+  const [tagsInput, setTagsInput] = useState(noteToEdit?.meta.tags.join(', ') || '');
+  const [content, setContent] = useState(() => {
+    if (noteToEdit?.content) {
+      return stripMdxMeta(noteToEdit.content);
+    }
+    return '## Introduction\n\nWrite your note content here using Markdown.\n\n<Callout type="tip" title="Tip">\nYou can insert rich custom components using the toolbar above.\n</Callout>\n';
+  });
+
+  // Debounced content specifically for expensive preview rendering and calculations
+  const [debouncedContent, setDebouncedContent] = useState(content);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedContent(content);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [content]);
+
+  const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
+  const [showDiscardDialog, setShowDiscardDialog] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Initial snapshot to track dirty state
+  const initialData = useMemo(() => ({
+    title: noteToEdit?.meta.title || '',
+    slug: noteToEdit?.meta.slug || '',
+    description: noteToEdit?.meta.description || '',
+    category: noteToEdit?.meta.category || categories[0]?.slug || 'javascript',
+    subcategory: noteToEdit?.meta.subcategory || '',
+    tagsInput: noteToEdit?.meta.tags.join(', ') || '',
+    content: noteToEdit?.content ? stripMdxMeta(noteToEdit.content) : '',
+  }), [noteToEdit]);
+
+  const isDirty = useMemo(() => {
+    if (!isEditMode) {
+      return (
+        title.trim() !== '' ||
+        description.trim() !== '' ||
+        tagsInput.trim() !== '' ||
+        content.trim() !== initialData.content.trim()
+      );
+    }
+    return (
+      title !== initialData.title ||
+      slug !== initialData.slug ||
+      description !== initialData.description ||
+      category !== initialData.category ||
+      subcategory !== initialData.subcategory ||
+      tagsInput !== initialData.tagsInput ||
+      content !== initialData.content
+    );
+  }, [isEditMode, title, slug, description, category, subcategory, tagsInput, content, initialData]);
+
+  // Handle window beforeunload for unsaved changes
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isDirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  // Auto-generate slug when title changes in create mode or when untouched
+  const handleTitleChange = (val: string) => {
+    setTitle(val);
+    if (!slugManuallyEdited) {
+      setSlug(generateSlug(val));
+    }
+  };
+
+  // Safe dismiss with non-blocking confirmation dialog
+  const handleSafeClose = useCallback(() => {
+    if (isDirty) {
+      setShowDiscardDialog(true);
+    } else {
+      onClose();
+    }
+  }, [isDirty, onClose]);
+
+  // Escape key handler
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (showDiscardDialog) {
+          setShowDiscardDialog(false);
+        } else {
+          handleSafeClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showDiscardDialog, handleSafeClose]);
+
+  // Insert snippet helper
+  const handleInsertSnippet = (snippet: string) => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      setContent((prev) => prev + '\n\n' + snippet);
+      return;
+    }
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const before = content.slice(0, start);
+    const after = content.slice(end);
+
+    const nextContent = before + snippet + after;
+    setContent(nextContent);
+
+    setTimeout(() => {
+      textarea.focus();
+      const nextPos = start + snippet.length;
+      textarea.setSelectionRange(nextPos, nextPos);
+    }, 0);
+    setShowSnippetsMenu(false);
+  };
+
+  // Synthetic note for live preview (debounced to eliminate typing latency)
+  const tagsList = useMemo(() => {
+    return tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }, [tagsInput]);
+
+  const readingTime = useMemo(() => {
+    return estimateReadingTime(debouncedContent);
+  }, [debouncedContent]);
+
+  const previewNote: Note = useMemo(() => {
+    const noteId = noteToEdit?.id || 'preview-id';
+    const noteMeta: NoteMeta = {
+      id: noteId,
+      slug: slug || 'preview-slug',
+      title: title || 'Untitled Note',
+      description: description || 'No description provided.',
+      category,
+      subcategory: subcategory || undefined,
+      tags: tagsList.length > 0 ? tagsList : ['Note'],
+      readingTime,
+      createdAt: noteToEdit?.meta.createdAt || new Date().toISOString().split('T')[0],
+      updatedAt: new Date().toISOString().split('T')[0],
+      source: isBuiltin ? 'user' : (noteToEdit?.meta.source || 'user'),
+    };
+
+    return {
+      id: noteId,
+      meta: noteMeta,
+      content: debouncedContent,
+      plainText: toPlainText(debouncedContent),
+      codeExamples: countCodeExamples(debouncedContent),
+      toc: extractHeadings(debouncedContent),
+    };
+  }, [noteToEdit, slug, title, description, category, subcategory, tagsList, readingTime, isBuiltin, debouncedContent]);
+
+  // Available subcategories for current category
+  const activeCategoryObj = useMemo(() => {
+    return categories.find((c) => c.slug === category);
+  }, [category]);
+
+  // Submit handler
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMessage(null);
+
+    // Validation
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setErrorMessage('Please provide a note title.');
+      return;
+    }
+
+    const cleanSlug = (slug.trim() || generateSlug(cleanTitle)).toLowerCase();
+    if (!cleanSlug) {
+      setErrorMessage('Please provide a valid slug.');
+      return;
+    }
+
+    // Check slug collision against other notes
+    const collision = notes.find(
+      (n) => n.meta.slug === cleanSlug && n.id !== noteToEdit?.id
+    );
+    if (collision) {
+      setErrorMessage(
+        `The slug "${cleanSlug}" is already in use by note "${collision.meta.title}". Please choose a unique slug.`
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    const finalReadingTime = estimateReadingTime(content);
+    try {
+      if (isEditMode && noteToEdit) {
+        const updated = await updateNote(noteToEdit.id, {
+          title: cleanTitle,
+          slug: cleanSlug,
+          description: description.trim(),
+          category,
+          subcategory: subcategory.trim() || undefined,
+          tags: tagsList,
+          content,
+          readingTime: finalReadingTime,
+        });
+
+        if (onSuccess) onSuccess(updated);
+        onClose();
+        navigate(`/notes/${updated.meta.slug}`);
+      } else {
+        const created = await createNote({
+          title: cleanTitle,
+          slug: cleanSlug,
+          description: description.trim(),
+          category,
+          subcategory: subcategory.trim() || undefined,
+          tags: tagsList,
+          content,
+          readingTime: finalReadingTime,
+        });
+
+        if (onSuccess) onSuccess(created);
+        onClose();
+        navigate(`/notes/${created.meta.slug}`);
+      }
+    } catch (err) {
+      console.error('Failed to save note:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'An error occurred while saving the note.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      className="fixed inset-0 z-[70] flex flex-col bg-surface overflow-hidden"
+      aria-modal="true"
+      role="dialog"
+    >
+      {/* Top Header Bar */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4 sm:px-6 bg-surface">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+            <FileText className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-ink">
+                {isEditMode ? 'Edit Note' : 'Create New Note'}
+              </h2>
+              {isBuiltin && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  <Info className="h-3 w-3" />
+                  Built-in (Copy-on-Write)
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* View Mode Toggle */}
+          <div className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setViewMode('edit')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                viewMode === 'edit'
+                  ? 'bg-surface text-ink shadow-soft'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('split')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                viewMode === 'split'
+                  ? 'bg-surface text-ink shadow-soft'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Columns className="h-3.5 w-3.5" />
+              Split
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('preview')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                viewMode === 'preview'
+                  ? 'bg-surface text-ink shadow-soft'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Preview
+            </button>
+          </div>
+
+          {/* Mobile View Toggle */}
+          <div className="flex sm:hidden items-center rounded-lg border border-line bg-canvas p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode(viewMode === 'edit' ? 'preview' : 'edit')}
+              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-ink"
+            >
+              {viewMode === 'edit' ? <Eye className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
+              {viewMode === 'edit' ? 'Preview' : 'Edit'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSafeClose}
+            className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink transition"
+            aria-label="Close editor"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Error banner */}
+      {errorMessage && (
+        <div className="bg-danger/10 border-b border-danger/20 px-4 py-2.5 text-xs text-danger flex items-center gap-2 shrink-0">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Editor Left Pane */}
+        {(viewMode === 'edit' || viewMode === 'split') && (
+          <div
+            className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface ${
+              viewMode === 'split' ? 'w-full lg:w-1/2' : 'w-full'
+            }`}
+          >
+            {/* Informative notice for built-in notes (causes zero layout shifts to header or preview) */}
+            {isBuiltin && (
+              <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-5 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0">
+                <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <strong>Copy-on-Write:</strong> Editing this built-in note saves your customized version in local storage without altering the original MDX file.
+                </span>
+              </div>
+            )}
+
+            {/* Note Metadata Fields */}
+            <div className="p-4 sm:p-5 border-b border-line space-y-3.5 bg-canvas/30">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {/* Title */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => handleTitleChange(e.target.value)}
+                    placeholder="e.g. JavaScript Prototypal Inheritance"
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none transition focus:border-accent"
+                    required
+                  />
+                </div>
+
+                {/* Slug */}
+                <div>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    URL Slug *
+                  </label>
+                  <input
+                    type="text"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlug(e.target.value);
+                      setSlugManuallyEdited(true);
+                    }}
+                    placeholder="e.g. javascript-prototypal-inheritance"
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-mono text-ink outline-none transition focus:border-accent"
+                    required
+                  />
+                </div>
+
+                {/* Category */}
+                <div>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    Category *
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full appearance-none rounded-lg border border-line bg-surface px-3 py-1.5 pr-8 text-xs text-ink outline-none transition focus:border-accent"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat.slug} value={cat.slug}>
+                          {cat.title}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                  </div>
+                </div>
+
+                {/* Subcategory */}
+                <div>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    Subcategory
+                  </label>
+                  <input
+                    type="text"
+                    list="subcategories-list"
+                    value={subcategory}
+                    onChange={(e) => setSubcategory(e.target.value)}
+                    placeholder="e.g. Fundamentals, Rendering..."
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
+                  />
+                  <datalist id="subcategories-list">
+                    {activeCategoryObj?.subcategories?.map((sub) => (
+                      <option key={sub} value={sub} />
+                    ))}
+                  </datalist>
+                </div>
+
+                {/* Tags */}
+                <div>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    Tags (comma separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={tagsInput}
+                    onChange={(e) => setTagsInput(e.target.value)}
+                    placeholder="e.g. React, Hooks, Performance"
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
+                  />
+                </div>
+
+                {/* Description */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                    Summary Description
+                  </label>
+                  <input
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Brief overview explaining what this concept covers..."
+                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Snippet Toolbar */}
+            <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-line bg-surface-2/40 text-xs">
+              <span className="font-semibold text-muted mr-1">Insert Component:</span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowSnippetsMenu(!showSnippetsMenu)}
+                  className="flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent/50 transition"
+                >
+                  <Sparkles className="h-3 w-3 text-accent" />
+                  Components
+                  <ChevronDown className="h-3 w-3 ml-0.5 text-muted" />
+                </button>
+
+                {showSnippetsMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setShowSnippetsMenu(false)}
+                    />
+                    <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
+                      {SNIPPET_TEMPLATES.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => handleInsertSnippet(item.snippet)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-2 transition"
+                          >
+                            <Icon className="h-3.5 w-3.5 text-accent shrink-0" />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleInsertSnippet('## Heading Title\n\n')}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
+              >
+                H2
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertSnippet('### Subheading\n\n')}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
+              >
+                H3
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertSnippet('**bold text**')}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
+              >
+                Bold
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertSnippet('`inline code`')}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
+              >
+                Code
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertSnippet('- List item\n- List item\n')}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
+              >
+                List
+              </button>
+            </div>
+
+            {/* Markdown Content Textarea */}
+            <div className="flex-1 p-4 sm:p-5 flex flex-col min-h-[360px]">
+              <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-2">
+                Markdown & Component Body
+              </label>
+              <textarea
+                ref={textareaRef}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Write your note content here..."
+                className="flex-1 w-full rounded-xl border border-line bg-canvas p-4 font-mono text-xs leading-relaxed text-ink outline-none transition focus:border-accent resize-none shadow-inner"
+                spellCheck={false}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Preview Right Pane */}
+        {(viewMode === 'preview' || viewMode === 'split') && (
+          <div
+            className={`h-full overflow-y-auto bg-canvas/40 p-4 sm:p-8 ${
+              viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
+            }`}
+          >
+            <div className="mx-auto max-w-2xl bg-surface rounded-2xl border border-line p-6 sm:p-8 shadow-soft">
+              {/* Simulated Article Header */}
+              <div className="mb-8 border-b border-line pb-6">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: `${activeCategoryObj?.accent ?? '#8067F5'}1f`,
+                      color: activeCategoryObj?.accent ?? '#8067F5',
+                    }}
+                  >
+                    {activeCategoryObj?.title ?? category}
+                    {subcategory ? ` · ${subcategory}` : ''}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs text-muted">
+                    <Clock className="h-3 w-3" />
+                    {readingTime} min read
+                  </span>
+                </div>
+
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                  {title || 'Untitled Note'}
+                </h1>
+                {description && (
+                  <p className="mt-2 text-sm leading-relaxed text-muted">
+                    {description}
+                  </p>
+                )}
+
+                {tagsList.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {tagsList.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted"
+                      >
+                        <Tag className="h-2.5 w-2.5" />
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Rendered Live Note Body with Error Boundary */}
+              <PreviewErrorBoundary>
+                <NoteBody note={previewNote} />
+              </PreviewErrorBoundary>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer Actions */}
+      <div className="flex h-16 shrink-0 items-center justify-between border-t border-line px-4 sm:px-6 bg-surface">
+        <div className="flex items-center gap-2 text-xs text-muted">
+          {isDirty ? (
+            <span className="inline-flex items-center gap-1 text-amber-500">
+              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+              Unsaved changes
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-muted">
+              <Check className="h-3.5 w-3.5 text-success" />
+              All changes saved
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleSafeClose}
+            className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-muted hover:bg-surface-2 hover:text-ink transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSubmit()}
+            disabled={isSubmitting}
+            className="flex items-center gap-2 rounded-xl bg-accent px-5 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            ) : (
+              <Check className="h-4 w-4" />
+            )}
+            {isEditMode ? 'Save Changes' : 'Create Note'}
+          </button>
+        </div>
+      </div>
+
+      {/* Non-blocking Discard Confirmation Dialog */}
+      <AnimatePresence>
+        {showDiscardDialog && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-ink/60 backdrop-blur-sm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="discard-dialog-title"
+            aria-describedby="discard-dialog-desc"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ duration: 0.15 }}
+              className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-lift"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 id="discard-dialog-title" className="text-base font-bold text-ink">
+                    Discard unsaved changes?
+                  </h3>
+                  <p id="discard-dialog-desc" className="mt-1 text-xs text-muted">
+                    You have unsaved changes. If you close this editor now, your recent edits will be lost.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowDiscardDialog(false)}
+                  className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-2 transition"
+                >
+                  Keep Editing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDiscardDialog(false);
+                    onClose();
+                  }}
+                  className="rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition"
+                >
+                  Discard Changes
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}

@@ -1,9 +1,9 @@
 import Fuse from 'fuse.js';
-import { escapeRegExp } from '@/lib/text';
-import { libraryTopics } from '@/lib/contentRegistry';
-import type { Topic } from '@/types/content';
+import { escapeRegExp } from './text.ts';
+import { libraryTopics } from './contentRegistry.ts';
+import type { Note } from '../types/content.ts';
 
-const fuse = new Fuse(libraryTopics, {
+const FUSE_OPTIONS = {
   keys: [
     { name: 'meta.title', weight: 0.4 },
     { name: 'meta.tags', weight: 0.2 },
@@ -14,12 +14,28 @@ const fuse = new Fuse(libraryTopics, {
   threshold: 0.35,
   ignoreLocation: true,
   minMatchCharLength: 2,
-});
+};
 
-export function searchTopics(query: string): Topic[] {
+let fuseInstance = new Fuse<Note>(libraryTopics, FUSE_OPTIONS);
+
+/**
+ * Dynamically re-indexes Fuse.js with the latest collection of notes.
+ */
+export function updateSearchIndex(notes: Note[]): void {
+  fuseInstance = new Fuse<Note>(notes, FUSE_OPTIONS);
+}
+
+/**
+ * Searches indexed notes by query string.
+ */
+export function searchTopics(query: string, customNotes?: Note[]): Note[] {
   const trimmed = query.trim();
   if (!trimmed) return [];
-  return fuse.search(trimmed).map((result) => result.item);
+  if (customNotes) {
+    const customFuse = new Fuse<Note>(customNotes, FUSE_OPTIONS);
+    return customFuse.search(trimmed).map((result) => result.item);
+  }
+  return fuseInstance.search(trimmed).map((result) => result.item);
 }
 
 export interface HighlightPart {

@@ -43,7 +43,7 @@ interface SettingsContextValue {
   updateSettings: (patch: Partial<Settings>) => void;
 }
 
-const SettingsContext = createContext<SettingsContextValue | null>(null);
+export const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 function pickOption<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
   return options.includes(value as T) ? (value as T) : fallback;

@@ -1,0 +1,277 @@
+import type { NoteTombstone, StoredUserNote } from '../types/content.ts';
+
+const DB_NAME = 'notely_notes_db';
+const DB_VERSION = 1;
+const STORE_USER_NOTES = 'user_notes';
+const STORE_TOMBSTONES = 'tombstones';
+
+export interface INotesDb {
+  getAllUserNotes(): Promise<StoredUserNote[]>;
+  getUserNoteById(id: string): Promise<StoredUserNote | null>;
+  getUserNoteBySlug(slug: string): Promise<StoredUserNote | null>;
+  putUserNote(note: StoredUserNote): Promise<void>;
+  deleteUserNote(id: string): Promise<boolean>;
+  getAllTombstones(): Promise<NoteTombstone[]>;
+  getTombstoneByIdOrSlug(idOrSlug: string): Promise<NoteTombstone | null>;
+  putTombstone(tombstone: NoteTombstone): Promise<void>;
+  deleteTombstone(id: string): Promise<boolean>;
+  clearAll(): Promise<void>;
+}
+
+/**
+ * In-memory fallback implementation for environments without IndexedDB (e.g. Node tests).
+ */
+class MemoryNotesDb implements INotesDb {
+  private userNotes = new Map<string, StoredUserNote>();
+  private tombstones = new Map<string, NoteTombstone>();
+
+  async getAllUserNotes(): Promise<StoredUserNote[]> {
+    return Array.from(this.userNotes.values());
+  }
+
+  async getUserNoteById(id: string): Promise<StoredUserNote | null> {
+    return this.userNotes.get(id) ?? null;
+  }
+
+  async getUserNoteBySlug(slug: string): Promise<StoredUserNote | null> {
+    for (const note of this.userNotes.values()) {
+      if (note.meta.slug === slug) return note;
+    }
+    return null;
+  }
+
+  async putUserNote(note: StoredUserNote): Promise<void> {
+    this.userNotes.set(note.id, { ...note });
+  }
+
+  async deleteUserNote(id: string): Promise<boolean> {
+    return this.userNotes.delete(id);
+  }
+
+  async getAllTombstones(): Promise<NoteTombstone[]> {
+    return Array.from(this.tombstones.values());
+  }
+
+  async getTombstoneByIdOrSlug(idOrSlug: string): Promise<NoteTombstone | null> {
+    const byId = this.tombstones.get(idOrSlug);
+    if (byId) return byId;
+    for (const t of this.tombstones.values()) {
+      if (t.slug === idOrSlug) return t;
+    }
+    return null;
+  }
+
+  async putTombstone(tombstone: NoteTombstone): Promise<void> {
+    this.tombstones.set(tombstone.id, { ...tombstone });
+  }
+
+  async deleteTombstone(id: string): Promise<boolean> {
+    return this.tombstones.delete(id);
+  }
+
+  async clearAll(): Promise<void> {
+    this.userNotes.clear();
+    this.tombstones.clear();
+  }
+}
+
+/**
+ * Native IndexedDB implementation.
+ */
+class IndexedDbNotesDb implements INotesDb {
+  private dbPromise: Promise<IDBDatabase> | null = null;
+
+  private getDb(): Promise<IDBDatabase> {
+    if (this.dbPromise) return this.dbPromise;
+
+    this.dbPromise = new Promise((resolve, reject) => {
+      if (typeof window === 'undefined' || !window.indexedDB) {
+        reject(new Error('IndexedDB is not available'));
+        return;
+      }
+
+      const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = (event) => {
+        const db = (event.target as IDBOpenDBRequest).result;
+
+        // User notes store
+        if (!db.objectStoreNames.contains(STORE_USER_NOTES)) {
+          const userStore = db.createObjectStore(STORE_USER_NOTES, { keyPath: 'id' });
+          userStore.createIndex('slug', 'meta.slug', { unique: true });
+          userStore.createIndex('updatedAt', 'meta.updatedAt', { unique: false });
+        }
+
+        // Tombstones store (for deleted built-in notes)
+        if (!db.objectStoreNames.contains(STORE_TOMBSTONES)) {
+          const tombstoneStore = db.createObjectStore(STORE_TOMBSTONES, { keyPath: 'id' });
+          tombstoneStore.createIndex('slug', 'slug', { unique: true });
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    return this.dbPromise;
+  }
+
+  async getAllUserNotes(): Promise<StoredUserNote[]> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_USER_NOTES, 'readonly');
+      const store = tx.objectStore(STORE_USER_NOTES);
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getUserNoteById(id: string): Promise<StoredUserNote | null> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_USER_NOTES, 'readonly');
+      const store = tx.objectStore(STORE_USER_NOTES);
+      const req = store.get(id);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getUserNoteBySlug(slug: string): Promise<StoredUserNote | null> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_USER_NOTES, 'readonly');
+      const store = tx.objectStore(STORE_USER_NOTES);
+      const index = store.index('slug');
+      const req = index.get(slug);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async putUserNote(note: StoredUserNote): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_USER_NOTES, 'readwrite');
+      const store = tx.objectStore(STORE_USER_NOTES);
+      // Ensure we only store pure serializable data (never React components or functions)
+      const serializableData: StoredUserNote = {
+        id: note.id,
+        meta: { ...note.meta },
+        content: note.content,
+        plainText: note.plainText,
+        codeExamples: note.codeExamples,
+        toc: note.toc ? [...note.toc] : [],
+      };
+      const req = store.put(serializableData);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async deleteUserNote(id: string): Promise<boolean> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_USER_NOTES, 'readwrite');
+      const store = tx.objectStore(STORE_USER_NOTES);
+      const req = store.delete(id);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getAllTombstones(): Promise<NoteTombstone[]> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_TOMBSTONES, 'readonly');
+      const store = tx.objectStore(STORE_TOMBSTONES);
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getTombstoneByIdOrSlug(idOrSlug: string): Promise<NoteTombstone | null> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_TOMBSTONES, 'readonly');
+      const store = tx.objectStore(STORE_TOMBSTONES);
+      const req = store.get(idOrSlug);
+      req.onsuccess = () => {
+        if (req.result) {
+          resolve(req.result);
+          return;
+        }
+        // Try slug index
+        const index = store.index('slug');
+        const slugReq = index.get(idOrSlug);
+        slugReq.onsuccess = () => resolve(slugReq.result ?? null);
+        slugReq.onerror = () => reject(slugReq.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async putTombstone(tombstone: NoteTombstone): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_TOMBSTONES, 'readwrite');
+      const store = tx.objectStore(STORE_TOMBSTONES);
+      const req = store.put(tombstone);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async deleteTombstone(id: string): Promise<boolean> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_TOMBSTONES, 'readwrite');
+      const store = tx.objectStore(STORE_TOMBSTONES);
+      const req = store.delete(id);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async clearAll(): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction([STORE_USER_NOTES, STORE_TOMBSTONES], 'readwrite');
+      tx.objectStore(STORE_USER_NOTES).clear();
+      tx.objectStore(STORE_TOMBSTONES).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+}
+
+/**
+ * Returns the appropriate INotesDb instance based on environment.
+ */
+let dbInstance: INotesDb | null = null;
+
+export function getNotesDb(): INotesDb {
+  if (dbInstance) return dbInstance;
+
+  const hasIndexedDb =
+    typeof window !== 'undefined' &&
+    typeof window.indexedDB !== 'undefined' &&
+    window.indexedDB !== null;
+
+  if (hasIndexedDb) {
+    dbInstance = new IndexedDbNotesDb();
+  } else {
+    dbInstance = new MemoryNotesDb();
+  }
+
+  return dbInstance;
+}
+
+/**
+ * Creates a fresh in-memory database instance (ideal for isolated testing).
+ */
+export function createMemoryNotesDb(): INotesDb {
+  return new MemoryNotesDb();
+}

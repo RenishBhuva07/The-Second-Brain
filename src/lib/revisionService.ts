@@ -1,4 +1,4 @@
-import { readStorage, writeStorage } from '@/lib/storage';
+import { readStorage, writeStorage } from './storage.ts';
 import type {
   DueRevisionItem,
   RetentionMetrics,
@@ -6,7 +6,7 @@ import type {
   RevisionRecord,
   SpacedRepetitionUrgency,
   TopicRevisionInfo,
-} from '@/types/revision';
+} from '../types/revision.ts';
 
 export const REVISION_STORAGE_KEY = 'second-brain.revisions';
 

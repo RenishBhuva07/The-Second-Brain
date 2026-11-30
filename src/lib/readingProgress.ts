@@ -1,5 +1,5 @@
-import { readStorage, writeStorage } from '@/lib/storage';
-import type { Category, Topic } from '@/types/content';
+import { readStorage, writeStorage } from './storage.ts';
+import type { Category, Topic } from '../types/content.ts';
 
 const STORAGE_KEY = 'second-brain.reading-progress';
 
@@ -21,6 +21,16 @@ export function saveReadingProgress(slug: string, progress: number): void {
 
 export function resetReadingProgressCache(): void {
   memoryCache = null;
+}
+
+export function removeReadingProgress(slug: string): void {
+  const current = getReadingProgress();
+  if (slug in current) {
+    const rest = { ...current };
+    delete rest[slug];
+    memoryCache = rest;
+    writeStorage(STORAGE_KEY, rest);
+  }
 }
 
 export interface LibraryReadingStats {

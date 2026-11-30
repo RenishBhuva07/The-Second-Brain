@@ -1,0 +1,100 @@
+import { readStorage, writeStorage } from './storage.ts';
+import { loadStoredFavorites, saveStoredFavorites } from './favorites.ts';
+
+export const USER_DATA_STORAGE_KEY = 'second-brain.user-data';
+export const READING_PROGRESS_STORAGE_KEY = 'second-brain.reading-progress';
+export const REVISION_STORAGE_KEY = 'second-brain.revisions';
+
+export interface CascadeCleanupResult {
+  slug: string;
+  removedFromBookmarks: boolean;
+  removedFromFavorites: boolean;
+  removedFromReadingProgress: boolean;
+  removedFromRevisions: boolean;
+}
+
+/**
+ * Performs cascade cleanup across all persistent storage buckets for a given note slug:
+ * 1. Bookmarks (second-brain.user-data)
+ * 2. Recent history (second-brain.user-data)
+ * 3. Favorites (second-brain.favorites)
+ * 4. Reading Progress (second-brain.reading-progress)
+ * 5. Revision Tracking History (second-brain.revisions)
+ */
+export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
+  const result: CascadeCleanupResult = {
+    slug,
+    removedFromBookmarks: false,
+    removedFromFavorites: false,
+    removedFromReadingProgress: false,
+    removedFromRevisions: false,
+  };
+
+  if (!slug) return result;
+
+  // 1. Favorites
+  try {
+    const favs = loadStoredFavorites();
+    if (favs.includes(slug)) {
+      saveStoredFavorites(favs.filter((s) => s !== slug));
+      result.removedFromFavorites = true;
+    }
+  } catch (err) {
+    console.error('Failed to clean up favorites for slug:', slug, err);
+  }
+
+  // 2. Bookmarks & Recent views in User Data
+  try {
+    const userData = readStorage<{
+      bookmarks?: string[];
+      recent?: { slug: string; viewedAt: number }[];
+    }>(USER_DATA_STORAGE_KEY, {});
+
+    let userDataChanged = false;
+    if (Array.isArray(userData.bookmarks) && userData.bookmarks.includes(slug)) {
+      userData.bookmarks = userData.bookmarks.filter((b) => b !== slug);
+      userDataChanged = true;
+      result.removedFromBookmarks = true;
+    }
+    if (Array.isArray(userData.recent) && userData.recent.some((r) => r.slug === slug)) {
+      userData.recent = userData.recent.filter((r) => r.slug !== slug);
+      userDataChanged = true;
+    }
+    if (userDataChanged) {
+      writeStorage(USER_DATA_STORAGE_KEY, userData);
+    }
+  } catch (err) {
+    console.error('Failed to clean up user data for slug:', slug, err);
+  }
+
+  // 3. Reading Progress
+  try {
+    const readingProgress = readStorage<Record<string, number>>(
+      READING_PROGRESS_STORAGE_KEY,
+      {}
+    );
+    if (slug in readingProgress) {
+      const restProgress = { ...readingProgress };
+      delete restProgress[slug];
+      writeStorage(READING_PROGRESS_STORAGE_KEY, restProgress);
+      result.removedFromReadingProgress = true;
+    }
+  } catch (err) {
+    console.error('Failed to clean up reading progress for slug:', slug, err);
+  }
+
+  // 4. Revisions
+  try {
+    const revisions = readStorage<Record<string, unknown>>(REVISION_STORAGE_KEY, {});
+    if (slug in revisions) {
+      const restRevisions = { ...revisions };
+      delete restRevisions[slug];
+      writeStorage(REVISION_STORAGE_KEY, restRevisions);
+      result.removedFromRevisions = true;
+    }
+  } catch (err) {
+    console.error('Failed to clean up revisions for slug:', slug, err);
+  }
+
+  return result;
+}

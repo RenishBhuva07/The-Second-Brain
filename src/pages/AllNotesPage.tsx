@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, FileSearch, Search } from 'lucide-react';
+import { ArrowUpDown, FileSearch, Plus, Search } from 'lucide-react';
 import { PageHeader, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard, TopicRow } from '@/components/notes/TopicCard';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import { categories } from '@/data/categories';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { searchTopics } from '@/lib/search';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 
 type Layout = 'grid' | 'list';
 type SortKey = 'alpha' | 'recent';
@@ -24,12 +25,14 @@ const SORT_OPTIONS = [
 ];
 
 export function AllNotesPage() {
+  const { notes } = useNotes();
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [layout, setLayout] = useState<Layout>('grid');
   const [sort, setSort] = useState<SortKey>('alpha');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
 
   useEffect(() => {
     document.title = 'All Notes · The Second Brain';
@@ -37,7 +40,7 @@ export function AllNotesPage() {
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();
-    const baseList = trimmed ? searchTopics(trimmed) : libraryTopics;
+    const baseList = trimmed ? searchTopics(trimmed, notes) : notes;
     const matches = baseList.filter((topic) => {
       return category === 'all' || topic.meta.category === category;
     });
@@ -46,7 +49,7 @@ export function AllNotesPage() {
         ? a.meta.title.localeCompare(b.meta.title)
         : b.meta.createdAt.localeCompare(a.meta.createdAt),
     );
-  }, [query, category, sort]);
+  }, [query, category, sort, notes]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -54,6 +57,16 @@ export function AllNotesPage() {
         eyebrow="The library"
         title="All Notes"
         description="Every topic in your knowledge library, searchable and filterable."
+        actions={
+          <button
+            type="button"
+            onClick={() => setCreateModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            Create Note
+          </button>
+        }
       />
 
       <div className="mb-8 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -72,7 +85,7 @@ export function AllNotesPage() {
           value={category}
           onChange={setCategory}
           categories={categories}
-          topics={libraryTopics}
+          topics={notes}
         />
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-hidden="true">
@@ -90,7 +103,7 @@ export function AllNotesPage() {
       </div>
 
       <p className="mb-6 text-sm text-muted" aria-live="polite">
-        {filtered.length} of {libraryTopics.length} {libraryTopics.length === 1 ? 'topic' : 'topics'}
+        {filtered.length} of {notes.length} {notes.length === 1 ? 'topic' : 'topics'}
       </p>
 
       {filtered.length === 0 ? (
@@ -139,6 +152,11 @@ export function AllNotesPage() {
           ))}
         </div>
       )}
+
+      <NoteEditorModal
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+      />
     </div>
   );
 }
