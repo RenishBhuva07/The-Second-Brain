@@ -21,18 +21,11 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import type { Category, Topic } from "@/types/content";
 import { useSettings } from "@/context/SettingsContext";
 import { useSearch } from "@/context/SearchContext";
-import { getTopic, getTopicsForCategory } from "@/lib/contentRegistry";
+import { useNotes } from "@/context/NotesContext";
 import { readStorage, writeStorage } from "@/lib/storage";
 
 const STORAGE_EXPANDED_CATEGORIES_KEY =
   "second-brain.sidebar-expanded-categories";
-
-const topicsByCategory = new Map<string, Topic[]>(
-  categories.map((category) => [
-    category.slug,
-    getTopicsForCategory(category.slug),
-  ]),
-);
 
 interface SidebarProps {
   drawerOpen: boolean;
@@ -146,6 +139,22 @@ function SidebarContent({
   const searchShortcut = isMac ? "⌘F" : "Ctrl F";
   const toggleShortcut = isMac ? "⌘B" : "Ctrl B";
 
+  const { notes, getNoteBySlug } = useNotes();
+
+  const topicsByCategory = useMemo(() => {
+    const map = new Map<string, Topic[]>();
+    for (const category of categories) {
+      map.set(category.slug, []);
+    }
+    for (const note of notes) {
+      const list = map.get(note.meta.category);
+      if (list) {
+        list.push(note as Topic);
+      }
+    }
+    return map;
+  }, [notes]);
+
   // Manage single expanded category state (accordion: only one open at a time)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(
     () => {
@@ -164,7 +173,7 @@ function SidebarContent({
   const { activeCategorySlug, activeTopicSlug } = useMemo(() => {
     if (pathname.startsWith("/notes/")) {
       const topicSlug = pathname.replace("/notes/", "").split("/")[0];
-      const topic = getTopic(topicSlug);
+      const topic = getNoteBySlug(topicSlug);
       if (topic) {
         return {
           activeCategorySlug: topic.meta.category,
@@ -183,7 +192,7 @@ function SidebarContent({
       activeCategorySlug: null,
       activeTopicSlug: null,
     };
-  }, [pathname]);
+  }, [pathname, getNoteBySlug]);
 
   // Track the last auto-expanded topic so manual collapses are never undone
   const lastAutoExpandedTopic = useRef<string | null>(null);
@@ -249,7 +258,7 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Search notes command trigger */}
+      {/* Search action button */}
       <div className="px-3 pt-3 pb-2">
         <button
           type="button"
@@ -290,6 +299,7 @@ function SidebarContent({
           />
           <NavItem
             to="/notes"
+            end
             icon={Library}
             label="All Notes"
             collapsed={collapsed}

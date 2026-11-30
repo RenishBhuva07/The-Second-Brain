@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, Brain, CheckCircle2, Info, Lightbulb, Star, XCircle, type LucideIcon } from 'lucide-react';
 
-export type CalloutType = 'info' | 'success' | 'warning' | 'danger' | 'insight' | 'important' | 'remember';
+export type CalloutType =
+  | 'info'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'insight'
+  | 'important'
+  | 'remember'
+  | 'tip';
 
 interface CalloutStyle {
   label: string;
@@ -53,16 +61,22 @@ const CALLOUT_STYLES: Record<CalloutType, CalloutStyle> = {
     container: 'border-success/30 bg-surface',
     iconTone: 'bg-success/15 text-success',
   },
+  tip: {
+    label: 'Tip',
+    icon: Lightbulb,
+    container: 'border-amber-500/35 bg-amber-500/[0.08]',
+    iconTone: 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+  },
 };
 
 export interface CalloutProps {
   type?: CalloutType;
-  title?: string;
+  title?: ReactNode;
   children: ReactNode;
 }
 
 export function Callout({ type = 'info', title, children }: CalloutProps) {
-  const style = CALLOUT_STYLES[type];
+  const style = (type && CALLOUT_STYLES[type as CalloutType]) || CALLOUT_STYLES.info;
   const Icon = style.icon;
   return (
     <aside

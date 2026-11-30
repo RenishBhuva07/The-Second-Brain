@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { CheckCircle2 } from 'lucide-react';
+import { renderInline } from '@/lib/inlineRenderer';
 
 export interface KeyTakeawaysProps {
   items: string[];
@@ -11,10 +12,10 @@ export function KeyTakeaways({ items, title = 'Key takeaways' }: KeyTakeawaysPro
     <section className="my-10 rounded-3xl border border-accent/20 bg-accent/[0.05] p-6 shadow-soft sm:p-7">
       <p className="mb-4 text-xs font-semibold uppercase tracking-[0.14em] text-accent">{title}</p>
       <ul className="space-y-3.5">
-        {items.map((item) => (
-          <li key={item} className="flex gap-3 leading-relaxed text-ink/90">
+        {items.map((item, index) => (
+          <li key={index} className="flex gap-3 leading-relaxed text-ink/90">
             <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-            <span>{item}</span>
+            <span>{typeof item === 'string' ? renderInline(item) : item}</span>
           </li>
         ))}
       </ul>

@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { SettingsProvider } from '@/context/SettingsContext';
+import { NotesProvider } from '@/context/NotesContext';
 import { UserDataProvider } from '@/context/UserDataContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
 import { RevisionProvider } from '@/context/RevisionContext';
@@ -29,12 +30,13 @@ function PageFallback() {
 export default function App() {
   return (
     <SettingsProvider>
-      <UserDataProvider>
-        <FavoritesProvider>
-          <RevisionProvider>
-            <BrowserRouter>
-              <SearchProvider>
-                <Routes>
+      <NotesProvider>
+        <UserDataProvider>
+          <FavoritesProvider>
+            <RevisionProvider>
+              <BrowserRouter>
+                <SearchProvider>
+                  <Routes>
                   <Route element={<AppLayout />}>
                   <Route
                     path="/"
@@ -131,6 +133,7 @@ export default function App() {
         </RevisionProvider>
       </FavoritesProvider>
     </UserDataProvider>
-  </SettingsProvider>
+  </NotesProvider>
+</SettingsProvider>
   );
 }

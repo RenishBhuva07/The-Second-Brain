@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export interface StepItem {
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
 }
 
@@ -15,7 +15,7 @@ export function StepList({ steps }: StepListProps) {
       {steps.map((step, index) => {
         const isLast = index === steps.length - 1;
         return (
-          <li key={step.title} className="relative flex gap-5 pb-8 last:pb-0">
+          <li key={index} className="relative flex gap-5 pb-8 last:pb-0">
             {!isLast && <span aria-hidden="true" className="absolute left-[1.1rem] top-9 bottom-0 w-px bg-line" />}
             <span className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white shadow-soft">
               {index + 1}

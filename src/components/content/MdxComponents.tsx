@@ -54,8 +54,13 @@ function MarkdownTable({ children }: { children?: ReactNode }) {
 
 function MarkdownLink({ href, children }: ComponentPropsWithoutRef<'a'>) {
   const isExternal = !!href && /^https?:\/\//.test(href);
+  const safeHref =
+    // eslint-disable-next-line no-control-regex -- explicitly strip ASCII control characters used in protocol obfuscation attacks
+    typeof href === 'string' && /^(javascript|data|vbscript):/i.test(href.trim().replace(/[\x00-\x1f\x7f-\x9f\s]+/g, ''))
+      ? '#'
+      : href;
   return (
-    <a href={href} target={isExternal ? '_blank' : undefined} rel={isExternal ? 'noopener noreferrer' : undefined}>
+    <a href={safeHref} target={isExternal ? '_blank' : undefined} rel={isExternal ? 'noopener noreferrer' : undefined}>
       {children}
     </a>
   );

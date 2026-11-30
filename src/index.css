@@ -162,6 +162,17 @@
     @apply text-ink;
   }
 
+  /* Prevent prose styles from contaminating code block annotations and internal component lists */
+  .brain-prose figure ul,
+  .brain-prose figure ol {
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .brain-prose figure li {
+    color: inherit;
+  }
+
   .brain-prose p {
     @apply text-ink;
     opacity: 0.92;
@@ -250,52 +261,129 @@
   }
 
   .code-token-comment,
+  .token.comment,
   .code-token-prolog,
+  .token.prolog,
   .code-token-doctype,
-  .code-token-cdata {
-    color: rgb(var(--color-muted));
+  .token.doctype,
+  .code-token-cdata,
+  .token.cdata {
+    color: #8b949e;
     font-style: italic;
   }
 
   .code-token-punctuation,
-  .code-token-operator {
-    color: rgb(var(--color-code-text) / 0.7);
+  .token.punctuation {
+    color: rgb(var(--color-code-text) / 0.65);
+  }
+
+  .code-token-operator,
+  .token.operator {
+    color: #79c0ff;
   }
 
   .code-token-keyword,
+  .token.keyword,
   .code-token-atrule,
-  .code-token-important {
-    color: #c79bff;
+  .token.atrule,
+  .code-token-important,
+  .token.important {
+    color: #d2a8ff;
+    font-weight: 500;
   }
 
   .code-token-string,
+  .token.string,
   .code-token-char,
+  .token.char,
   .code-token-attr-value,
-  .code-token-template-string {
-    color: #7fd6a4;
+  .token.attr-value,
+  .code-token-template-string,
+  .token.template-string {
+    color: #7ee787;
   }
 
   .code-token-function,
-  .code-token-class-name {
-    color: #7cc4ff;
+  .token.function,
+  .code-token-method,
+  .token.method {
+    color: #79c0ff;
+  }
+
+  .code-token-class-name,
+  .token.class-name,
+  .code-token-generic,
+  .token.generic,
+  .code-token-type,
+  .token.type {
+    color: #56d364;
+    font-weight: 500;
   }
 
   .code-token-number,
+  .token.number,
   .code-token-boolean,
-  .code-token-constant {
-    color: #ffb070;
+  .token.boolean,
+  .code-token-constant,
+  .token.constant {
+    color: #ff9b5e;
+  }
+
+  .code-token-tag,
+  .token.tag {
+    color: #ff7b72;
+  }
+
+  .code-token-attr-name,
+  .token.attr-name {
+    color: #79c0ff;
   }
 
   .code-token-property,
-  .code-token-tag,
+  .token.property,
   .code-token-selector,
-  .code-token-builtin {
-    color: #ff8fa3;
+  .token.selector,
+  .code-token-builtin,
+  .token.builtin {
+    color: #ff7b72;
   }
 
   .code-token-regex,
-  .code-token-variable {
-    color: #f7d774;
+  .token.regex,
+  .code-token-variable,
+  .token.variable,
+  .code-token-parameter,
+  .token.parameter {
+    color: #ffd866;
+  }
+
+  .code-token-header-name,
+  .token.header-name {
+    color: #d2a8ff;
+  }
+
+  .code-token-header-value,
+  .token.header-value,
+  .code-token-request-line,
+  .token.request-line {
+    color: #7ee787;
+  }
+
+  .code-token-response-status,
+  .token.response-status,
+  .code-token-status-code,
+  .token.status-code {
+    color: #ff9b5e;
+  }
+
+  .code-token-inserted,
+  .token.inserted {
+    color: #7ee787;
+  }
+
+  .code-token-deleted,
+  .token.deleted {
+    color: #ff7b72;
   }
 }
 

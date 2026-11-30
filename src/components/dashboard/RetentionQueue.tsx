@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { libraryTopics } from '@/lib/contentRegistry';
+import { useNotes } from '@/context/NotesContext';
 import { getCategory } from '@/data/categories';
 import type { DueRevisionItem } from '@/types/revision';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
@@ -20,9 +20,8 @@ interface RetentionQueueProps {
   onMarkRevised: (slug: string) => Promise<unknown>;
 }
 
-const topicsMap = new Map(libraryTopics.map((t) => [t.meta.slug, t]));
-
 export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps) {
+  const { getNoteBySlug } = useNotes();
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
   const [successSlug, setSuccessSlug] = useState<string | null>(null);
 
@@ -77,7 +76,7 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
       ) : (
         <div className="space-y-3">
           {displayItems.map((item) => {
-            const topic = topicsMap.get(item.topicSlug);
+            const topic = getNoteBySlug(item.topicSlug);
             if (!topic) return null;
             const category = getCategory(topic.meta.category);
             const isRevising = loadingSlug === item.topicSlug;

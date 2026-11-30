@@ -79,3 +79,10 @@ Desktop.ini
 *.njsproj
 *.sln
 *.sw?
+
+# Generated test bundles
+test/*.test.mjs
+
+# Backup files
+backup_*.json
+
