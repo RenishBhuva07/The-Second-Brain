@@ -44,8 +44,9 @@ export function SecuritySettingsSection() {
   const [showAddPasskey, setShowAddPasskey] = useState(false);
   const [passkeyLabel, setPasskeyLabel] = useState(() => {
     if (typeof navigator !== 'undefined') {
+      if (navigator.userAgent.includes('iPhone')) return 'iPhone Face ID';
+      if (navigator.userAgent.includes('iPad')) return 'iPad Passkey';
       if (navigator.userAgent.includes('Macintosh')) return 'MacBook Touch ID';
-      if (navigator.userAgent.includes('iPhone') || navigator.userAgent.includes('iPad')) return 'Apple Device';
       if (navigator.userAgent.includes('Android')) return 'Android Device';
     }
     return 'Primary Device';
@@ -136,6 +137,13 @@ export function SecuritySettingsSection() {
   };
 
   const passkeys = authStatus?.passkeys || [];
+  const currentRpId =
+    authStatus?.current_rp_id || (typeof window !== 'undefined' ? window.location.hostname : '');
+  const isOriginAllowed = authStatus?.origin_allowed !== false;
+  const compatiblePasskeys =
+    authStatus?.compatible_passkeys ?? passkeys.filter((p) => p.rp_id === currentRpId);
+  const needsDomainPasskey =
+    isOriginAllowed && passkeys.length > 0 && compatiblePasskeys.length === 0;
 
   const getDeviceIcon = (label: string) => {
     const l = label.toLowerCase();
@@ -257,11 +265,32 @@ export function SecuritySettingsSection() {
             </div>
           )}
 
+          {/* Domain compatibility guidance */}
+          {!isOriginAllowed && (
+            <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {authStatus?.origin_error ||
+                  'This origin is not in the server WebAuthn allowlist. Passkey registration is only enabled on configured domains.'}
+              </span>
+            </div>
+          )}
+
+          {needsDomainPasskey && (
+            <div className="flex items-center gap-2 rounded-xl bg-accent/10 px-4 py-2.5 text-xs font-medium text-accent">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                No passkey is registered for <strong>{currentRpId}</strong> yet. Click &quot;Add Passkey&quot; to enable Face ID / Touch ID on this domain (existing passkeys for other domains are preserved).
+              </span>
+            </div>
+          )}
+
           {/* Enrolled Passkeys List */}
           {passkeys.length > 0 ? (
             <div className="divide-y divide-line/60 rounded-xl border border-line bg-surface-2/30">
               {passkeys.map((p) => {
                 const DeviceIcon = getDeviceIcon(p.device_label);
+                const isCurrentDomain = Boolean(currentRpId && p.rp_id === currentRpId);
                 const enrolledDate = new Date(p.created_at).toLocaleDateString(undefined, {
                   year: 'numeric',
                   month: 'short',
@@ -281,7 +310,18 @@ export function SecuritySettingsSection() {
                         <DeviceIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-ink truncate">{p.device_label}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-semibold text-ink truncate">{p.device_label}</p>
+                          <span
+                            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
+                              isCurrentDomain
+                                ? 'bg-accent/10 text-accent'
+                                : 'bg-surface-2 text-muted border border-line/70'
+                            }`}
+                          >
+                            {p.rp_id}
+                          </span>
+                        </div>
                         <p className="text-[11px] text-muted">
                           Added {enrolledDate} · Last active {lastUsed}
                         </p>

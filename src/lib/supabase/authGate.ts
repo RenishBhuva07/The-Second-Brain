@@ -2,7 +2,7 @@
 // The Second Brain - Client Auth-Gate Service
 // ==============================================================================
 // Strongly typed wrapper communicating with the server-side `auth-gate` Edge Function.
-// Gated single-owner authentication for PIN and WebAuthn (Touch ID / Passkeys).
+// Gated single-owner authentication for PIN and WebAuthn (Touch ID / Face ID / Passkeys).
 // ==============================================================================
 
 import { supabase } from './client.ts';
@@ -11,6 +11,8 @@ export interface PasskeyInfo {
   id: string;
   credential_id: string;
   device_label: string;
+  rp_id: string;
+  origin?: string | null;
   created_at: string;
   last_used_at: string | null;
 }
@@ -21,6 +23,10 @@ export interface AuthStatus {
   remaining_seconds: number;
   remaining_attempts: number;
   recovery_in_progress: boolean;
+  current_rp_id: string | null;
+  origin_allowed: boolean;
+  origin_error?: string | null;
+  compatible_passkeys: PasskeyInfo[];
   passkeys: PasskeyInfo[];
 }
 
@@ -35,6 +41,7 @@ export interface VerifyPinResult {
   success: boolean;
   session?: SessionTokens;
   error?: string;
+  code?: string;
   remaining_attempts?: number;
   locked_until?: string;
   remaining_seconds?: number;
@@ -46,22 +53,44 @@ export interface SetupPinResult {
   message?: string;
 }
 
+export interface WebAuthnCredentialDescriptor {
+  id: string;
+  type?: 'public-key';
+  transports?: string[];
+}
+
 export interface WebAuthnChallengeResult {
   success: boolean;
+  purpose?: 'registration' | 'authentication';
   challenge: string;
   rp: { id: string; name: string };
+  rpId?: string;
   user: { id: string; name: string; displayName: string };
+  pubKeyCredParams?: PublicKeyCredentialParameters[];
+  excludeCredentials?: WebAuthnCredentialDescriptor[];
+  allowCredentials?: WebAuthnCredentialDescriptor[];
+  authenticatorSelection?: AuthenticatorSelectionCriteria;
+  userVerification?: UserVerificationRequirement;
+  timeout?: number;
+  code?: string;
   error?: string;
 }
 
 export interface GenericAuthResult {
   success: boolean;
   error?: string;
+  code?: string;
   message?: string;
 }
 
+interface ParsedFunctionError {
+  message: string;
+  code?: string;
+  payload: Record<string, unknown>;
+}
+
 // ------------------------------------------------------------------------------
-// Base64URL Conversion Helpers
+// Base64URL Conversion & WebAuthn Helpers
 // ------------------------------------------------------------------------------
 export function bufferToBase64Url(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -83,6 +112,107 @@ export function base64UrlToBuffer(base64url: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+/**
+ * Verifies on the client that the server-issued RP ID is compatible with the
+ * active browser hostname before invoking WebAuthn APIs.
+ */
+export function isRpIdCompatibleWithHostname(hostname: string, rpId: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  const rp = rpId.trim().toLowerCase();
+  if (!host || !rp) return false;
+  if (host === 'localhost') return rp === 'localhost';
+  if (rp === 'localhost') return false;
+  return host === rp || host.endsWith(`.${rp}`);
+}
+
+/**
+ * Translates browser WebAuthn DOMExceptions and RP/origin mismatch errors into
+ * actionable, user-friendly guidance.
+ */
+export function formatWebAuthnClientError(
+  err: unknown,
+  mode: 'registration' | 'authentication',
+  context?: { origin?: string; rpId?: string }
+): string {
+  const name = err instanceof Error ? err.name : '';
+  const rawMessage = err instanceof Error ? err.message : '';
+  const lower = rawMessage.toLowerCase();
+
+  if (
+    name === 'SecurityError' ||
+    lower.includes('rp id') ||
+    lower.includes('related origins') ||
+    lower.includes('relying party')
+  ) {
+    const originHint = context?.origin ? ` (${context.origin})` : '';
+    const rpHint = context?.rpId ? ` "${context.rpId}"` : '';
+    return `Domain mismatch: passkey RP ID${rpHint} does not match this site's origin${originHint}. Unlock with your PIN, verify Supabase ALLOWED_ORIGIN/RP_ID settings, and register a passkey for this domain.`;
+  }
+
+  if (name === 'InvalidStateError') {
+    return mode === 'registration'
+      ? 'This device already has a passkey registered for this domain.'
+      : 'This passkey cannot be used on the current domain. Unlock with your PIN and register a passkey in Settings.';
+  }
+
+  if (name === 'NotSupportedError') {
+    return 'Passkeys (Face ID / Touch ID) are not supported on this browser or device.';
+  }
+
+  if (name === 'NotAllowedError') {
+    return mode === 'registration'
+      ? 'Passkey registration was canceled or timed out.'
+      : 'Biometric unlock was canceled, or no passkey for this domain is available on this device. You can unlock with your PIN instead.';
+  }
+
+  if (rawMessage) {
+    return rawMessage;
+  }
+
+  return mode === 'registration'
+    ? 'Passkey registration canceled or failed'
+    : 'Biometric authentication failed or canceled';
+}
+
+async function extractEdgeFunctionError(
+  error: unknown,
+  data: unknown,
+  fallback: string
+): Promise<ParsedFunctionError> {
+  const dataObj = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  if (typeof dataObj.error === 'string' && dataObj.error.trim().length > 0) {
+    return {
+      message: dataObj.error,
+      code: typeof dataObj.code === 'string' ? dataObj.code : undefined,
+      payload: dataObj,
+    };
+  }
+
+  if (error && typeof error === 'object' && 'context' in error) {
+    const context = (error as { context?: unknown }).context;
+    if (context && typeof (context as Response).clone === 'function') {
+      try {
+        const parsed = (await (context as Response).clone().json()) as Record<string, unknown>;
+        if (parsed && typeof parsed.error === 'string' && parsed.error.trim().length > 0) {
+          return {
+            message: parsed.error,
+            code: typeof parsed.code === 'string' ? parsed.code : undefined,
+            payload: parsed,
+          };
+        }
+      } catch {
+        // Response body was not JSON
+      }
+    }
+  }
+
+  const errMsg = error instanceof Error ? error.message : '';
+  return {
+    message: errMsg || fallback,
+    payload: dataObj,
+  };
+}
+
 // ------------------------------------------------------------------------------
 // Service Methods
 // ------------------------------------------------------------------------------
@@ -97,8 +227,28 @@ export async function getAuthStatus(): Promise<AuthStatus> {
   });
 
   if (error || !data) {
-    throw new Error(error?.message || 'Failed to retrieve authentication status');
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to retrieve authentication status');
+    throw new Error(parsed.message);
   }
+
+  const rawPasskeys: PasskeyInfo[] = Array.isArray(data.passkeys)
+    ? data.passkeys.map((p: Partial<PasskeyInfo>) => ({
+        id: String(p.id || ''),
+        credential_id: String(p.credential_id || ''),
+        device_label: String(p.device_label || 'Passkey'),
+        rp_id: String(p.rp_id || 'localhost'),
+        origin: p.origin ?? null,
+        created_at: String(p.created_at || ''),
+        last_used_at: p.last_used_at ?? null,
+      }))
+    : [];
+
+  const currentRpId = typeof data.current_rp_id === 'string' ? data.current_rp_id : null;
+  const compatiblePasskeys: PasskeyInfo[] = Array.isArray(data.compatible_passkeys)
+    ? data.compatible_passkeys
+    : currentRpId
+    ? rawPasskeys.filter((p) => p.rp_id === currentRpId)
+    : [];
 
   return {
     has_pin: Boolean(data.has_pin),
@@ -106,7 +256,11 @@ export async function getAuthStatus(): Promise<AuthStatus> {
     remaining_seconds: Number(data.remaining_seconds || 0),
     remaining_attempts: Number(data.remaining_attempts ?? 5),
     recovery_in_progress: Boolean(data.recovery_in_progress),
-    passkeys: Array.isArray(data.passkeys) ? data.passkeys : [],
+    current_rp_id: currentRpId,
+    origin_allowed: data.origin_allowed !== false,
+    origin_error: typeof data.origin_error === 'string' ? data.origin_error : null,
+    compatible_passkeys: compatiblePasskeys,
+    passkeys: rawPasskeys,
   };
 }
 
@@ -119,9 +273,11 @@ export async function requestRecovery(): Promise<GenericAuthResult> {
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to initiate recovery');
     return {
       success: false,
-      error: data?.error || error?.message || 'Failed to initiate recovery',
+      error: parsed.message,
+      code: parsed.code,
     };
   }
 
@@ -141,12 +297,21 @@ export async function verifyPin(pin: string): Promise<VerifyPinResult> {
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Verification failed');
     return {
       success: false,
-      error: data?.error || error?.message || 'Verification failed',
-      remaining_attempts: data?.remaining_attempts,
-      locked_until: data?.locked_until,
-      remaining_seconds: data?.remaining_seconds,
+      error: parsed.message,
+      code: parsed.code,
+      remaining_attempts:
+        typeof parsed.payload.remaining_attempts === 'number'
+          ? parsed.payload.remaining_attempts
+          : undefined,
+      locked_until:
+        typeof parsed.payload.locked_until === 'string' ? parsed.payload.locked_until : undefined,
+      remaining_seconds:
+        typeof parsed.payload.remaining_seconds === 'number'
+          ? parsed.payload.remaining_seconds
+          : undefined,
     };
   }
 
@@ -175,9 +340,10 @@ export async function setupPin(options: {
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to setup PIN');
     return {
       success: false,
-      error: data?.error || error?.message || 'Failed to setup PIN',
+      error: parsed.message,
     };
   }
 
@@ -188,28 +354,49 @@ export async function setupPin(options: {
 }
 
 /**
- * Requests a single-use WebAuthn challenge from the server.
+ * Requests a single-use, domain-scoped WebAuthn challenge from the server.
  */
-export async function requestWebAuthnChallenge(): Promise<WebAuthnChallengeResult> {
+export async function requestWebAuthnChallenge(
+  purpose: 'registration' | 'authentication' = 'authentication'
+): Promise<WebAuthnChallengeResult> {
+  let headers: Record<string, string> | undefined;
+  if (purpose === 'registration') {
+    const { data: { session: activeSession } } = await supabase.auth.getSession();
+    if (activeSession?.access_token) {
+      headers = { Authorization: `Bearer ${activeSession.access_token}` };
+    }
+  }
+
   const { data, error } = await supabase.functions.invoke('auth-gate', {
-    body: { action: 'webauthn-challenge' },
+    headers,
+    body: { action: 'webauthn-challenge', purpose },
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to generate challenge');
     return {
       success: false,
       challenge: '',
-      rp: { id: 'localhost', name: 'The Second Brain' },
+      rp: { id: '', name: 'The Second Brain' },
       user: { id: '', name: '', displayName: '' },
-      error: data?.error || error?.message || 'Failed to generate challenge',
+      code: parsed.code,
+      error: parsed.message,
     };
   }
 
   return {
     success: true,
+    purpose: data.purpose,
     challenge: data.challenge,
     rp: data.rp,
-    user: data.user,
+    rpId: data.rpId || data.rp?.id,
+    user: data.user || { id: '', name: '', displayName: '' },
+    pubKeyCredParams: Array.isArray(data.pubKeyCredParams) ? data.pubKeyCredParams : undefined,
+    excludeCredentials: Array.isArray(data.excludeCredentials) ? data.excludeCredentials : undefined,
+    allowCredentials: Array.isArray(data.allowCredentials) ? data.allowCredentials : undefined,
+    authenticatorSelection: data.authenticatorSelection,
+    userVerification: data.userVerification,
+    timeout: typeof data.timeout === 'number' ? data.timeout : 60000,
   };
 }
 
@@ -222,30 +409,58 @@ export async function registerPasskey(deviceLabel: string): Promise<GenericAuthR
     return { success: false, error: 'WebAuthn is not supported in this browser' };
   }
 
-  const challengeRes = await requestWebAuthnChallenge();
+  const challengeRes = await requestWebAuthnChallenge('registration');
   if (!challengeRes.success || !challengeRes.challenge) {
-    return { success: false, error: challengeRes.error || 'Failed to get registration challenge' };
+    return {
+      success: false,
+      code: challengeRes.code,
+      error: challengeRes.error || 'Failed to get registration challenge',
+    };
+  }
+
+  const serverRpId = challengeRes.rp?.id?.trim();
+  if (!serverRpId || !isRpIdCompatibleWithHostname(window.location.hostname, serverRpId)) {
+    return {
+      success: false,
+      code: 'RP_ID_MISMATCH',
+      error: `WebAuthn configuration mismatch: server returned RP ID "${serverRpId || 'empty'}" for origin "${window.location.origin}". Ensure ALLOWED_ORIGIN and RP_ID are configured for this domain and redeploy auth-gate.`,
+    };
   }
 
   try {
+    const excludeCredentials: PublicKeyCredentialDescriptor[] = (
+      challengeRes.excludeCredentials || []
+    ).map((cred) => ({
+      id: base64UrlToBuffer(cred.id),
+      type: 'public-key',
+      transports: (cred.transports?.length
+        ? cred.transports
+        : ['internal']) as AuthenticatorTransport[],
+    }));
+
     const credential = (await navigator.credentials.create({
       publicKey: {
         challenge: base64UrlToBuffer(challengeRes.challenge),
-        rp: challengeRes.rp,
+        rp: {
+          id: serverRpId,
+          name: challengeRes.rp.name || 'The Second Brain',
+        },
         user: {
           id: base64UrlToBuffer(challengeRes.user.id),
           name: challengeRes.user.name,
           displayName: challengeRes.user.displayName,
         },
-        pubKeyCredParams: [
-          { type: 'public-key', alg: -7 },  // ES256
+        pubKeyCredParams: challengeRes.pubKeyCredParams || [
+          { type: 'public-key', alg: -7 }, // ES256
           { type: 'public-key', alg: -257 }, // RS256
         ],
-        authenticatorSelection: {
+        excludeCredentials,
+        authenticatorSelection: challengeRes.authenticatorSelection || {
+          authenticatorAttachment: 'platform',
           userVerification: 'required',
           residentKey: 'preferred',
         },
-        timeout: 60000,
+        timeout: challengeRes.timeout || 60000,
       },
     })) as PublicKeyCredential | null;
 
@@ -254,13 +469,24 @@ export async function registerPasskey(deviceLabel: string): Promise<GenericAuthR
     }
 
     const rawResponse = credential.response as AuthenticatorAttestationResponse;
+    const transports =
+      typeof rawResponse.getTransports === 'function' ? rawResponse.getTransports() : [];
+
     const registrationPayload = {
       id: credential.id,
       rawId: bufferToBase64Url(credential.rawId),
       type: credential.type,
+      authenticatorAttachment:
+        (credential as PublicKeyCredential & { authenticatorAttachment?: string })
+          .authenticatorAttachment ?? undefined,
+      clientExtensionResults:
+        typeof credential.getClientExtensionResults === 'function'
+          ? credential.getClientExtensionResults()
+          : {},
       response: {
         clientDataJSON: bufferToBase64Url(rawResponse.clientDataJSON),
         attestationObject: bufferToBase64Url(rawResponse.attestationObject),
+        transports,
       },
     };
 
@@ -277,20 +503,24 @@ export async function registerPasskey(deviceLabel: string): Promise<GenericAuthR
     });
 
     if (error || !data || !data.success) {
-      return { success: false, error: data?.error || error?.message || 'Passkey registration failed' };
+      const parsed = await extractEdgeFunctionError(error, data, 'Passkey registration failed');
+      return { success: false, code: parsed.code, error: parsed.message };
     }
 
     return { success: true, message: 'Passkey enrolled successfully' };
   } catch (err) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : 'Passkey registration canceled or failed',
+      error: formatWebAuthnClientError(err, 'registration', {
+        origin: window.location.origin,
+        rpId: serverRpId,
+      }),
     };
   }
 }
 
 /**
- * Authenticates using a registered Touch ID / Face ID passkey.
+ * Authenticates using a registered Touch ID / Face ID passkey compatible with the current domain.
  * Returns valid Supabase session tokens on success.
  */
 export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
@@ -298,18 +528,47 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
     return { success: false, error: 'WebAuthn is not supported in this browser' };
   }
 
-  const challengeRes = await requestWebAuthnChallenge();
+  const challengeRes = await requestWebAuthnChallenge('authentication');
   if (!challengeRes.success || !challengeRes.challenge) {
-    return { success: false, error: challengeRes.error || 'Failed to get authentication challenge' };
+    return {
+      success: false,
+      code: challengeRes.code,
+      error: challengeRes.error || 'Failed to get authentication challenge',
+    };
+  }
+
+  const serverRpId = (challengeRes.rpId || challengeRes.rp?.id || '').trim();
+  if (!serverRpId || !isRpIdCompatibleWithHostname(window.location.hostname, serverRpId)) {
+    return {
+      success: false,
+      code: 'RP_ID_MISMATCH',
+      error: `WebAuthn configuration mismatch: server returned RP ID "${serverRpId || 'empty'}" for origin "${window.location.origin}". Ensure ALLOWED_ORIGIN and RP_ID are configured for this domain and redeploy auth-gate.`,
+    };
+  }
+
+  const allowCredentialsList = challengeRes.allowCredentials || [];
+  if (allowCredentialsList.length === 0) {
+    return {
+      success: false,
+      code: 'NO_COMPATIBLE_PASSKEY',
+      error: `No passkey is registered for "${serverRpId}". Unlock with your 6-digit PIN and register a passkey in Settings.`,
+    };
   }
 
   try {
     const assertion = (await navigator.credentials.get({
       publicKey: {
         challenge: base64UrlToBuffer(challengeRes.challenge),
-        rpId: challengeRes.rp.id,
-        userVerification: 'required',
-        timeout: 60000,
+        rpId: serverRpId,
+        allowCredentials: allowCredentialsList.map((cred) => ({
+          id: base64UrlToBuffer(cred.id),
+          type: 'public-key',
+          transports: (cred.transports?.length
+            ? cred.transports
+            : ['internal']) as AuthenticatorTransport[],
+        })),
+        userVerification: challengeRes.userVerification || 'required',
+        timeout: challengeRes.timeout || 60000,
       },
     })) as PublicKeyCredential | null;
 
@@ -322,6 +581,13 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
       id: assertion.id,
       rawId: bufferToBase64Url(assertion.rawId),
       type: assertion.type,
+      authenticatorAttachment:
+        (assertion as PublicKeyCredential & { authenticatorAttachment?: string })
+          .authenticatorAttachment ?? undefined,
+      clientExtensionResults:
+        typeof assertion.getClientExtensionResults === 'function'
+          ? assertion.getClientExtensionResults()
+          : {},
       response: {
         clientDataJSON: bufferToBase64Url(rawResponse.clientDataJSON),
         authenticatorData: bufferToBase64Url(rawResponse.authenticatorData),
@@ -338,7 +604,18 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
     });
 
     if (error || !data || !data.success) {
-      return { success: false, error: data?.error || error?.message || 'Biometric authentication failed' };
+      const parsed = await extractEdgeFunctionError(error, data, 'Biometric authentication failed');
+      return {
+        success: false,
+        code: parsed.code,
+        error: parsed.message,
+        locked_until:
+          typeof parsed.payload.locked_until === 'string' ? parsed.payload.locked_until : undefined,
+        remaining_seconds:
+          typeof parsed.payload.remaining_seconds === 'number'
+            ? parsed.payload.remaining_seconds
+            : undefined,
+      };
     }
 
     return {
@@ -348,7 +625,10 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
   } catch (err) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : 'Biometric authentication failed or canceled',
+      error: formatWebAuthnClientError(err, 'authentication', {
+        origin: window.location.origin,
+        rpId: serverRpId,
+      }),
     };
   }
 }
@@ -369,9 +649,11 @@ export async function removePasskey(credentialId: string): Promise<GenericAuthRe
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to remove passkey');
     return {
       success: false,
-      error: data?.error || error?.message || 'Failed to remove passkey',
+      error: parsed.message,
+      code: parsed.code,
     };
   }
 
@@ -395,9 +677,11 @@ export async function revokeSession(scope: 'local' | 'others' | 'global' = 'loca
   });
 
   if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to revoke session');
     return {
       success: false,
-      error: data?.error || error?.message || 'Failed to revoke session',
+      error: parsed.message,
+      code: parsed.code,
     };
   }
 

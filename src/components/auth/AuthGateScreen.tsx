@@ -343,7 +343,20 @@ export function AuthGateScreen() {
     }
   };
 
-  const hasPasskeysEnrolled = Boolean(authStatus?.passkeys && authStatus.passkeys.length > 0);
+  const compatiblePasskeys = useMemo(() => {
+    if (!authStatus) return [];
+    if (Array.isArray(authStatus.compatible_passkeys)) {
+      return authStatus.compatible_passkeys;
+    }
+    if (!authStatus.current_rp_id) return [];
+    return authStatus.passkeys.filter((p) => p.rp_id === authStatus.current_rp_id);
+  }, [authStatus]);
+
+  const isOriginAllowed = authStatus?.origin_allowed !== false;
+  const hasPasskeysEnrolled = isOriginAllowed && compatiblePasskeys.length > 0;
+  const hasIncompatiblePasskeysOnly =
+    Boolean(authStatus?.passkeys && authStatus.passkeys.length > 0) &&
+    compatiblePasskeys.length === 0;
   const isPinConfigured = authStatus?.has_pin ?? true;
 
   const isDark = resolvedTheme === 'dark';
@@ -519,7 +532,7 @@ export function AuthGateScreen() {
               ) : null}
             </div>
 
-            {/* Biometric Touch ID / Passkey Trigger — Circular Glassy Button with Tooltip */}
+            {/* Biometric Touch ID / Face ID / Passkey Trigger — Circular Glassy Button with Tooltip */}
             {hasPasskeysEnrolled && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.9 }}
@@ -532,7 +545,7 @@ export function AuthGateScreen() {
                     type="button"
                     onClick={handlePasskeyUnlock}
                     disabled={isSubmitting || isLockedOut || isAwakened}
-                    aria-label="Unlock with Touch ID / Passkey"
+                    aria-label="Unlock with Face ID / Touch ID"
                     className="relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full border border-line/80 bg-surface/60 backdrop-blur-md text-ink shadow-soft transition-all duration-300 hover:scale-105 hover:bg-surface/85 hover:border-accent/40 hover:shadow-lift active:scale-95 disabled:pointer-events-none disabled:opacity-40 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
                     {/* Subtle ambient glass glow ring */}
@@ -545,11 +558,20 @@ export function AuthGateScreen() {
                     role="tooltip"
                     className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-line/80 bg-surface/90 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium text-ink shadow-soft opacity-0 translate-y-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0"
                   >
-                    Unlock with Touch ID / Passkey
+                    Unlock with Face ID / Touch ID
                     <div className="absolute left-1/2 -bottom-1 -translate-x-1/2 h-2 w-2 rotate-45 border-r border-b border-line/80 bg-surface" />
                   </div>
                 </div>
               </motion.div>
+            )}
+
+            {/* Domain-Specific Passkey Guidance when existing passkeys belong to another domain */}
+            {!hasPasskeysEnrolled && hasIncompatiblePasskeysOnly && (
+              <p className="mt-[1.2vh] max-w-xs text-[11px] text-muted leading-relaxed">
+                {!isOriginAllowed
+                  ? 'Passkey unlock is unavailable on this origin. Use your 6-digit PIN or open your production domain.'
+                  : `No passkey registered for ${authStatus?.current_rp_id || window.location.hostname} yet. Unlock with your PIN and register one in Settings.`}
+              </p>
             )}
 
             {/* Recovery & Subtitle Footer */}

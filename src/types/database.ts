@@ -517,6 +517,8 @@ export interface Database {
           counter: number;
           device_label: string;
           transports: string[];
+          rp_id: string;
+          origin: string | null;
           created_at: string;
           last_used_at: string | null;
         };
@@ -528,6 +530,8 @@ export interface Database {
           counter?: number;
           device_label: string;
           transports?: string[];
+          rp_id: string;
+          origin?: string | null;
           created_at?: string;
           last_used_at?: string | null;
         };
@@ -539,6 +543,8 @@ export interface Database {
           counter?: number;
           device_label?: string;
           transports?: string[];
+          rp_id?: string;
+          origin?: string | null;
           created_at?: string;
           last_used_at?: string | null;
         };

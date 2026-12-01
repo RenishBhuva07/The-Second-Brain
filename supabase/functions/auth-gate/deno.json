@@ -2,6 +2,7 @@
   "imports": {
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.49.1",
     "bcryptjs": "npm:bcryptjs@2.4.3",
-    "@simplewebauthn/server": "npm:@simplewebauthn/server@13.1.1"
+    "@simplewebauthn/server": "npm:@simplewebauthn/server@13.1.1",
+    "@simplewebauthn/server/helpers": "npm:@simplewebauthn/server@13.1.1/helpers"
   }
 }
