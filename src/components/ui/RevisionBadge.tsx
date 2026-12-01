@@ -12,7 +12,7 @@ export interface RevisionBadgeProps {
 
 /**
  * Universal 3D Revision Badge for "The Second Brain".
- * Features physical 3D convex depth, specular lighting, and brain recall telemetry.
+ * Features physical 3D convex depth, specular lighting, and brain revision telemetry.
  */
 export function RevisionBadge({
   count,
@@ -70,7 +70,7 @@ export function RevisionBadge({
     boxShadow =
       '0 3px 8px -1px rgba(217, 119, 6, 0.4), inset 0 1px 0.5px rgba(255, 255, 255, 0.85), inset 0 -1.5px 2px rgba(146, 64, 14, 0.45)';
     labelText = `${count} ${count === 1 ? 'rev' : 'revs'}`;
-    tooltip = `Mastered concept · ${count} recall sessions logged`;
+    tooltip = `Mastered concept · ${count} revision ${count === 1 ? 'session' : 'sessions'} logged`;
   } else if (isReinforced) {
     // 3D Emerald Reinforced Retention
     bgGradient =
@@ -81,7 +81,7 @@ export function RevisionBadge({
     boxShadow =
       '0 3px 8px -1px rgba(16, 185, 129, 0.35), inset 0 1px 0.5px rgba(255, 255, 255, 0.75), inset 0 -1.5px 2px rgba(6, 78, 59, 0.45)';
     labelText = `${count} ${count === 1 ? 'rev' : 'revs'}`;
-    tooltip = `High retention · ${count} recall sessions logged`;
+    tooltip = `High retention · ${count} revision ${count === 1 ? 'session' : 'sessions'} logged`;
   } else if (isActiveRecall) {
     // 3D Violet Active Recall
     bgGradient =
@@ -92,7 +92,7 @@ export function RevisionBadge({
     boxShadow =
       '0 3px 8px -1px rgba(124, 58, 237, 0.4), inset 0 1px 0.5px rgba(255, 255, 255, 0.75), inset 0 -1.5px 2px rgba(76, 29, 149, 0.45)';
     labelText = `${count} ${count === 1 ? 'rev' : 'revs'}`;
-    tooltip = `Active recall · ${count} revision session logged`;
+    tooltip = `Revised · ${count} revision ${count === 1 ? 'session' : 'sessions'} logged`;
   }
 
   if (variant === 'minimal') {

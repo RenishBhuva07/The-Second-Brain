@@ -38,7 +38,7 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
           </div>
         </div>
         <span className="text-xs font-medium text-muted">
-          Active recall &amp; retention progress
+          Revision &amp; retention progress
         </span>
       </div>
 
@@ -59,7 +59,7 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
             <BookCheck className="h-4 w-4 text-emerald-500" />
           </div>
           <p className="text-3xl font-bold tracking-tight text-ink">{uniqueTopicsRevised}</p>
-          <p className="mt-1 text-xs text-muted">Unique notes reviewed</p>
+          <p className="mt-1 text-xs text-muted">Unique notes revised</p>
         </div>
 
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
@@ -91,7 +91,7 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
               </span>
               <div>
                 <h3 className="text-sm font-semibold text-ink">Most Revised Topics</h3>
-                <p className="text-xs text-muted">Concepts with highest recall cadence</p>
+                <p className="text-xs text-muted">Concepts with highest revision cadence</p>
               </div>
             </div>
             {/* 3D Strip Ribbon Highlight Badge */}

@@ -75,6 +75,7 @@ export interface Database {
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
       };
       user_notes: {
         Row: {
@@ -149,6 +150,7 @@ export interface Database {
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
       };
       user_note_overrides: {
         Row: {
@@ -170,6 +172,7 @@ export interface Database {
           code_examples: number;
           toc: Json;
           raw_markdown: string | null;
+          is_archived: boolean;
           version: number;
           client_updated_at: string;
           created_at: string;
@@ -194,6 +197,7 @@ export interface Database {
           code_examples?: number;
           toc?: Json;
           raw_markdown?: string | null;
+          is_archived?: boolean;
           version?: number;
           client_updated_at?: string;
           created_at?: string;
@@ -218,11 +222,13 @@ export interface Database {
           code_examples?: number;
           toc?: Json;
           raw_markdown?: string | null;
+          is_archived?: boolean;
           version?: number;
           client_updated_at?: string;
           created_at?: string;
           updated_at?: string;
         };
+        Relationships: [];
       };
       user_note_tombstones: {
         Row: {
@@ -246,38 +252,48 @@ export interface Database {
           slug?: string;
           deleted_at?: string;
         };
+        Relationships: [];
       };
       note_revisions: {
         Row: {
           id: string;
           user_id: string;
           note_id: string;
+          slug: string | null;
           version: number;
           title: string;
           content_blocks: Json;
           plain_text: string;
+          raw_markdown: string | null;
+          remarks: string | null;
           created_at: string;
         };
         Insert: {
           id?: string;
           user_id: string;
           note_id: string;
+          slug?: string | null;
           version: number;
           title: string;
           content_blocks?: Json;
           plain_text?: string;
+          raw_markdown?: string | null;
+          remarks?: string | null;
           created_at?: string;
         };
         Update: {
           id?: string;
           user_id?: string;
           note_id?: string;
+          slug?: string | null;
           version?: number;
           title?: string;
           content_blocks?: Json;
           plain_text?: string;
+          remarks?: string | null;
           created_at?: string;
         };
+        Relationships: [];
       };
       user_favorites: {
         Row: {
@@ -301,6 +317,7 @@ export interface Database {
           slug?: string;
           created_at?: string;
         };
+        Relationships: [];
       };
       user_bookmarks: {
         Row: {
@@ -324,31 +341,37 @@ export interface Database {
           slug?: string;
           created_at?: string;
         };
+        Relationships: [];
       };
       user_recent_views: {
         Row: {
           id: string;
           user_id: string;
+          note_id: string | null;
           slug: string;
           viewed_at: string;
         };
         Insert: {
           id?: string;
           user_id: string;
+          note_id?: string | null;
           slug: string;
           viewed_at?: string;
         };
         Update: {
           id?: string;
           user_id?: string;
+          note_id?: string | null;
           slug?: string;
           viewed_at?: string;
         };
+        Relationships: [];
       };
       user_reading_progress: {
         Row: {
           id: string;
           user_id: string;
+          note_id: string | null;
           slug: string;
           progress: number;
           updated_at: string;
@@ -356,6 +379,7 @@ export interface Database {
         Insert: {
           id?: string;
           user_id: string;
+          note_id?: string | null;
           slug: string;
           progress: number;
           updated_at?: string;
@@ -363,36 +387,45 @@ export interface Database {
         Update: {
           id?: string;
           user_id?: string;
+          note_id?: string | null;
           slug?: string;
           progress?: number;
           updated_at?: string;
         };
+        Relationships: [];
       };
       user_study_reviews: {
         Row: {
           id: string;
           user_id: string;
+          note_id: string | null;
           topic_slug: string;
           revised_at: string;
           remarks: string | null;
           created_at: string;
+          updated_at: string;
         };
         Insert: {
           id?: string;
           user_id: string;
+          note_id?: string | null;
           topic_slug: string;
           revised_at?: string;
           remarks?: string | null;
           created_at?: string;
+          updated_at?: string;
         };
         Update: {
           id?: string;
           user_id?: string;
+          note_id?: string | null;
           topic_slug?: string;
           revised_at?: string;
           remarks?: string | null;
           created_at?: string;
+          updated_at?: string;
         };
+        Relationships: [];
       };
       user_settings: {
         Row: {
@@ -428,13 +461,236 @@ export interface Database {
           sidebar_expanded_categories?: string[];
           updated_at?: string;
         };
+        Relationships: [];
+      };
+      owner_security_config: {
+        Row: {
+          id: string;
+          user_id: string;
+          owner_email: string;
+          pin_hash: string | null;
+          failed_attempts: number;
+          locked_until: string | null;
+          current_challenge: string | null;
+          challenge_expires_at: string | null;
+          recovery_in_progress: boolean;
+          recovery_requested_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          owner_email?: string;
+          pin_hash?: string | null;
+          failed_attempts?: number;
+          locked_until?: string | null;
+          current_challenge?: string | null;
+          challenge_expires_at?: string | null;
+          recovery_in_progress?: boolean;
+          recovery_requested_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          owner_email?: string;
+          pin_hash?: string | null;
+          failed_attempts?: number;
+          locked_until?: string | null;
+          current_challenge?: string | null;
+          challenge_expires_at?: string | null;
+          recovery_in_progress?: boolean;
+          recovery_requested_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      owner_passkeys: {
+        Row: {
+          id: string;
+          user_id: string;
+          credential_id: string;
+          public_key: string;
+          counter: number;
+          device_label: string;
+          transports: string[];
+          created_at: string;
+          last_used_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          credential_id: string;
+          public_key: string;
+          counter?: number;
+          device_label: string;
+          transports?: string[];
+          created_at?: string;
+          last_used_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          credential_id?: string;
+          public_key?: string;
+          counter?: number;
+          device_label?: string;
+          transports?: string[];
+          created_at?: string;
+          last_used_at?: string | null;
+        };
+        Relationships: [];
+      };
+      owner_authorized_sessions: {
+        Row: {
+          session_id: string;
+          user_id: string;
+          auth_method: 'pin' | 'passkey';
+          created_at: string;
+        };
+        Insert: {
+          session_id: string;
+          user_id: string;
+          auth_method: 'pin' | 'passkey';
+          created_at?: string;
+        };
+        Update: {
+          session_id?: string;
+          user_id?: string;
+          auth_method?: 'pin' | 'passkey';
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      owner_migration_state: {
+        Row: {
+          user_id: string;
+          migration_completed: boolean;
+          migrated_at: string | null;
+          verified_at: string | null;
+          record_counts: Json;
+          lock_token: string | null;
+          locked_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          migration_completed?: boolean;
+          migrated_at?: string | null;
+          verified_at?: string | null;
+          record_counts?: Json;
+          lock_token?: string | null;
+          locked_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          migration_completed?: boolean;
+          migrated_at?: string | null;
+          verified_at?: string | null;
+          record_counts?: Json;
+          lock_token?: string | null;
+          locked_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      acquire_migration_lock: {
+        Args: {
+          p_token: string;
+        };
+        Returns: boolean;
+      };
+      release_migration_lock: {
+        Args: {
+          p_token: string;
+        };
+        Returns: boolean;
+      };
+      complete_owner_migration: {
+        Args: {
+          p_token: string;
+          p_counts: Json;
+        };
+        Returns: boolean;
+      };
+      get_owner_migration_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      get_owner_user_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
+      is_owner: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      save_note_with_revision: {
+        Args: {
+          p_target_id_or_slug: string;
+          p_expected_version?: number | null;
+          p_title?: string | null;
+          p_slug?: string | null;
+          p_category?: string | null;
+          p_subcategory?: string | null;
+          p_description?: string;
+          p_tags?: string[];
+          p_reading_time?: number;
+          p_featured?: boolean;
+          p_order_index?: number | null;
+          p_related_slugs?: string[];
+          p_raw_markdown?: string;
+          p_plain_text?: string;
+          p_code_examples?: number;
+          p_toc?: Json;
+          p_remarks?: string | null;
+          p_is_archived?: boolean;
+        };
+        Returns: Json;
+      };
+      get_note_revision_history: {
+        Args: {
+          p_note_id_or_slug: string;
+        };
+        Returns: {
+          id: string;
+          note_id: string;
+          slug: string;
+          version: number;
+          title: string;
+          plain_text: string;
+          raw_markdown: string | null;
+          remarks: string | null;
+          created_at: string;
+        }[];
+      };
+      reserve_pin_attempt: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      reset_pin_attempts: {
+        Args: Record<PropertyKey, never>;
+        Returns: void;
+      };
+      verify_and_update_passkey_counter: {
+        Args: {
+          p_credential_id: string;
+          p_new_counter: number;
+        };
+        Returns: Json;
+      };
     };
   };
 }

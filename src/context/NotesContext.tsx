@@ -9,12 +9,17 @@ import {
 } from 'react';
 import { libraryTopics } from '../lib/contentRegistry.ts';
 import { updateSearchIndex } from '../lib/search.ts';
-import { cascadeCleanupNoteStorage } from '../lib/cascadeCleanup.ts';
+import { cascadeCleanupNoteStorage, cascadeCleanupRemoteStorage } from '../lib/cascadeCleanup.ts';
 import {
   getDefaultNoteRepository,
+  CompositeNoteRepository,
+  SupabasePersonalNoteRepository,
   type INoteRepository,
 } from '../repositories/index.ts';
 import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts';
+import { toPlainText } from '../lib/noteUtils.ts';
+import { isRemoteNotePersistenceEnabled } from '../lib/supabase/personalDataService.ts';
+import { AuthContext } from './AuthContext.tsx';
 
 export interface NotesContextValue {
   notes: Note[];
@@ -27,6 +32,7 @@ export interface NotesContextValue {
   updateNote: (idOrSlug: string, input: UpdateNoteInput) => Promise<Note>;
   deleteNote: (idOrSlug: string) => Promise<boolean>;
   restoreNote: (idOrSlug: string) => Promise<boolean>;
+  resetNote: (idOrSlug: string) => Promise<boolean>;
   refreshNotes: () => Promise<void>;
   repository: INoteRepository;
 }
@@ -42,9 +48,25 @@ export function NotesProvider({
   children,
   repository = getDefaultNoteRepository(),
 }: NotesProviderProps) {
-  // Synchronous initial value using libraryTopics prevents layout flashes on first render
-  const [notes, setNotes] = useState<Note[]>(() => [...libraryTopics]);
+  const auth = useContext(AuthContext);
+  const isAuthenticated = auth ? auth.isAuthenticated : true;
+  const userId = auth?.user?.id;
+
+  // In authenticated mode, notes remain empty until authenticated to prevent private content leaks
+  const [notes, setNotes] = useState<Note[]>(() => (isAuthenticated ? [...libraryTopics] : []));
   const [loading, setLoading] = useState(true);
+
+  // Keep repository aware of current authenticated user id
+  useEffect(() => {
+    if (repository instanceof SupabasePersonalNoteRepository) {
+      repository.setUserId(userId || null);
+    } else if (repository instanceof CompositeNoteRepository) {
+      const remote = repository.getRemotePersonalRepo();
+      if (remote) {
+        remote.setUserId(userId || null);
+      }
+    }
+  }, [repository, userId]);
 
   // Sync search index whenever notes change
   useEffect(() => {
@@ -52,6 +74,12 @@ export function NotesProvider({
   }, [notes]);
 
   const refreshNotes = useCallback(async () => {
+    if (!isAuthenticated) {
+      setNotes([]);
+      setLoading(false);
+      return;
+    }
+
     try {
       const all = await repository.getAllNotes();
       setNotes(all);
@@ -60,9 +88,9 @@ export function NotesProvider({
     } finally {
       setLoading(false);
     }
-  }, [repository]);
+  }, [repository, isAuthenticated]);
 
-  // Initial load from local database (IndexedDB)
+  // Load notes once authenticated (or on repo change)
   useEffect(() => {
     refreshNotes();
   }, [refreshNotes]);
@@ -117,51 +145,122 @@ export function NotesProvider({
 
   const createNote = useCallback(
     async (input: CreateNoteInput): Promise<Note> => {
-      const created = await repository.createNote(input);
-      const updatedNotes = await repository.getAllNotes();
-      setNotes(updatedNotes);
-      return created;
+      const previousNotes = [...notes];
+      try {
+        const created = await repository.createNote(input);
+        const updatedNotes = await repository.getAllNotes();
+        setNotes(updatedNotes);
+        return created;
+      } catch (err) {
+        setNotes(previousNotes);
+        throw err;
+      }
     },
-    [repository]
+    [repository, notes]
   );
 
   const updateNote = useCallback(
     async (idOrSlug: string, input: UpdateNoteInput): Promise<Note> => {
-      const updated = await repository.updateNote(idOrSlug, input);
-      const updatedNotes = await repository.getAllNotes();
-      setNotes(updatedNotes);
-      return updated;
+      const previousNotes = [...notes];
+
+      // Optimistic update
+      const optimisticNotes = notes.map((n) => {
+        if (n.id === idOrSlug || n.meta.slug === idOrSlug) {
+          return {
+            ...n,
+            meta: {
+              ...n.meta,
+              ...input,
+              updatedAt: new Date().toISOString().split('T')[0],
+            },
+            content: input.content !== undefined ? input.content : n.content,
+            plainText: input.content !== undefined ? toPlainText(input.content) : n.plainText,
+          };
+        }
+        return n;
+      });
+      setNotes(optimisticNotes);
+
+      try {
+        const updated = await repository.updateNote(idOrSlug, input);
+        const updatedNotes = await repository.getAllNotes();
+        setNotes(updatedNotes);
+        return updated;
+      } catch (err) {
+        setNotes(previousNotes);
+        throw err;
+      }
     },
-    [repository]
+    [repository, notes]
   );
 
   const deleteNote = useCallback(
     async (idOrSlug: string): Promise<boolean> => {
       const existing = getNoteById(idOrSlug) || getNoteBySlug(idOrSlug);
       const slug = existing?.meta.slug;
+      const previousNotes = [...notes];
 
-      const deleted = await repository.deleteNote(idOrSlug);
-      if (slug) {
-        cascadeCleanupNoteStorage(slug);
+      // Optimistic removal
+      setNotes((prev) => prev.filter((n) => n.id !== idOrSlug && n.meta.slug !== idOrSlug));
+
+      try {
+        const deleted = await repository.deleteNote(idOrSlug);
+        if (slug) {
+          // Local storage cleanup
+          cascadeCleanupNoteStorage(slug);
+
+          // Remote cleanup
+          if (auth?.user?.id && isAuthenticated) {
+            cascadeCleanupRemoteStorage(auth.user.id, slug);
+          }
+        }
+        const updatedNotes = await repository.getAllNotes();
+        setNotes(updatedNotes);
+        return deleted;
+      } catch (err) {
+        setNotes(previousNotes);
+        throw err;
       }
-      const updatedNotes = await repository.getAllNotes();
-      setNotes(updatedNotes);
-      return deleted;
     },
-    [repository, getNoteById, getNoteBySlug]
+    [repository, notes, getNoteById, getNoteBySlug, auth?.user?.id, isAuthenticated]
   );
 
   const restoreNote = useCallback(
     async (idOrSlug: string): Promise<boolean> => {
-      let restored = false;
-      if (typeof repository.restoreNote === 'function') {
-        restored = await repository.restoreNote(idOrSlug);
+      const previousNotes = [...notes];
+      try {
+        let restored = false;
+        if (typeof repository.restoreNote === 'function') {
+          restored = await repository.restoreNote(idOrSlug);
+        }
+        const updatedNotes = await repository.getAllNotes();
+        setNotes(updatedNotes);
+        return restored;
+      } catch (err) {
+        setNotes(previousNotes);
+        throw err;
       }
-      const updatedNotes = await repository.getAllNotes();
-      setNotes(updatedNotes);
-      return restored;
     },
-    [repository]
+    [repository, notes]
+  );
+
+  const resetNote = useCallback(
+    async (idOrSlug: string): Promise<boolean> => {
+      const previousNotes = [...notes];
+      try {
+        let reset = false;
+        if (typeof repository.resetNote === 'function') {
+          reset = await repository.resetNote(idOrSlug);
+        }
+        const updatedNotes = await repository.getAllNotes();
+        setNotes(updatedNotes);
+        return reset;
+      } catch (err) {
+        setNotes(previousNotes);
+        throw err;
+      }
+    },
+    [repository, notes]
   );
 
   const value = useMemo<NotesContextValue>(
@@ -176,6 +275,7 @@ export function NotesProvider({
       updateNote,
       deleteNote,
       restoreNote,
+      resetNote,
       refreshNotes,
       repository,
     }),
@@ -190,6 +290,7 @@ export function NotesProvider({
       updateNote,
       deleteNote,
       restoreNote,
+      resetNote,
       refreshNotes,
       repository,
     ]

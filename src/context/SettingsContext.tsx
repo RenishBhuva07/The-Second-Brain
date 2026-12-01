@@ -1,7 +1,24 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { readStorage, writeStorage } from '@/lib/storage';
+import { AuthContext } from './AuthContext';
+import {
+  fetchRemoteUserSettings,
+  isPersonalDataSyncEnabled,
+  isPhase5MigrationCompleted,
+  queueDebouncedUserSettings,
+} from '@/lib/supabase/personalDataService';
 
 const STORAGE_KEY = 'second-brain.settings';
+const STORAGE_EXPANDED_CATEGORIES_KEY = 'second-brain.sidebar-expanded-categories';
 
 export const THEME_OPTIONS = ['light', 'dark', 'system'] as const;
 export const FONT_SIZE_OPTIONS = ['small', 'medium', 'large'] as const;
@@ -22,6 +39,7 @@ export interface Settings {
   readingWidth: ReadingWidth;
   codeSize: CodeSize;
   sidebarCollapsed: boolean;
+  sidebarExpandedCategories?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -31,16 +49,18 @@ export const DEFAULT_SETTINGS: Settings = {
   readingWidth: 'comfortable',
   codeSize: 'medium',
   sidebarCollapsed: false,
+  sidebarExpandedCategories: [],
 };
 
 export const FONT_SCALE: Record<FontSize, string> = { small: '0.9375', medium: '1', large: '1.125' };
 export const READING_WIDTH: Record<ReadingWidth, string> = { narrow: '38rem', comfortable: '46rem', wide: '54rem' };
 export const CODE_FONT_SIZE: Record<CodeSize, string> = { small: '0.8125rem', medium: '0.875rem', large: '0.975rem' };
 
-interface SettingsContextValue {
+export interface SettingsContextValue {
   settings: Settings;
   resolvedTheme: 'light' | 'dark';
   updateSettings: (patch: Partial<Settings>) => void;
+  isSyncing?: boolean;
 }
 
 export const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -51,23 +71,45 @@ function pickOption<T extends string>(value: unknown, options: readonly T[], fal
 
 function loadSettings(): Settings {
   const stored = readStorage<Partial<Settings>>(STORAGE_KEY, {});
+  const storedExpanded = readStorage<string[] | string | null>(STORAGE_EXPANDED_CATEGORIES_KEY, []);
+  const initialExpanded = Array.isArray(storedExpanded)
+    ? storedExpanded
+    : typeof storedExpanded === 'string'
+      ? [storedExpanded]
+      : [];
+
   return {
     theme: pickOption(stored.theme, THEME_OPTIONS, DEFAULT_SETTINGS.theme),
     colorScheme: pickOption(stored.colorScheme, COLOR_SCHEME_OPTIONS, DEFAULT_SETTINGS.colorScheme),
     fontSize: pickOption(stored.fontSize, FONT_SIZE_OPTIONS, DEFAULT_SETTINGS.fontSize),
     readingWidth: pickOption(stored.readingWidth, READING_WIDTH_OPTIONS, DEFAULT_SETTINGS.readingWidth),
     codeSize: pickOption(stored.codeSize, CODE_SIZE_OPTIONS, DEFAULT_SETTINGS.codeSize),
-    sidebarCollapsed: typeof stored.sidebarCollapsed === 'boolean' ? stored.sidebarCollapsed : DEFAULT_SETTINGS.sidebarCollapsed,
+    sidebarCollapsed:
+      typeof stored.sidebarCollapsed === 'boolean'
+        ? stored.sidebarCollapsed
+        : DEFAULT_SETTINGS.sidebarCollapsed,
+    sidebarExpandedCategories:
+      Array.isArray(stored.sidebarExpandedCategories) && stored.sidebarExpandedCategories.length > 0
+        ? stored.sidebarExpandedCategories
+        : initialExpanded,
   };
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const hasHydratedRef = useRef(false);
+
+  const auth = useContext(AuthContext);
+  const isAuthenticated = auth?.isAuthenticated ?? false;
+  const userId = auth?.user?.id;
+
   const [systemDark, setSystemDark] = useState(
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+    () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
   );
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const query = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
     query.addEventListener('change', onChange);
@@ -77,11 +119,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const resolvedTheme: 'light' | 'dark' =
     settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
 
+  // Apply DOM side-effects (CSS variables, root classes, favicon theme colors)
   useEffect(() => {
-    writeStorage(STORAGE_KEY, settings);
-  }, [settings]);
-
-  useEffect(() => {
+    if (typeof document === 'undefined') return;
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
     root.setAttribute('data-scheme', settings.colorScheme);
@@ -107,13 +147,90 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, [resolvedTheme, settings.colorScheme, settings.fontSize, settings.readingWidth, settings.codeSize]);
 
-  const updateSettings = useCallback((patch: Partial<Settings>) => {
-    setSettings((previous) => ({ ...previous, ...patch }));
-  }, []);
+  // Hydrate settings from Supabase when authenticated
+  useEffect(() => {
+    if (!isAuthenticated || !userId) {
+      if (!isAuthenticated) {
+        hasHydratedRef.current = false;
+      }
+      return;
+    }
+
+    if (hasHydratedRef.current) return;
+    hasHydratedRef.current = true;
+
+    let isMounted = true;
+    setIsSyncing(true);
+
+    fetchRemoteUserSettings(userId)
+      .then((remoteData) => {
+        if (!isMounted || !remoteData) return;
+
+        setSettings({
+          theme: remoteData.settings.theme ?? DEFAULT_SETTINGS.theme,
+          colorScheme: remoteData.settings.colorScheme ?? DEFAULT_SETTINGS.colorScheme,
+          fontSize: remoteData.settings.fontSize ?? DEFAULT_SETTINGS.fontSize,
+          readingWidth: remoteData.settings.readingWidth ?? DEFAULT_SETTINGS.readingWidth,
+          codeSize: remoteData.settings.codeSize ?? DEFAULT_SETTINGS.codeSize,
+          sidebarCollapsed: remoteData.settings.sidebarCollapsed ?? DEFAULT_SETTINGS.sidebarCollapsed,
+          sidebarExpandedCategories: remoteData.sidebarExpandedCategories,
+        });
+
+        // Transient device cache for instant styling on cold reload before auth
+        writeStorage(STORAGE_KEY, {
+          theme: remoteData.settings.theme,
+          colorScheme: remoteData.settings.colorScheme,
+          fontSize: remoteData.settings.fontSize,
+          readingWidth: remoteData.settings.readingWidth,
+          codeSize: remoteData.settings.codeSize,
+          sidebarCollapsed: remoteData.settings.sidebarCollapsed,
+        });
+      })
+      .catch((err) => {
+        console.warn('[SettingsContext] Notice: Remote settings hydration failed:', err);
+      })
+      .finally(() => {
+        if (isMounted) setIsSyncing(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, userId]);
+
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      setSettings((previous) => {
+        const next = { ...previous, ...patch };
+
+        // Transient device cache for styling before auth
+        writeStorage(STORAGE_KEY, {
+          theme: next.theme,
+          colorScheme: next.colorScheme,
+          fontSize: next.fontSize,
+          readingWidth: next.readingWidth,
+          codeSize: next.codeSize,
+          sidebarCollapsed: next.sidebarCollapsed,
+        });
+
+        // Authoritative remote write when authenticated
+        if (isAuthenticated && userId) {
+          queueDebouncedUserSettings(
+            userId,
+            next,
+            next.sidebarExpandedCategories
+          );
+        }
+
+        return next;
+      });
+    },
+    [isAuthenticated, userId]
+  );
 
   const value = useMemo(
-    () => ({ settings, resolvedTheme, updateSettings }),
-    [settings, resolvedTheme, updateSettings],
+    () => ({ settings, resolvedTheme, updateSettings, isSyncing }),
+    [settings, resolvedTheme, updateSettings, isSyncing]
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

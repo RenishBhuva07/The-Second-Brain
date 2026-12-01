@@ -1,0 +1,566 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// Set up mock window and localStorage
+const storage = new Map<string, string>();
+const mockLocalStorage = {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => { storage.set(key, value); },
+  removeItem: (key: string) => { storage.delete(key); },
+  clear: () => { storage.clear(); },
+};
+
+(globalThis as unknown as { window: unknown }).window = {
+  localStorage: mockLocalStorage,
+  matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+(globalThis as unknown as { localStorage: unknown }).localStorage = mockLocalStorage;
+
+import { slugToUUID } from '../src/lib/uuid.ts';
+import { BuiltinNoteRepository } from '../src/repositories/BuiltinNoteRepository.ts';
+import { LocalNoteRepository } from '../src/repositories/LocalNoteRepository.ts';
+import { CompositeNoteRepository } from '../src/repositories/CompositeNoteRepository.ts';
+import { SupabasePersonalNoteRepository } from '../src/repositories/SupabasePersonalNoteRepository.ts';
+import { createMemoryNotesDb } from '../src/lib/notesIndexedDb.ts';
+import type { Note } from '../src/types/content.ts';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '../src/types/database.ts';
+import {
+  setActiveSyncSession,
+  invalidateSyncSession,
+  setRemoteNotePersistenceEnabled,
+} from '../src/lib/supabase/personalDataService.ts';
+
+function createSampleCanonicalNotes(): Note[] {
+  const sampleSlugs = [
+    { slug: 'javascript-closures', title: 'JavaScript Closures', category: 'javascript' },
+    { slug: 'react-hooks', title: 'React Hooks', category: 'react' },
+  ];
+
+  return sampleSlugs.map((s) => {
+    const id = slugToUUID(s.slug);
+    return {
+      id,
+      meta: {
+        id,
+        source: 'builtin' as const,
+        slug: s.slug,
+        title: s.title,
+        category: s.category,
+        description: `Description for ${s.title}`,
+        tags: [s.category, 'sample'],
+        readingTime: 5,
+        createdAt: '2026-11-01',
+        updatedAt: '2026-11-01',
+        version: 1,
+      },
+      content: `## ${s.title}\n\nSample content.`,
+      plainText: `${s.title} Sample content.`,
+      contentBlocks: [
+        {
+          id: `${s.slug}-h2`,
+          type: 'heading',
+          level: 2,
+          text: s.title,
+        },
+        {
+          id: `${s.slug}-p1`,
+          type: 'paragraph',
+          content: 'Sample content.',
+        },
+      ],
+      codeExamples: 1,
+      toc: [{ id: s.slug, text: s.title, level: 2 as const }],
+      Content: (() => null) as unknown as Note['Content'],
+    };
+  });
+}
+
+function parseOrFilter(orString: string, row: Record<string, any>): boolean {
+  // e.g. "id.eq.123,slug.eq.123" or "canonical_note_id.eq.123,slug.eq.123" or "note_id.eq.123,slug.eq.123"
+  const conditions = orString.split(',');
+  return conditions.some((cond) => {
+    const match = cond.match(/^([^.]+)\.eq\.(.+)$/);
+    if (!match) return false;
+    const [, col, val] = match;
+    return String(row[col]) === String(val);
+  });
+}
+
+function createMockSupabaseClient() {
+  const tables: Record<string, any[]> = {
+    canonical_notes: [],
+    user_notes: [],
+    user_note_overrides: [],
+    user_note_tombstones: [],
+  };
+
+  const createQuery = (tableName: string) => {
+    let currentData = [...(tables[tableName] || [])];
+    const eqFilters: Array<{ col: string; val: any }> = [];
+    let orFilterString: string | null = null;
+    let pendingAction: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
+    let payload: any = null;
+
+    const refreshData = () => {
+      let res = [...(tables[tableName] || [])];
+      for (const f of eqFilters) {
+        res = res.filter((r) => r[f.col] === f.val);
+      }
+      if (orFilterString) {
+        res = res.filter((r) => parseOrFilter(orFilterString!, r));
+      }
+      return res;
+    };
+
+    const builder: any = {
+      select: () => {
+        return builder;
+      },
+      eq: (col: string, val: any) => {
+        eqFilters.push({ col, val });
+        currentData = currentData.filter((r) => r[col] === val);
+        return builder;
+      },
+      or: (cond: string) => {
+        orFilterString = cond;
+        currentData = currentData.filter((r) => parseOrFilter(cond, r));
+        return builder;
+      },
+      order: () => builder,
+      insert: (record: any) => {
+        pendingAction = 'insert';
+        payload = record;
+        return builder;
+      },
+      update: (record: any) => {
+        pendingAction = 'update';
+        payload = record;
+        return builder;
+      },
+      upsert: (record: any, _options?: any) => {
+        pendingAction = 'upsert';
+        payload = record;
+        const list = tables[tableName] || [];
+        let idx = -1;
+        if (tableName === 'user_note_tombstones') {
+          idx = list.findIndex((r) => r.user_id === record.user_id && r.note_id === record.note_id);
+        } else if (tableName === 'user_note_overrides') {
+          idx = list.findIndex((r) => r.user_id === record.user_id && r.canonical_note_id === record.canonical_note_id);
+        }
+        if (idx >= 0) {
+          list[idx] = { ...list[idx], ...record };
+        } else {
+          list.push({ ...record });
+        }
+        tables[tableName] = list;
+        return Promise.resolve({ data: record, error: null });
+      },
+      delete: () => {
+        pendingAction = 'delete';
+        return builder;
+      },
+      maybeSingle: async () => {
+        const fresh = refreshData();
+        return { data: fresh[0] ?? null, error: null };
+      },
+      single: async () => {
+        if (pendingAction === 'insert') {
+          tables[tableName] = tables[tableName] || [];
+          tables[tableName].push(payload);
+          return { data: payload, error: null };
+        }
+        if (pendingAction === 'update') {
+          const list = tables[tableName] || [];
+          let updatedRow: any = null;
+          for (let i = 0; i < list.length; i++) {
+            const matchesEq = eqFilters.every((f) => list[i][f.col] === f.val);
+            const matchesOr = !orFilterString || parseOrFilter(orFilterString, list[i]);
+            if (matchesEq && matchesOr) {
+              list[i] = { ...list[i], ...payload };
+              updatedRow = list[i];
+              break;
+            }
+          }
+          return { data: updatedRow, error: null };
+        }
+        const fresh = refreshData();
+        return { data: fresh[0] ?? null, error: null };
+      },
+      then: (resolve: any) => {
+        if (pendingAction === 'delete') {
+          const list = tables[tableName] || [];
+          tables[tableName] = list.filter((row) => {
+            const matchesEq = eqFilters.every((f) => row[f.col] === f.val);
+            const matchesOr = !orFilterString || parseOrFilter(orFilterString, row);
+            return !(matchesEq && matchesOr);
+          });
+          return Promise.resolve({ data: null, error: null }).then(resolve);
+        }
+        const fresh = refreshData();
+        return Promise.resolve({ data: fresh, error: null }).then(resolve);
+      },
+    };
+
+    return builder;
+  };
+
+  return {
+    from: (table: string) => createQuery(table),
+    rpc: async (fn: string, params: any) => {
+      if (fn === 'save_note_with_revision') {
+        const { p_target_id_or_slug, p_title, p_description, p_tags, p_reading_time, p_plain_text, p_raw_markdown } = params;
+        const now = new Date().toISOString();
+        // Check if user note
+        const userNotes = tables['user_notes'] || [];
+        const uIdx = userNotes.findIndex(r => r.id === p_target_id_or_slug || r.slug === p_target_id_or_slug);
+        if (uIdx >= 0) {
+          const rec = userNotes[uIdx];
+          if (p_title !== null && p_title !== undefined) rec.title = p_title;
+          if (p_description !== undefined) rec.description = p_description;
+          if (p_tags !== undefined) rec.tags = p_tags;
+          if (p_reading_time !== undefined) rec.reading_time = p_reading_time;
+          if (p_plain_text !== undefined) rec.plain_text = p_plain_text;
+          if (p_raw_markdown !== undefined) rec.raw_markdown = p_raw_markdown;
+          rec.version = (rec.version || 1) + 1;
+          rec.updated_at = now;
+          return { data: rec, error: null };
+        }
+
+        // Check if existing override
+        const overrides = tables['user_note_overrides'] || [];
+        const oIdx = overrides.findIndex(r => r.canonical_note_id === p_target_id_or_slug || r.slug === p_target_id_or_slug);
+        if (oIdx >= 0) {
+          const rec = overrides[oIdx];
+          if (p_title !== null && p_title !== undefined) rec.title = p_title;
+          if (p_description !== undefined) rec.description = p_description;
+          if (p_tags !== undefined) rec.tags = p_tags;
+          if (p_reading_time !== undefined) rec.reading_time = p_reading_time;
+          if (p_plain_text !== undefined) rec.plain_text = p_plain_text;
+          if (p_raw_markdown !== undefined) rec.raw_markdown = p_raw_markdown;
+          rec.version = (rec.version || 1) + 1;
+          rec.updated_at = now;
+          return { data: rec, error: null };
+        }
+
+        // Check canonical note (COW)
+        const canonicalNotes = createSampleCanonicalNotes();
+        const can = canonicalNotes.find(c => c.id === p_target_id_or_slug || c.meta.slug === p_target_id_or_slug);
+        if (can) {
+          const rec = {
+            id: 'ovr-' + can.id,
+            canonical_note_id: can.id,
+            user_id: TEST_USER_ID,
+            slug: can.meta.slug,
+            title: p_title !== null && p_title !== undefined ? p_title : can.meta.title,
+            category: can.meta.category,
+            subcategory: can.meta.subcategory || null,
+            description: p_description !== undefined ? p_description : can.meta.description,
+            tags: p_tags !== undefined ? p_tags : can.meta.tags,
+            reading_time: p_reading_time !== undefined ? p_reading_time : can.meta.readingTime,
+            featured: can.meta.featured || false,
+            order_index: can.meta.order || null,
+            related_slugs: can.meta.related || [],
+            content_blocks: can.contentBlocks || [],
+            plain_text: p_plain_text !== undefined ? p_plain_text : can.plainText,
+            raw_markdown: p_raw_markdown !== undefined ? p_raw_markdown : can.content,
+            code_examples: 1,
+            toc: can.toc || [],
+            is_archived: false,
+            version: (can.meta.version || 1) + 1,
+            created_at: now,
+            updated_at: now,
+          };
+          overrides.push(rec);
+          tables['user_note_overrides'] = overrides;
+          return { data: rec, error: null };
+        }
+
+        return { data: null, error: { code: 'P0002', message: 'Target note not found' } };
+      }
+      return { data: null, error: null };
+    },
+    _getTables: () => tables,
+  } as unknown as SupabaseClient<Database> & { _getTables: () => Record<string, any[]> };
+}
+
+const TEST_USER_ID = '11111111-2222-3333-4444-555555555555';
+
+test('1. SupabasePersonalNoteRepository: creates custom note in user_notes with full metadata', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  const created = await repo.createNote({
+    title: 'Distributed Consensus',
+    category: 'system-design',
+    description: 'Raft and Paxos overview',
+    content: '## Overview\n\nConsensus algorithms maintain agreement.\n\n```typescript\nconst term = 1;\n```',
+    tags: ['distributed', 'consensus'],
+  });
+
+  assert.equal(created.meta.title, 'Distributed Consensus');
+  assert.equal(created.meta.slug, 'distributed-consensus');
+  assert.equal(created.meta.source, 'user');
+  assert.equal(created.meta.userId, TEST_USER_ID);
+  assert.equal(created.meta.category, 'system-design');
+  assert.equal(created.meta.version, 1);
+  assert.equal(created.codeExamples, 1);
+  assert.equal(created.toc.length, 1);
+  assert.equal(created.toc[0].text, 'Overview');
+  assert.ok(created.plainText.includes('Consensus algorithms'));
+
+  // Verify in remote mock table
+  const userNotes = client._getTables().user_notes;
+  assert.equal(userNotes.length, 1);
+  assert.equal(userNotes[0].slug, 'distributed-consensus');
+  assert.equal(userNotes[0].user_id, TEST_USER_ID);
+});
+
+test('2. SupabasePersonalNoteRepository: prevents slug collisions with canonical notes', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  // Attempt to create a note with the same slug as a canonical note
+  await assert.rejects(
+    async () => {
+      await repo.createNote({
+        title: 'JavaScript Closures',
+        category: 'javascript',
+        content: 'Some content',
+      });
+    },
+    /reserved by a canonical note/
+  );
+});
+
+test('3. SupabasePersonalNoteRepository: auto-resolves slug collision with existing user note', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  const note1 = await repo.createNote({
+    title: 'My Custom Note',
+    category: 'web-development',
+    content: 'First note',
+  });
+  assert.equal(note1.meta.slug, 'my-custom-note');
+
+  // Second note with the same title should get suffix '-1'
+  const note2 = await repo.createNote({
+    title: 'My Custom Note',
+    category: 'web-development',
+    content: 'Second note',
+  });
+  assert.equal(note2.meta.slug, 'my-custom-note-1');
+});
+
+test('4. SupabasePersonalNoteRepository: Copy-on-Write (COW) when editing canonical notes', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  // Edit canonical note 'javascript-closures'
+  const updated = await repo.updateNote('javascript-closures', {
+    title: 'JavaScript Closures (Deep Dive)',
+    content: '## Modified Closures\n\nLexical scoping explained.',
+  });
+
+  assert.equal(updated.meta.title, 'JavaScript Closures (Deep Dive)');
+  assert.equal(updated.meta.source, 'user');
+  assert.equal(updated.meta.version, 2);
+
+  // Canonical repository must remain unmodified
+  const originalCanonical = await canonicalRepo.getNoteBySlug('javascript-closures');
+  assert.equal(originalCanonical?.meta.title, 'JavaScript Closures');
+  assert.equal(originalCanonical?.meta.source, 'builtin');
+
+  // Verify stored in user_note_overrides
+  const overrides = client._getTables().user_note_overrides;
+  assert.equal(overrides.length, 1);
+  assert.equal(overrides[0].canonical_note_id, originalCanonical?.id);
+  assert.equal(overrides[0].title, 'JavaScript Closures (Deep Dive)');
+});
+
+test('5. SupabasePersonalNoteRepository: hiding canonical note records tombstone and restores on restoreNote', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  // Delete canonical note 'react-hooks'
+  const deleted = await repo.deleteNote('react-hooks');
+  assert.equal(deleted, true);
+
+  // Note should no longer appear in getAllNotes or getNoteBySlug
+  const notes = await repo.getAllNotes();
+  assert.equal(notes.some((n) => n.meta.slug === 'react-hooks'), false);
+  const bySlug = await repo.getNoteBySlug('react-hooks');
+  assert.equal(bySlug, null);
+
+  // Tombstone exists
+  const tombstones = await repo.getTombstones();
+  assert.equal(tombstones.length, 1);
+  assert.equal(tombstones[0].slug, 'react-hooks');
+
+  // Restore note
+  const restored = await repo.restoreNote('react-hooks');
+  assert.equal(restored, true);
+
+  // Verify visible again
+  const notesAfter = await repo.getAllNotes();
+  assert.equal(notesAfter.some((n) => n.meta.slug === 'react-hooks'), true);
+  const bySlugAfter = await repo.getNoteBySlug('react-hooks');
+  assert.ok(bySlugAfter);
+  assert.equal(bySlugAfter.meta.title, 'React Hooks');
+});
+
+test('6. SupabasePersonalNoteRepository: resetNote reverts edited canonical note back to original', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  // Edit canonical note
+  await repo.updateNote('javascript-closures', {
+    title: 'Customized Title',
+    content: 'Customized content',
+  });
+
+  const beforeReset = await repo.getNoteBySlug('javascript-closures');
+  assert.equal(beforeReset?.meta.title, 'Customized Title');
+
+  // Reset note
+  const resetSuccess = await repo.resetNote('javascript-closures');
+  assert.equal(resetSuccess, true);
+
+  // Note should be back to original canonical content
+  const afterReset = await repo.getNoteBySlug('javascript-closures');
+  assert.equal(afterReset?.meta.title, 'JavaScript Closures');
+  assert.equal(afterReset?.meta.source, 'builtin');
+  assert.equal(client._getTables().user_note_overrides.length, 0);
+});
+
+test('7. SupabasePersonalNoteRepository: composes canonical, user notes, overrides, and tombstones', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes()); // has 2 canonical notes
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  // 1. Create a custom note
+  await repo.createNote({
+    title: 'Algorithms 101',
+    category: 'dsa',
+    content: 'Binary Search',
+  });
+
+  // 2. Override one canonical note
+  await repo.updateNote('javascript-closures', {
+    title: 'Closures Overridden',
+    content: 'Overridden Closures',
+  });
+
+  // 3. Delete the other canonical note (tombstone)
+  await repo.deleteNote('react-hooks');
+
+  // Composed collection should have:
+  // - 'algorithms-101' (custom note)
+  // - 'javascript-closures' (overridden note)
+  // - 'react-hooks' should be omitted
+  const allNotes = await repo.getAllNotes();
+  assert.equal(allNotes.length, 2);
+
+  const closuresNote = allNotes.find((n) => n.meta.slug === 'javascript-closures');
+  assert.ok(closuresNote);
+  assert.equal(closuresNote.meta.title, 'Closures Overridden');
+
+  const dsaNote = allNotes.find((n) => n.meta.slug === 'algorithms-101');
+  assert.ok(dsaNote);
+  assert.equal(dsaNote.meta.title, 'Algorithms 101');
+
+  assert.equal(allNotes.some((n) => n.meta.slug === 'react-hooks'), false);
+});
+
+test('8. SupabasePersonalNoteRepository: unauthorized query throws error if session is missing', async () => {
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    // No userId provided
+  });
+
+  invalidateSyncSession();
+
+  await assert.rejects(
+    async () => repo.getAllNotes(),
+    /Unauthorized/
+  );
+});
+
+test('9. CompositeNoteRepository with remote persistence enabled: dual-writes to local and remote', async () => {
+  storage.clear();
+  setRemoteNotePersistenceEnabled(true);
+
+  const client = createMockSupabaseClient();
+  const canonicalRepo = new BuiltinNoteRepository(createSampleCanonicalNotes());
+  const localDb = createMemoryNotesDb();
+  const localRepo = new LocalNoteRepository(localDb);
+  const remotePersonalRepo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo,
+    userId: TEST_USER_ID,
+  });
+
+  const compositeRepo = new CompositeNoteRepository(canonicalRepo, localRepo, remotePersonalRepo);
+
+  // Create note
+  const created = await compositeRepo.createNote({
+    title: 'Dual Write Note',
+    category: 'typescript',
+    content: 'Content in both local and remote',
+  });
+
+  assert.equal(created.meta.slug, 'dual-write-note');
+
+  // Verify in local IndexedDB
+  const localNote = await localRepo.getNoteBySlug('dual-write-note');
+  assert.ok(localNote);
+  assert.equal(localNote.meta.title, 'Dual Write Note');
+
+  // Verify in remote Supabase table
+  const remoteNotes = client._getTables().user_notes;
+  assert.equal(remoteNotes.length, 1);
+  assert.equal(remoteNotes[0].slug, 'dual-write-note');
+
+  // Reset toggle
+  storage.clear();
+});

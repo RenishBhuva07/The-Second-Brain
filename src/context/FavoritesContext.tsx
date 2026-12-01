@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   FAVORITES_STORAGE_KEY,
   loadStoredFavorites,
@@ -7,25 +16,37 @@ import {
   addFavoriteSlug,
   removeFavoriteSlug,
 } from '@/lib/favorites';
+import { AuthContext } from './AuthContext';
+import {
+  clearAllRemoteFavorites,
+  deleteRemoteFavorite,
+  fetchRemoteFavorites,
+  isPersonalDataSyncEnabled,
+  isPhase5MigrationCompleted,
+  upsertRemoteFavorite,
+} from '@/lib/supabase/personalDataService';
 
 export interface FavoritesContextValue {
   favorites: string[];
   isFavorited: (slug: string) => boolean;
-  toggleFavorite: (slug: string) => void;
-  addFavorite: (slug: string) => void;
+  toggleFavorite: (slug: string, noteId?: string | null) => void;
+  addFavorite: (slug: string, noteId?: string | null) => void;
   removeFavorite: (slug: string) => void;
   clearFavorites: () => void;
+  isSyncing?: boolean;
 }
 
 const FavoritesContext = createContext<FavoritesContextValue | null>(null);
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
   const [favorites, setFavorites] = useState<string[]>(loadStoredFavorites);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const hasHydratedRef = useRef(false);
+  const deletedSlugsRef = useRef<Set<string>>(new Set());
 
-  // Persist to local storage whenever favorites state changes
-  useEffect(() => {
-    saveStoredFavorites(favorites);
-  }, [favorites]);
+  const auth = useContext(AuthContext);
+  const isAuthenticated = auth?.isAuthenticated ?? false;
+  const userId = auth?.user?.id;
 
   // Synchronize across browser tabs
   useEffect(() => {
@@ -40,9 +61,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
               const unique = Array.from(
                 new Set(
                   parsed.filter(
-                    (slug): slug is string => typeof slug === 'string' && slug.trim().length > 0,
-                  ),
-                ),
+                    (slug): slug is string => typeof slug === 'string' && slug.trim().length > 0
+                  )
+                )
               );
               setFavorites(unique);
             }
@@ -57,26 +78,131 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
+  // Hydrate from Supabase when workspace authentication is established
+  useEffect(() => {
+    if (!isAuthenticated || !userId) {
+      if (!isAuthenticated) {
+        hasHydratedRef.current = false;
+      }
+      return;
+    }
+
+    if (hasHydratedRef.current) return;
+    hasHydratedRef.current = true;
+
+    let isMounted = true;
+    setIsSyncing(true);
+
+    fetchRemoteFavorites(userId)
+      .then((remoteSlugs) => {
+        if (!isMounted) return;
+        // Authoritative source: Supabase is the single source of truth
+        setFavorites(remoteSlugs);
+      })
+      .catch((err) => {
+        console.warn('[FavoritesContext] Notice: Remote favorites hydration skipped:', err);
+      })
+      .finally(() => {
+        if (isMounted) setIsSyncing(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, userId]);
+
   const isFavorited = useCallback(
     (slug: string) => favorites.includes(slug),
-    [favorites],
+    [favorites]
   );
 
-  const toggleFavorite = useCallback((slug: string) => {
-    setFavorites((prev) => toggleFavoriteSlug(prev, slug));
-  }, []);
+  const toggleFavorite = useCallback(
+    (slug: string, noteId?: string | null) => {
+      const willBeFavorited = !favorites.includes(slug);
+      const previousFavorites = [...favorites];
 
-  const addFavorite = useCallback((slug: string) => {
-    setFavorites((prev) => addFavoriteSlug(prev, slug));
-  }, []);
+      if (willBeFavorited) {
+        deletedSlugsRef.current.delete(slug);
+      } else {
+        deletedSlugsRef.current.add(slug);
+      }
 
-  const removeFavorite = useCallback((slug: string) => {
-    setFavorites((prev) => removeFavoriteSlug(prev, slug));
-  }, []);
+      setFavorites((prev) => toggleFavoriteSlug(prev, slug));
+
+      // Optimistic remote write with rollback tracking
+      if (isAuthenticated && userId) {
+        const action = willBeFavorited
+          ? upsertRemoteFavorite(userId, slug, noteId)
+          : deleteRemoteFavorite(userId, slug);
+
+        action.then((success) => {
+          if (!success) {
+            console.warn('[FavoritesContext] Remote write deferred to offline retry queue.');
+          }
+        }).catch((err) => {
+          console.error('[FavoritesContext] Remote favorite error:', err);
+          setFavorites(previousFavorites);
+        });
+      }
+    },
+    [favorites, isAuthenticated, userId]
+  );
+
+  const addFavorite = useCallback(
+    (slug: string, noteId?: string | null) => {
+      if (!favorites.includes(slug)) {
+        deletedSlugsRef.current.delete(slug);
+        const previousFavorites = [...favorites];
+        setFavorites((prev) => addFavoriteSlug(prev, slug));
+
+        if (isAuthenticated && userId) {
+          upsertRemoteFavorite(userId, slug, noteId).then((success) => {
+            if (!success) {
+              console.warn('[FavoritesContext] Remote add favorite queued for retry.');
+            }
+          }).catch(() => {
+            setFavorites(previousFavorites);
+          });
+        }
+      }
+    },
+    [favorites, isAuthenticated, userId]
+  );
+
+  const removeFavorite = useCallback(
+    (slug: string) => {
+      if (favorites.includes(slug)) {
+        deletedSlugsRef.current.add(slug);
+        const previousFavorites = [...favorites];
+        setFavorites((prev) => removeFavoriteSlug(prev, slug));
+
+        if (isAuthenticated && userId) {
+          deleteRemoteFavorite(userId, slug).then((success) => {
+            if (!success) {
+              console.warn('[FavoritesContext] Remote remove favorite queued for retry.');
+            }
+          }).catch(() => {
+            setFavorites(previousFavorites);
+          });
+        }
+      }
+    },
+    [favorites, isAuthenticated, userId]
+  );
 
   const clearFavorites = useCallback(() => {
+    for (const slug of favorites) {
+      deletedSlugsRef.current.add(slug);
+    }
+    const previousFavorites = [...favorites];
     setFavorites([]);
-  }, []);
+
+    if (isAuthenticated && userId) {
+      clearAllRemoteFavorites(userId).catch(() => {
+        setFavorites(previousFavorites);
+      });
+    }
+  }, [favorites, isAuthenticated, userId]);
 
   const value = useMemo<FavoritesContextValue>(
     () => ({
@@ -86,8 +212,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       addFavorite,
       removeFavorite,
       clearFavorites,
+      isSyncing,
     }),
-    [favorites, isFavorited, toggleFavorite, addFavorite, removeFavorite, clearFavorites],
+    [favorites, isFavorited, toggleFavorite, addFavorite, removeFavorite, clearFavorites, isSyncing]
   );
 
   return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>;

@@ -308,7 +308,7 @@ export function MedalBadge3D({
       {count !== undefined && (
         <span
           className="absolute -bottom-1 -right-1 z-20 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-ink px-1 text-[8px] font-black text-canvas shadow-xs"
-          title={`${count} revisions`}
+          title={`${count} ${count === 1 ? 'revision' : 'revisions'}`}
         >
           {count}
         </span>
@@ -327,7 +327,7 @@ export function MasteredConceptsBadge({ className = '' }: { className?: string }
   return (
     <div
       className={`group relative inline-flex items-center select-none transition-transform duration-200 hover:scale-[1.02] ${className}`}
-      title="Top Mastered Concepts based on revision recall cadence"
+      title="Top Mastered Concepts based on revision cadence"
     >
       {/* Left 3D Tail + Fold */}
       <svg
