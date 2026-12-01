@@ -27,11 +27,17 @@ import {
 import {
   buildTrustedWebAuthnAllowlist,
   isLocalSupabaseEnvironment,
-  parseStoredChallengePayload,
   resolveRequestOriginConfig,
-  serializeChallengePayload,
   WebAuthnConfigError,
 } from './webauthnConfig.ts';
+import {
+  completePasskeyAuthentication,
+  completePasskeyRegistration,
+  issueWebAuthnChallenge,
+  type ConsumeChallengeResult,
+  type WebAuthnCryptoAdapter,
+  type WebAuthnRepository,
+} from './webauthnService.ts';
 
 // ------------------------------------------------------------------------------
 // CORS Configuration
@@ -146,8 +152,21 @@ Deno.serve(async (req: Request) => {
       return data;
     }
 
+    // Helper: Safely decode JWT payload (handles base64url characters `-` and `_`)
+    function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+      try {
+        const parts = jwt.split('.');
+        if (parts.length < 2) return null;
+        return JSON.parse(isoBase64URL.toUTF8String(parts[1])) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+
     // Helper: Validate caller is authenticated as the immutable owner
-    async function authenticateOwnerCaller(): Promise<{ userId: string; jwt: string }> {
+    async function authenticateOwnerCaller(options?: {
+      requireAuthorizedSession?: boolean;
+    }): Promise<{ userId: string; jwt: string; sessionId: string | null }> {
       const authHeader = req.headers.get('Authorization');
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
         const err = new Error('Unauthorized: Authentication required');
@@ -170,7 +189,30 @@ Deno.serve(async (req: Request) => {
         throw err;
       }
 
-      return { userId: user.id, jwt };
+      const payload = decodeJwtPayload(jwt);
+      const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+
+      if (options?.requireAuthorizedSession) {
+        if (!sessionId) {
+          const err = new Error('Unauthorized: Missing workspace session identifier');
+          (err as unknown as { statusCode: number }).statusCode = 401;
+          throw err;
+        }
+        const { data: authSess, error: sessErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .select('session_id')
+          .eq('session_id', sessionId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+        if (sessErr || !authSess?.session_id) {
+          const err = new Error('Forbidden: Session is not authorized for passkey enrollment');
+          (err as unknown as { statusCode: number }).statusCode = 403;
+          throw err;
+        }
+      }
+
+      return { userId: user.id, jwt, sessionId };
     }
 
     // Helper: Mint genuine Supabase session for owner and register in owner_authorized_sessions
@@ -198,18 +240,15 @@ Deno.serve(async (req: Request) => {
 
       // Register individual session_id into owner_authorized_sessions
       try {
-        const parts = sessionData.session.access_token.split('.');
-        if (parts.length >= 2) {
-          const payload = JSON.parse(atob(parts[1]));
-          const sessionId = payload.session_id;
-          if (sessionId) {
-            await supabaseAdmin.from('owner_authorized_sessions').upsert({
-              session_id: sessionId,
-              user_id: sessionData.session.user.id,
-              auth_method: authMethod,
-              created_at: new Date().toISOString(),
-            });
-          }
+        const payload = decodeJwtPayload(sessionData.session.access_token);
+        const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+        if (sessionId) {
+          await supabaseAdmin.from('owner_authorized_sessions').upsert({
+            session_id: sessionId,
+            user_id: sessionData.session.user.id,
+            auth_method: authMethod,
+            created_at: new Date().toISOString(),
+          });
         }
       } catch (authSessErr) {
         console.warn('[auth-gate] Notice: failed to register authorized session:', authSessErr);
@@ -502,57 +541,177 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // ==========================================================================
-    // ACTION 4: webauthn-challenge (Domain-Aware, Rate-Limited Challenge Generator)
-    // ==========================================================================
-    if (action === 'webauthn-challenge') {
-      const originConfig = requireAllowedOrigin();
-      const purpose = body.purpose === 'registration' ? 'registration' : 'authentication';
-      const ownerUserId = purpose === 'registration'
-        ? (await authenticateOwnerCaller()).userId
-        : await resolveOwnerUserId();
+    const webAuthnRepo: WebAuthnRepository = {
+      async isLockedOut(userId) {
+        const { data: config } = await supabaseAdmin
+          .from('owner_security_config')
+          .select('locked_until')
+          .eq('user_id', userId)
+          .maybeSingle();
 
-      // Enforce rate limiting: Reject challenge generation if account is currently locked out
-      const { data: config } = await supabaseAdmin
-        .from('owner_security_config')
-        .select('locked_until')
-        .eq('user_id', ownerUserId)
-        .maybeSingle();
+        if (config?.locked_until && new Date(config.locked_until).getTime() > Date.now()) {
+          return {
+            locked: true,
+            lockedUntil: config.locked_until,
+            remainingSeconds: Math.ceil(
+              (new Date(config.locked_until).getTime() - Date.now()) / 1000
+            ),
+          };
+        }
+        return { locked: false };
+      },
 
-      if (config?.locked_until && new Date(config.locked_until).getTime() > Date.now()) {
-        const remainingSeconds = Math.ceil((new Date(config.locked_until).getTime() - Date.now()) / 1000);
-        return createErrorResponse('Account is locked. Cannot issue challenge.', 429, {
-          locked_until: config.locked_until,
-          remaining_seconds: remainingSeconds,
+      async reserveAuthAttempt() {
+        const { data: reservation, error: rpcErr } = await supabaseAdmin.rpc('reserve_pin_attempt');
+        if (rpcErr || !reservation || !reservation.allowed) {
+          return {
+            allowed: false,
+            error: reservation?.error,
+            lockedUntil: reservation?.locked_until,
+            remainingSeconds: reservation?.remaining_seconds,
+          };
+        }
+        return { allowed: true };
+      },
+
+      async resetAuthAttempts() {
+        await supabaseAdmin.rpc('reset_pin_attempts');
+      },
+
+      async listPasskeysForRpId(userId, rpId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_passkeys')
+          .select('id, credential_id, public_key, counter, transports, rp_id')
+          .eq('user_id', userId)
+          .eq('rp_id', rpId);
+
+        if (queryErr) {
+          throw new Error(queryErr.message);
+        }
+        return (data || []).map((p) => ({
+          id: p.id,
+          credential_id: p.credential_id,
+          public_key: p.public_key,
+          counter: Number(p.counter || 0),
+          transports: Array.isArray(p.transports) ? p.transports : [],
+          rp_id: p.rp_id || 'localhost',
+        }));
+      },
+
+      async findPasskeyByCredentialId(userId, credentialId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_passkeys')
+          .select('id, credential_id, public_key, counter, transports, rp_id')
+          .eq('user_id', userId)
+          .eq('credential_id', credentialId)
+          .maybeSingle();
+
+        if (queryErr || !data) return null;
+        return {
+          id: data.id,
+          credential_id: data.credential_id,
+          public_key: data.public_key,
+          counter: Number(data.counter || 0),
+          transports: Array.isArray(data.transports) ? data.transports : [],
+          rp_id: data.rp_id || 'localhost',
+        };
+      },
+
+      async insertChallenge(input) {
+        const { data, error: insertErr } = await supabaseAdmin
+          .from('owner_webauthn_challenges')
+          .insert({
+            user_id: input.userId,
+            session_id: input.sessionId,
+            purpose: input.purpose,
+            challenge: input.challenge,
+            origin: input.origin,
+            rp_id: input.rpId,
+            expires_at: input.expiresAt,
+          })
+          .select('id')
+          .single();
+
+        if (insertErr || !data?.id) {
+          throw new Error(insertErr?.message || 'Failed to insert WebAuthn challenge');
+        }
+        return { id: data.id };
+      },
+
+      async consumeChallenge(input) {
+        const { data, error: consumeErr } = await supabaseAdmin.rpc(
+          'consume_webauthn_challenge',
+          {
+            p_challenge_id: input.challengeId,
+            p_user_id: input.userId,
+            p_purpose: input.purpose,
+            p_session_id: input.sessionId,
+          }
+        );
+
+        if (consumeErr || !data) {
+          throw new Error(consumeErr?.message || 'Failed to consume WebAuthn challenge');
+        }
+        return data as ConsumeChallengeResult;
+      },
+
+      async cleanupExpiredChallenges() {
+        const { data, error: cleanupErr } = await supabaseAdmin.rpc(
+          'cleanup_expired_webauthn_challenges'
+        );
+        if (cleanupErr) {
+          throw new Error(cleanupErr.message);
+        }
+        return typeof data === 'number' ? data : 0;
+      },
+
+      async insertPasskey(input) {
+        const { error: insertErr } = await supabaseAdmin.from('owner_passkeys').insert({
+          user_id: input.userId,
+          credential_id: input.credentialId,
+          public_key: input.publicKey,
+          counter: input.counter,
+          device_label: input.deviceLabel,
+          transports: input.transports,
+          rp_id: input.rpId,
+          origin: input.origin,
         });
-      }
 
-      const { data: domainPasskeys, error: passkeysErr } = await supabaseAdmin
-        .from('owner_passkeys')
-        .select('credential_id, transports')
-        .eq('user_id', ownerUserId)
-        .eq('rp_id', originConfig.rpId);
+        if (insertErr) {
+          throw new Error(insertErr.message);
+        }
+      },
 
-      if (passkeysErr) {
-        console.error('[auth-gate] Failed to query passkeys for RP ID:', originConfig.rpId);
-        return createErrorResponse('Failed to query registered passkeys', 500);
-      }
+      async verifyAndUpdateCounter(credentialId, newCounter) {
+        const { data, error: counterErr } = await supabaseAdmin.rpc(
+          'verify_and_update_passkey_counter',
+          {
+            p_credential_id: credentialId,
+            p_new_counter: newCounter,
+          }
+        );
+        if (counterErr || !data?.valid) {
+          return {
+            valid: false,
+            error: data?.error || counterErr?.message || 'Passkey counter verification failed',
+          };
+        }
+        return { valid: true };
+      },
+    };
 
-      const expiresAt = new Date(Date.now() + 2 * 60 * 1000).toISOString(); // 2-minute TTL
-
-      if (purpose === 'registration') {
+    const webAuthnCrypto: WebAuthnCryptoAdapter = {
+      async generateRegistrationOptions(params) {
         const options = await generateRegistrationOptions({
-          rpName: 'The Second Brain',
-          rpID: originConfig.rpId,
-          userName: ownerEmail,
-          userID: new TextEncoder().encode(ownerUserId),
-          userDisplayName: 'Renish',
+          rpName: params.rpName,
+          rpID: params.rpID,
+          userName: params.userName,
+          userID: params.userID,
+          userDisplayName: params.userDisplayName,
           attestationType: 'none',
-          excludeCredentials: (domainPasskeys || []).map((p) => ({
-            id: p.credential_id,
-            transports: (Array.isArray(p.transports) && p.transports.length > 0
-              ? p.transports
-              : ['internal']) as AuthenticatorTransportFuture[],
+          excludeCredentials: params.excludeCredentials.map((c) => ({
+            id: c.id,
+            transports: c.transports as AuthenticatorTransportFuture[],
           })),
           authenticatorSelection: {
             authenticatorAttachment: 'platform',
@@ -562,190 +721,134 @@ Deno.serve(async (req: Request) => {
           supportedAlgorithmIDs: [-7, -257],
           timeout: 60000,
         });
-
-        const { error: storeErr } = await supabaseAdmin
-          .from('owner_security_config')
-          .update({
-            current_challenge: serializeChallengePayload({
-              challenge: options.challenge,
-              origin: originConfig.origin,
-              rpId: originConfig.rpId,
-              purpose: 'registration',
-            }),
-            challenge_expires_at: expiresAt,
-          })
-          .eq('user_id', ownerUserId);
-
-        if (storeErr) {
-          console.error('[auth-gate] Failed to store WebAuthn registration challenge');
-          return createErrorResponse('Failed to generate challenge', 500);
-        }
-
-        return createJsonResponse({
-          success: true,
-          purpose: 'registration',
+        return {
           challenge: options.challenge,
-          rp: { id: originConfig.rpId, name: options.rp.name },
+          rp: { id: params.rpID, name: options.rp.name },
           user: options.user,
           pubKeyCredParams: options.pubKeyCredParams,
-          excludeCredentials: options.excludeCredentials ?? [],
+          excludeCredentials: options.excludeCredentials,
           authenticatorSelection: options.authenticatorSelection,
           timeout: options.timeout,
+        };
+      },
+
+      async verifyRegistrationResponse(params) {
+        const verification = await verifyRegistrationResponse({
+          response: params.response as Parameters<typeof verifyRegistrationResponse>[0]['response'],
+          expectedChallenge: params.expectedChallenge,
+          expectedOrigin: params.expectedOrigin,
+          expectedRPID: params.expectedRPID,
+          requireUserVerification: params.requireUserVerification,
         });
+
+        if (!verification.verified || !verification.registrationInfo) {
+          return { verified: false };
+        }
+
+        const { credential } = verification.registrationInfo;
+        return {
+          verified: true,
+          credential: {
+            id: credential.id,
+            publicKeyBase64Url: isoBase64URL.fromBuffer(credential.publicKey),
+            counter: credential.counter,
+            transports: credential.transports,
+          },
+        };
+      },
+
+      async generateAuthenticationOptions(params) {
+        const options = await generateAuthenticationOptions({
+          rpID: params.rpID,
+          allowCredentials: params.allowCredentials.map((c) => ({
+            id: c.id,
+            transports: c.transports as AuthenticatorTransportFuture[],
+          })),
+          userVerification: 'required',
+          timeout: 60000,
+        });
+        return {
+          challenge: options.challenge,
+          rpId: params.rpID,
+          allowCredentials: options.allowCredentials,
+          userVerification: options.userVerification,
+          timeout: options.timeout,
+        };
+      },
+
+      async verifyAuthenticationResponse(params) {
+        const publicKeyBytes = extractCredentialPublicKeyBytes(params.storedCredential.publicKeyStored);
+        const verification = await verifyAuthenticationResponse({
+          response: params.response as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
+          expectedChallenge: params.expectedChallenge,
+          expectedOrigin: params.expectedOrigin,
+          expectedRPID: params.expectedRPID,
+          requireUserVerification: params.requireUserVerification,
+          credential: {
+            id: params.storedCredential.id,
+            publicKey: publicKeyBytes,
+            counter: params.storedCredential.counter,
+            transports: (params.storedCredential.transports?.length
+              ? params.storedCredential.transports
+              : undefined) as AuthenticatorTransportFuture[] | undefined,
+          },
+        });
+        return {
+          verified: verification.verified,
+          newCounter: verification.authenticationInfo.newCounter,
+        };
+      },
+    };
+
+    // ==========================================================================
+    // ACTION 4: webauthn-challenge (Dedicated Session-Bound Challenge Generator)
+    // ==========================================================================
+    if (action === 'webauthn-challenge') {
+      const originConfig = requireAllowedOrigin();
+      const purpose = body.purpose === 'registration' ? 'registration' : 'authentication';
+      let ownerUserId: string;
+      let sessionId: string | null = null;
+
+      if (purpose === 'registration') {
+        const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+        ownerUserId = caller.userId;
+        sessionId = caller.sessionId;
+      } else {
+        ownerUserId = await resolveOwnerUserId();
       }
 
-      // Authentication challenge: require at least one passkey registered for this RP ID
-      if (!domainPasskeys || domainPasskeys.length === 0) {
-        return createErrorResponse(
-          `No passkey is registered for "${originConfig.rpId}". Please unlock with your 6-digit PIN and register a passkey in Settings.`,
-          400,
-          { code: 'NO_COMPATIBLE_PASSKEY', rp_id: originConfig.rpId }
-        );
-      }
-
-      const options = await generateAuthenticationOptions({
-        rpID: originConfig.rpId,
-        allowCredentials: domainPasskeys.map((p) => ({
-          id: p.credential_id,
-          transports: (Array.isArray(p.transports) && p.transports.length > 0
-            ? p.transports
-            : ['internal']) as AuthenticatorTransportFuture[],
-        })),
-        userVerification: 'required',
-        timeout: 60000,
+      const result = await issueWebAuthnChallenge({
+        repo: webAuthnRepo,
+        crypto: webAuthnCrypto,
+        purpose,
+        ownerUserId,
+        ownerEmail,
+        sessionId,
+        originConfig,
       });
 
-      const { error: storeErr } = await supabaseAdmin
-        .from('owner_security_config')
-        .update({
-          current_challenge: serializeChallengePayload({
-            challenge: options.challenge,
-            origin: originConfig.origin,
-            rpId: originConfig.rpId,
-            purpose: 'authentication',
-          }),
-          challenge_expires_at: expiresAt,
-        })
-        .eq('user_id', ownerUserId);
-
-      if (storeErr) {
-        console.error('[auth-gate] Failed to store WebAuthn authentication challenge');
-        return createErrorResponse('Failed to generate challenge', 500);
-      }
-
-      return createJsonResponse({
-        success: true,
-        purpose: 'authentication',
-        challenge: options.challenge,
-        rp: { id: originConfig.rpId, name: 'The Second Brain' },
-        rpId: originConfig.rpId,
-        allowCredentials: options.allowCredentials ?? [],
-        userVerification: options.userVerification,
-        timeout: options.timeout,
-        user: { id: '', name: ownerEmail, displayName: 'Renish' },
-      });
+      return createJsonResponse(result.body, result.status);
     }
 
     // ==========================================================================
     // ACTION 5: webauthn-verify-registration (Register Multi-Device Passkey)
     // ==========================================================================
     if (action === 'webauthn-verify-registration') {
-      const { userId } = await authenticateOwnerCaller();
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
       const originConfig = requireAllowedOrigin();
-      const { credential, device_label } = body;
 
-      if (
-        !credential?.id ||
-        !credential?.rawId ||
-        !credential?.response?.clientDataJSON ||
-        !credential?.response?.attestationObject ||
-        !device_label
-      ) {
-        return createErrorResponse('Incomplete passkey registration payload', 400);
-      }
-
-      // 1. Atomically consume challenge in a single database update
-      const { data: consumedChallengeRow, error: consumeErr } = await supabaseAdmin
-        .from('owner_security_config')
-        .update({ current_challenge: null, challenge_expires_at: null })
-        .eq('user_id', userId)
-        .not('current_challenge', 'is', null)
-        .select('current_challenge, challenge_expires_at')
-        .maybeSingle();
-
-      if (consumeErr || !consumedChallengeRow?.current_challenge || !consumedChallengeRow?.challenge_expires_at) {
-        return createErrorResponse('No active registration challenge found', 400);
-      }
-
-      if (new Date(consumedChallengeRow.challenge_expires_at).getTime() < Date.now()) {
-        return createErrorResponse('Challenge expired. Please retry registration', 400);
-      }
-
-      const storedChallenge = parseStoredChallengePayload(consumedChallengeRow.current_challenge);
-      if (!storedChallenge || storedChallenge.purpose !== 'registration') {
-        return createErrorResponse('Invalid or mismatched registration challenge', 400);
-      }
-
-      if (storedChallenge.origin !== originConfig.origin || storedChallenge.rpId !== originConfig.rpId) {
-        return createErrorResponse(
-          `Domain mismatch: registration challenge was issued for "${storedChallenge.rpId}" (${storedChallenge.origin}) but submitted from "${originConfig.rpId}" (${originConfig.origin}).`,
-          403,
-          { code: 'RP_ID_MISMATCH' }
-        );
-      }
-
-      // 2. Cryptographically verify WebAuthn registration response (origin, RP ID, challenge, UV)
-      let verification;
-      try {
-        verification = await verifyRegistrationResponse({
-          response: credential,
-          expectedChallenge: storedChallenge.challenge,
-          expectedOrigin: originConfig.origin,
-          expectedRPID: originConfig.rpId,
-          requireUserVerification: true,
-        });
-      } catch (verifyErr) {
-        const errMsg = verifyErr instanceof Error ? verifyErr.message : 'Passkey registration verification failed';
-        const isOriginOrRpMismatch =
-          errMsg.toLowerCase().includes('origin') || errMsg.toLowerCase().includes('rp id');
-        return createErrorResponse(errMsg, isOriginOrRpMismatch ? 403 : 400, {
-          code: isOriginOrRpMismatch ? 'RP_ID_MISMATCH' : 'WEBAUTHN_VERIFICATION_FAILED',
-        });
-      }
-
-      if (!verification.verified || !verification.registrationInfo) {
-        return createErrorResponse('Passkey registration could not be verified', 400);
-      }
-
-      const { credential: verifiedCred } = verification.registrationInfo;
-      const transports = verifiedCred.transports?.length
-        ? verifiedCred.transports
-        : Array.isArray(credential.response.transports) && credential.response.transports.length > 0
-        ? credential.response.transports
-        : ['internal'];
-
-      // 3. Persist domain-scoped passkey in owner_passkeys
-      const { error: insertErr } = await supabaseAdmin.from('owner_passkeys').insert({
-        user_id: userId,
-        credential_id: verifiedCred.id,
-        public_key: isoBase64URL.fromBuffer(verifiedCred.publicKey),
-        counter: verifiedCred.counter,
-        device_label: String(device_label).trim(),
-        transports,
-        rp_id: originConfig.rpId,
-        origin: originConfig.origin,
+      const result = await completePasskeyRegistration({
+        repo: webAuthnRepo,
+        crypto: webAuthnCrypto,
+        userId: caller.userId,
+        sessionId: caller.sessionId,
+        originConfig,
+        challengeId: typeof body.challenge_id === 'string' ? body.challenge_id : null,
+        credential: body.credential,
+        deviceLabel: typeof body.device_label === 'string' ? body.device_label : undefined,
       });
 
-      if (insertErr) {
-        console.error('[auth-gate] Failed to insert passkey into owner_passkeys');
-        return createErrorResponse('Failed to register passkey', 500);
-      }
-
-      return createJsonResponse({
-        success: true,
-        rp_id: originConfig.rpId,
-        message: 'Passkey registered successfully',
-      });
+      return createJsonResponse(result.body, result.status);
     }
 
     // ==========================================================================
@@ -753,132 +856,22 @@ Deno.serve(async (req: Request) => {
     // ==========================================================================
     if (action === 'webauthn-verify-auth') {
       const originConfig = requireAllowedOrigin();
-      const { credential } = body;
-
-      if (
-        !credential?.id ||
-        !credential?.response?.clientDataJSON ||
-        !credential?.response?.authenticatorData ||
-        !credential?.response?.signature
-      ) {
-        return createErrorResponse('Incomplete passkey authentication payload', 400);
-      }
-
       const ownerUserId = await resolveOwnerUserId();
 
-      // 1. Rate-limiting check: Reserve attempt atomically
-      const { data: reservation, error: rpcErr } = await supabaseAdmin.rpc('reserve_pin_attempt');
-      if (rpcErr || !reservation || !reservation.allowed) {
-        return createErrorResponse(
-          reservation?.error || 'Account is temporarily locked due to too many failed attempts',
-          429,
-          {
-            locked_until: reservation?.locked_until,
-            remaining_seconds: reservation?.remaining_seconds,
-          }
-        );
-      }
-
-      // 2. Atomically consume challenge in a single database update
-      const { data: consumedChallengeRow, error: consumeErr } = await supabaseAdmin
-        .from('owner_security_config')
-        .update({ current_challenge: null, challenge_expires_at: null })
-        .eq('user_id', ownerUserId)
-        .not('current_challenge', 'is', null)
-        .select('current_challenge, challenge_expires_at')
-        .maybeSingle();
-
-      if (consumeErr || !consumedChallengeRow?.current_challenge || !consumedChallengeRow?.challenge_expires_at) {
-        return createErrorResponse('No active authentication challenge found', 400);
-      }
-
-      if (new Date(consumedChallengeRow.challenge_expires_at).getTime() < Date.now()) {
-        return createErrorResponse('Authentication challenge expired. Please retry', 400);
-      }
-
-      const storedChallenge = parseStoredChallengePayload(consumedChallengeRow.current_challenge);
-      if (!storedChallenge || storedChallenge.purpose !== 'authentication') {
-        return createErrorResponse('Invalid or mismatched authentication challenge', 400);
-      }
-
-      if (storedChallenge.origin !== originConfig.origin || storedChallenge.rpId !== originConfig.rpId) {
-        return createErrorResponse(
-          `Domain mismatch: authentication challenge was issued for "${storedChallenge.rpId}" (${storedChallenge.origin}) but submitted from "${originConfig.rpId}" (${originConfig.origin}).`,
-          403,
-          { code: 'RP_ID_MISMATCH' }
-        );
-      }
-
-      // 3. Look up registered passkey and enforce RP ID compatibility
-      const { data: passkey, error: passkeyLookupErr } = await supabaseAdmin
-        .from('owner_passkeys')
-        .select('id, credential_id, public_key, counter, transports, rp_id')
-        .eq('user_id', ownerUserId)
-        .eq('credential_id', credential.id)
-        .maybeSingle();
-
-      if (passkeyLookupErr || !passkey) {
-        return createErrorResponse(
-          `Passkey not recognized for "${originConfig.rpId}". Please unlock with your 6-digit PIN and register a passkey in Settings.`,
-          401,
-          { code: 'PASSKEY_NOT_FOUND' }
-        );
-      }
-
-      if ((passkey.rp_id || 'localhost') !== originConfig.rpId) {
-        return createErrorResponse(
-          `Incompatible passkey: this credential belongs to "${passkey.rp_id || 'localhost'}" and cannot be used on "${originConfig.rpId}". Please unlock with your PIN and register a passkey in Settings for this domain.`,
-          403,
-          { code: 'RP_ID_MISMATCH' }
-        );
-      }
-
-      // 4. Cryptographically verify WebAuthn assertion (signature, origin, RP ID, challenge, UV, counter)
-      let verification;
-      try {
-        const publicKeyBytes = extractCredentialPublicKeyBytes(passkey.public_key);
-        verification = await verifyAuthenticationResponse({
-          response: credential,
-          expectedChallenge: storedChallenge.challenge,
-          expectedOrigin: originConfig.origin,
-          expectedRPID: originConfig.rpId,
-          requireUserVerification: true,
-          credential: {
-            id: passkey.credential_id,
-            publicKey: publicKeyBytes,
-            counter: Number(passkey.counter || 0),
-            transports: (Array.isArray(passkey.transports) && passkey.transports.length > 0
-              ? passkey.transports
-              : undefined) as AuthenticatorTransportFuture[] | undefined,
-          },
-        });
-      } catch (verifyErr) {
-        const errMsg = verifyErr instanceof Error ? verifyErr.message : 'Passkey signature verification failed';
-        const isOriginOrRpMismatch =
-          errMsg.toLowerCase().includes('origin') || errMsg.toLowerCase().includes('rp id');
-        return createErrorResponse(errMsg, isOriginOrRpMismatch ? 403 : 401, {
-          code: isOriginOrRpMismatch ? 'RP_ID_MISMATCH' : 'WEBAUTHN_VERIFICATION_FAILED',
-        });
-      }
-
-      if (!verification.verified) {
-        return createErrorResponse('Passkey signature verification failed', 401);
-      }
-
-      // 5. Persist updated signature counter and last_used_at atomically
-      const { data: counterResult, error: counterErr } = await supabaseAdmin.rpc('verify_and_update_passkey_counter', {
-        p_credential_id: passkey.credential_id,
-        p_new_counter: verification.authenticationInfo.newCounter,
+      const result = await completePasskeyAuthentication({
+        repo: webAuthnRepo,
+        crypto: webAuthnCrypto,
+        ownerUserId,
+        originConfig,
+        challengeId: typeof body.challenge_id === 'string' ? body.challenge_id : null,
+        credential: body.credential,
       });
 
-      if (counterErr || !counterResult?.valid) {
-        return createErrorResponse(counterResult?.error || 'Passkey counter verification failed', 401);
+      if (result.status !== 200) {
+        return createJsonResponse(result.body, result.status);
       }
 
-      // Reset attempts on successful biometric verification
-      await supabaseAdmin.rpc('reset_pin_attempts');
-
-      // 6. Issue authenticated session
+      // Issue authenticated session after cryptographic passkey verification
       const session = await issueOwnerSession('passkey');
       return createJsonResponse({ success: true, session });
     }

@@ -61,6 +61,7 @@ export interface WebAuthnCredentialDescriptor {
 
 export interface WebAuthnChallengeResult {
   success: boolean;
+  challengeId?: string;
   purpose?: 'registration' | 'authentication';
   challenge: string;
   rp: { id: string; name: string };
@@ -386,6 +387,7 @@ export async function requestWebAuthnChallenge(
 
   return {
     success: true,
+    challengeId: typeof data.challenge_id === 'string' ? data.challenge_id : undefined,
     purpose: data.purpose,
     challenge: data.challenge,
     rp: data.rp,
@@ -410,7 +412,7 @@ export async function registerPasskey(deviceLabel: string): Promise<GenericAuthR
   }
 
   const challengeRes = await requestWebAuthnChallenge('registration');
-  if (!challengeRes.success || !challengeRes.challenge) {
+  if (!challengeRes.success || !challengeRes.challenge || !challengeRes.challengeId) {
     return {
       success: false,
       code: challengeRes.code,
@@ -497,6 +499,7 @@ export async function registerPasskey(deviceLabel: string): Promise<GenericAuthR
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: {
         action: 'webauthn-verify-registration',
+        challenge_id: challengeRes.challengeId,
         credential: registrationPayload,
         device_label: deviceLabel,
       },
@@ -529,7 +532,7 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
   }
 
   const challengeRes = await requestWebAuthnChallenge('authentication');
-  if (!challengeRes.success || !challengeRes.challenge) {
+  if (!challengeRes.success || !challengeRes.challenge || !challengeRes.challengeId) {
     return {
       success: false,
       code: challengeRes.code,
@@ -599,6 +602,7 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
     const { data, error } = await supabase.functions.invoke('auth-gate', {
       body: {
         action: 'webauthn-verify-auth',
+        challenge_id: challengeRes.challengeId,
         credential: authPayload,
       },
     });

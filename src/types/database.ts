@@ -571,6 +571,45 @@ export interface Database {
         };
         Relationships: [];
       };
+      owner_webauthn_challenges: {
+        Row: {
+          id: string;
+          user_id: string;
+          session_id: string | null;
+          purpose: 'registration' | 'authentication';
+          challenge: string;
+          origin: string;
+          rp_id: string;
+          expires_at: string;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          session_id?: string | null;
+          purpose: 'registration' | 'authentication';
+          challenge: string;
+          origin: string;
+          rp_id: string;
+          expires_at: string;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          session_id?: string | null;
+          purpose?: 'registration' | 'authentication';
+          challenge?: string;
+          origin?: string;
+          rp_id?: string;
+          expires_at?: string;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       owner_migration_state: {
         Row: {
           user_id: string;
@@ -696,6 +735,19 @@ export interface Database {
           p_new_counter: number;
         };
         Returns: Json;
+      };
+      consume_webauthn_challenge: {
+        Args: {
+          p_challenge_id: string;
+          p_user_id: string;
+          p_purpose: string;
+          p_session_id?: string | null;
+        };
+        Returns: Json;
+      };
+      cleanup_expired_webauthn_challenges: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
       };
     };
   };

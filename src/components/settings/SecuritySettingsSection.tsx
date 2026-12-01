@@ -99,7 +99,7 @@ export function SecuritySettingsSection() {
 
   // Handle Passkey registration
   const handleEnrollPasskey = async () => {
-    if (!passkeyLabel.trim()) return;
+    if (isEnrollingPasskey || !passkeyLabel.trim()) return;
 
     setIsEnrollingPasskey(true);
     setPasskeyNotice(null);
