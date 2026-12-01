@@ -146,23 +146,23 @@ export default function App() {
                             </Suspense>
                           }
                         />
-                        <Route
-                          path="/404"
-                          element={
-                            <Suspense fallback={<PageFallback />}>
-                              <NotFoundPage />
-                            </Suspense>
-                          }
-                        />
-                        <Route
-                          path="*"
-                          element={
-                            <Suspense fallback={<PageFallback />}>
-                              <NotFoundPage />
-                            </Suspense>
-                          }
-                        />
                       </Route>
+                      <Route
+                        path="/404"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <NotFoundPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="*"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <NotFoundPage />
+                          </Suspense>
+                        }
+                      />
                     </Routes>
                   </SearchProvider>
                 </BrowserRouter>
