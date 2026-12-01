@@ -51,6 +51,14 @@ export default defineConfig(({ command }) => ({
             if (id.includes('katex')) {
               return 'vendor-latex';
             }
+            if (
+              id.includes('d3-force') ||
+              id.includes('d3-quadtree') ||
+              id.includes('d3-dispatch') ||
+              id.includes('d3-timer')
+            ) {
+              return 'vendor-graph';
+            }
             if (id.includes('recharts') || id.includes('d3-')) {
               return 'vendor-charts';
             }

@@ -1,12 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase/client.ts';
-import type { Database } from '../types/database.ts';
+import type { Database, Json } from '../types/database.ts';
 import type { CreateNoteInput, Note, NoteMeta, NoteTombstone, TocHeading, UpdateNoteInput } from '../types/content.ts';
 import type { ContentBlock } from '../types/structuredContent.ts';
 import { categories } from '../data/categories.ts';
 import { countCodeExamples, estimateReadingTime, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
+import { parseMarkdownToStructuredBlocks, structuredBlocksToMarkdown } from '../lib/mdxConverter.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
-import { getCurrentSyncSession } from '../lib/supabase/personalDataService.ts';
+import {
+  beginSyncOperation,
+  endSyncOperation,
+  getCurrentSyncSession,
+} from '../lib/supabase/personalDataService.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -40,10 +45,82 @@ function isValidContentBlocks(blocks: unknown): blocks is ContentBlock[] {
 }
 
 /**
+ * Key-order-independent equality check for reconciling JSONB content_blocks
+ * (PostgreSQL JSONB reorders object keys) against blocks parsed from raw_markdown.
+ */
+function jsonValuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!jsonValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
+    if (!jsonValuesEqual(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * Reconciles persisted `content_blocks` against atomically committed `raw_markdown`.
+ * Prevents stale `content_blocks` from causing incorrect rendering or backlinks
+ * if a `save_note_with_revision` RPC committed `raw_markdown` before `content_blocks` synced.
+ */
+function reconcileContentBlocks(
+  rawBlocks: unknown,
+  rawMarkdown: string | null | undefined,
+  plainText: string,
+  canonicalFallback?: Note | null
+): ContentBlock[] | undefined {
+  const persistedBlocks =
+    isValidContentBlocks(rawBlocks) && rawBlocks.length > 0 ? rawBlocks : undefined;
+
+  // Metadata-only COW overrides created by save_note_with_revision default raw_markdown to canonical plain_text.
+  const isCanonicalPlainFallback =
+    Boolean(canonicalFallback) &&
+    typeof rawMarkdown === 'string' &&
+    rawMarkdown === canonicalFallback?.plainText;
+
+  if (isCanonicalPlainFallback) {
+    return persistedBlocks ?? canonicalFallback?.contentBlocks;
+  }
+
+  const hasAuthoritativeMarkdown =
+    typeof rawMarkdown === 'string' &&
+    (rawMarkdown.length > 0 || plainText === '');
+
+  if (hasAuthoritativeMarkdown) {
+    const derivedBlocks = parseMarkdownToStructuredBlocks(rawMarkdown);
+    if (!persistedBlocks) {
+      return derivedBlocks.length > 0 ? derivedBlocks : undefined;
+    }
+    if (!jsonValuesEqual(persistedBlocks, derivedBlocks)) {
+      return derivedBlocks.length > 0 ? derivedBlocks : undefined;
+    }
+    return persistedBlocks;
+  }
+
+  return persistedBlocks;
+}
+
+/**
  * Maps a database `user_notes` row to the application `Note` model.
  */
 function mapUserNoteRowToNote(row: UserNoteRow): Note {
-  const contentBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : undefined;
+  const plainText = row.plain_text || '';
+  const contentBlocks = reconcileContentBlocks(row.content_blocks, row.raw_markdown, plainText);
 
   const toc: TocHeading[] = Array.isArray(row.toc)
     ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
@@ -78,11 +155,14 @@ function mapUserNoteRowToNote(row: UserNoteRow): Note {
   return {
     id: row.id,
     meta,
-    plainText: row.plain_text || '',
+    plainText,
     codeExamples: row.code_examples || 0,
     toc,
     contentBlocks,
-    content: row.raw_markdown || row.plain_text || '',
+    content:
+      typeof row.raw_markdown === 'string' && (row.raw_markdown.length > 0 || plainText === '')
+        ? row.raw_markdown
+        : (contentBlocks ? structuredBlocksToMarkdown(contentBlocks) : '') || plainText,
     Content: undefined,
   };
 }
@@ -92,9 +172,13 @@ function mapUserNoteRowToNote(row: UserNoteRow): Note {
  * Preserves the canonical note's UUID as the note ID.
  */
 function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Note {
-  const contentBlocks = isValidContentBlocks(row.content_blocks) && row.content_blocks.length > 0
-    ? row.content_blocks
-    : undefined;
+  const plainText = row.plain_text || '';
+  const contentBlocks = reconcileContentBlocks(
+    row.content_blocks,
+    row.raw_markdown,
+    plainText,
+    fallbackNote
+  );
 
   const toc: TocHeading[] = Array.isArray(row.toc)
     ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
@@ -129,11 +213,18 @@ function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Not
   return {
     id: row.canonical_note_id,
     meta,
-    plainText: row.plain_text || '',
+    plainText,
     codeExamples: row.code_examples || 0,
     toc,
     contentBlocks,
-    content: row.raw_markdown || row.plain_text || '',
+    content:
+      typeof row.raw_markdown === 'string' &&
+      row.raw_markdown !== fallbackNote?.plainText &&
+      (row.raw_markdown.length > 0 || plainText === '')
+        ? row.raw_markdown
+        : (contentBlocks ? structuredBlocksToMarkdown(contentBlocks) : '') ||
+          fallbackNote?.content ||
+          plainText,
     Content: fallbackNote?.Content,
   };
 }
@@ -232,6 +323,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     }
 
     this.inFlightPromise = (async () => {
+      beginSyncOperation();
       try {
         const { epoch, userId } = this.getEffectiveSession();
 
@@ -309,7 +401,13 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         );
 
         this.setCache(mergedNotes);
+        endSyncOperation(false);
         return [...mergedNotes];
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to load notes from Supabase';
+        const isStale = message.startsWith('Stale session:');
+        endSyncOperation(!isStale, false, isStale ? null : message, false);
+        throw err;
       } finally {
         this.inFlightPromise = null;
       }
@@ -399,6 +497,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     const plainText = toPlainText(content);
     const codeExamples = countCodeExamples(content);
     const toc = extractHeadings(content);
+    const contentBlocks = parseMarkdownToStructuredBlocks(content);
     const readingTime = input.readingTime ?? estimateReadingTime(content);
     const now = new Date().toISOString();
 
@@ -415,7 +514,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       featured: Boolean(input.featured),
       order_index: input.order ?? null,
       related_slugs: input.related ? [...input.related] : [],
-      content_blocks: [],
+      content_blocks: contentBlocks as unknown as Json,
       plain_text: plainText,
       code_examples: codeExamples,
       toc: toc as any,
@@ -469,10 +568,69 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       });
 
       if (!rpcError && rpcResult) {
-        this.invalidateCache();
         const row = rpcResult as any;
+        const canonical = row.canonical_note_id
+          ? await this.canonicalRepo.getNoteById(row.canonical_note_id)
+          : null;
+
+        // Sync structured content_blocks JSONB (save_note_with_revision RPC does not accept content_blocks).
+        // Never swallow sync failures or mutate row.content_blocks before DB confirmation.
+        let blocksToPersist: ContentBlock[] | null = null;
+        if (input.content !== undefined) {
+          blocksToPersist = parseMarkdownToStructuredBlocks(input.content);
+        } else if (
+          row.canonical_note_id &&
+          (!Array.isArray(row.content_blocks) || row.content_blocks.length === 0) &&
+          canonical?.contentBlocks?.length
+        ) {
+          blocksToPersist = canonical.contentBlocks;
+        }
+
+        if (blocksToPersist !== null) {
+          let lastSyncError: Error | null = null;
+          let synced = false;
+          const payload = { content_blocks: blocksToPersist as unknown as Json };
+
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = row.canonical_note_id
+                ? await this.client
+                    .from('user_note_overrides')
+                    .update(payload)
+                    .eq('user_id', userId)
+                    .eq('canonical_note_id', row.canonical_note_id)
+                    .select('*')
+                    .single()
+                : await this.client
+                    .from('user_notes')
+                    .update(payload)
+                    .eq('user_id', userId)
+                    .eq('id', row.id)
+                    .select('*')
+                    .single();
+
+              if (!res.error) {
+                synced = true;
+                break;
+              }
+              lastSyncError = new Error(`[${res.error.code}]: ${res.error.message}`);
+            } catch (syncErr) {
+              lastSyncError = syncErr instanceof Error ? syncErr : new Error(String(syncErr));
+            }
+          }
+
+          if (!synced) {
+            this.invalidateCache();
+            throw new Error(
+              `Note text was saved, but synchronizing structured blocks failed (${lastSyncError?.message || 'unknown error'}). Please retry saving.`
+            );
+          }
+
+          row.content_blocks = blocksToPersist;
+        }
+
+        this.invalidateCache();
         if (row.canonical_note_id) {
-          const canonical = await this.canonicalRepo.getNoteById(row.canonical_note_id);
           return mapOverrideRowToNote(row as OverrideRow, canonical);
         } else {
           return mapUserNoteRowToNote(row as UserNoteRow);
@@ -527,6 +685,9 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       const plainText = contentChanged ? toPlainText(newContent) : existing.plain_text;
       const codeExamples = contentChanged ? countCodeExamples(newContent) : existing.code_examples;
       const toc = contentChanged ? extractHeadings(newContent) : existing.toc;
+      const contentBlocks = contentChanged
+        ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
+        : existing.content_blocks;
       const readingTime = input.readingTime !== undefined
         ? input.readingTime
         : (contentChanged ? estimateReadingTime(newContent) : existing.reading_time);
@@ -542,6 +703,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : existing.featured,
         order_index: input.order !== undefined ? input.order : existing.order_index,
         related_slugs: input.related !== undefined ? [...input.related] : existing.related_slugs,
+        content_blocks: contentBlocks,
         raw_markdown: newContent,
         plain_text: plainText,
         code_examples: codeExamples,
@@ -588,6 +750,9 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       const plainText = contentChanged ? toPlainText(newContent) : existingOverride.plain_text;
       const codeExamples = contentChanged ? countCodeExamples(newContent) : existingOverride.code_examples;
       const toc = contentChanged ? extractHeadings(newContent) : existingOverride.toc;
+      const contentBlocks = contentChanged
+        ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
+        : existingOverride.content_blocks;
       const readingTime = input.readingTime !== undefined
         ? input.readingTime
         : (contentChanged ? estimateReadingTime(newContent) : existingOverride.reading_time);
@@ -603,6 +768,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : existingOverride.featured,
         order_index: input.order !== undefined ? input.order : existingOverride.order_index,
         related_slugs: input.related !== undefined ? [...input.related] : existingOverride.related_slugs,
+        content_blocks: contentBlocks,
         raw_markdown: newContent,
         plain_text: plainText,
         code_examples: codeExamples,
@@ -660,7 +826,9 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : Boolean(canonicalNote.meta.featured),
         order_index: input.order !== undefined ? input.order : (canonicalNote.meta.order ?? null),
         related_slugs: input.related ? [...input.related] : (canonicalNote.meta.related || []),
-        content_blocks: contentChanged ? [] : ((canonicalNote.contentBlocks as any) || []),
+        content_blocks: contentChanged
+          ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
+          : ((canonicalNote.contentBlocks as unknown as Json) || []),
         plain_text: plainText,
         code_examples: codeExamples,
         toc: toc as any,

@@ -15,16 +15,18 @@ import { FormulaBlock } from '@/components/content/FormulaBlock';
 import { HighlightText } from '@/components/content/HighlightText';
 import { ImageBlock } from '@/components/content/ImageBlock';
 import { KeyTakeaways, QuoteBlock } from '@/components/content/KeyTakeaways';
+import { NeuralTabs, TabItem } from '@/components/content/NeuralTabs';
+import { NoteLinkCard } from '@/components/content/NoteLinkCard';
 import { StepList } from '@/components/content/StepList';
 
-function SectionHeading({ level, children }: { level: 2 | 3; children?: ReactNode }) {
-  const id = slugify(textOf(children));
+function SectionHeading({ level, id, children }: { level: 2 | 3; id?: string; children?: ReactNode }) {
+  const resolvedId = id || slugify(textOf(children));
   const Tag = level === 2 ? 'h2' : 'h3';
   return (
-    <Tag id={id} className="group">
+    <Tag id={resolvedId} className="group">
       {children}
       <a
-        href={`#${id}`}
+        href={`#${resolvedId}`}
         aria-label="Link to this section"
         className="ml-2 inline-flex align-middle text-accent opacity-0 transition group-hover:opacity-60 focus-visible:opacity-100 hover:!opacity-100"
       >
@@ -72,8 +74,8 @@ function MarkdownImage({ src, alt }: ComponentPropsWithoutRef<'img'>) {
 }
 
 export const mdxComponents = {
-  h2: (props: { children?: ReactNode }) => <SectionHeading level={2} {...props} />,
-  h3: (props: { children?: ReactNode }) => <SectionHeading level={3} {...props} />,
+  h2: (props: { id?: string; children?: ReactNode }) => <SectionHeading level={2} {...props} />,
+  h3: (props: { id?: string; children?: ReactNode }) => <SectionHeading level={3} {...props} />,
   pre: Pre,
   table: MarkdownTable,
   a: MarkdownLink,
@@ -91,6 +93,9 @@ export const mdxComponents = {
   HighlightText,
   ImageBlock,
   KeyTakeaways,
+  NeuralTabs,
+  NoteLink: NoteLinkCard,
   QuoteBlock,
   StepList,
+  TabItem,
 };

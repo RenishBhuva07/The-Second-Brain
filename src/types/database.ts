@@ -437,6 +437,7 @@ export interface Database {
           code_size: 'small' | 'medium' | 'large';
           sidebar_collapsed: boolean;
           sidebar_expanded_categories: string[];
+          reading_tracking_started_at: string | null;
           updated_at: string;
         };
         Insert: {
@@ -448,6 +449,7 @@ export interface Database {
           code_size?: 'small' | 'medium' | 'large';
           sidebar_collapsed?: boolean;
           sidebar_expanded_categories?: string[];
+          reading_tracking_started_at?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -459,7 +461,44 @@ export interface Database {
           code_size?: 'small' | 'medium' | 'large';
           sidebar_collapsed?: boolean;
           sidebar_expanded_categories?: string[];
+          reading_tracking_started_at?: string | null;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_learning_activity_events: {
+        Row: {
+          id: string;
+          user_id: string;
+          note_id: string;
+          slug: string;
+          note_title: string | null;
+          event_type: 'reading_session' | 'note_completed';
+          activity_date: string;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          note_id: string;
+          slug: string;
+          note_title?: string | null;
+          event_type: 'reading_session' | 'note_completed';
+          activity_date: string;
+          occurred_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          note_id?: string;
+          slug?: string;
+          note_title?: string | null;
+          event_type?: 'reading_session' | 'note_completed';
+          activity_date?: string;
+          occurred_at?: string;
+          created_at?: string;
         };
         Relationships: [];
       };

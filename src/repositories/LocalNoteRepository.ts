@@ -2,6 +2,7 @@ import type { CreateNoteInput, Note, NoteMeta, NoteTombstone, StoredUserNote, Up
 import { getNotesDb, type INotesDb } from '../lib/notesIndexedDb.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
 import { countCodeExamples, estimateReadingTime, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
+import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
 import type { INoteRepository } from './INoteRepository.ts';
 
 function storedToNote(stored: StoredUserNote): Note {
@@ -12,6 +13,7 @@ function storedToNote(stored: StoredUserNote): Note {
     plainText: stored.plainText,
     codeExamples: stored.codeExamples,
     toc: stored.toc ? [...stored.toc] : [],
+    contentBlocks: stored.contentBlocks ? [...stored.contentBlocks] : undefined,
     Content: undefined, // User notes do not have precompiled React components
   };
 }
@@ -46,6 +48,7 @@ export class LocalNoteRepository implements INoteRepository {
     const plainText = toPlainText(input.content);
     const codeExamples = countCodeExamples(input.content);
     const toc = extractHeadings(input.content);
+    const contentBlocks = parseMarkdownToStructuredBlocks(input.content);
     const readingTime = input.readingTime ?? estimateReadingTime(input.content);
 
     const meta: NoteMeta = {
@@ -73,6 +76,7 @@ export class LocalNoteRepository implements INoteRepository {
       plainText,
       codeExamples,
       toc,
+      contentBlocks,
     };
 
     await this.db.putUserNote(stored);
@@ -94,6 +98,10 @@ export class LocalNoteRepository implements INoteRepository {
     const plainText = contentChanged ? toPlainText(newContent) : existing.plainText;
     const codeExamples = contentChanged ? countCodeExamples(newContent) : existing.codeExamples;
     const toc = contentChanged ? extractHeadings(newContent) : existing.toc;
+    const contentBlocks =
+      contentChanged || !existing.contentBlocks
+        ? parseMarkdownToStructuredBlocks(newContent)
+        : existing.contentBlocks;
     const readingTime =
       input.readingTime !== undefined
         ? input.readingTime
@@ -124,6 +132,7 @@ export class LocalNoteRepository implements INoteRepository {
       plainText,
       codeExamples,
       toc,
+      contentBlocks,
     };
 
     await this.db.putUserNote(stored);
@@ -171,16 +180,22 @@ export class LocalNoteRepository implements INoteRepository {
 
   // Save an override of a built-in note
   async saveOverride(note: Note): Promise<Note> {
+    const content = note.content ?? '';
+    const contentBlocks =
+      note.contentBlocks && note.contentBlocks.length > 0
+        ? note.contentBlocks
+        : parseMarkdownToStructuredBlocks(content);
     const stored: StoredUserNote = {
       id: note.id,
       meta: {
         ...note.meta,
         source: 'user',
       },
-      content: note.content ?? '',
+      content,
       plainText: note.plainText,
       codeExamples: note.codeExamples,
       toc: note.toc ? [...note.toc] : [],
+      contentBlocks,
     };
     await this.db.putUserNote(stored);
     return storedToNote(stored);

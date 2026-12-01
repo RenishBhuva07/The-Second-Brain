@@ -94,6 +94,7 @@ export interface StoredUserNote {
   plainText: string;
   codeExamples: number;
   toc: TocHeading[];
+  contentBlocks?: ContentBlock[];
 }
 
 export interface NoteTombstone {

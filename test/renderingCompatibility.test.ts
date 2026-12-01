@@ -7,7 +7,32 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { convertMdxToStructuredNote } from '../src/lib/mdxConverter.ts';
 import { StructuredContentRenderer } from '../src/components/content/StructuredContentRenderer.tsx';
+import { DynamicMarkdown } from '../src/lib/dynamicMarkdown.tsx';
+import { NotesContext, type NotesContextValue } from '../src/context/NotesContext.tsx';
+import { UserDataProvider } from '../src/context/UserDataContext.tsx';
+import { FavoritesProvider } from '../src/context/FavoritesContext.tsx';
+import { RevisionProvider } from '../src/context/RevisionContext.tsx';
+import { MemoryRouter } from 'react-router-dom';
+import { CategoryMasteryList } from '../src/components/dashboard/CategoryMasteryList.tsx';
+import { MasteryHud } from '../src/components/dashboard/MasteryHud.tsx';
+import { RevisionOverview } from '../src/components/revision/RevisionOverview.tsx';
+import { CategoriesPage } from '../src/pages/CategoriesPage.tsx';
+import { BookmarksPage } from '../src/pages/BookmarksPage.tsx';
+import { FavoritesPage } from '../src/pages/FavoritesPage.tsx';
+import { AllNotesPage } from '../src/pages/AllNotesPage.tsx';
+import { DashboardPage } from '../src/pages/DashboardPage.tsx';
+import { NeuralConsciousnessBackground } from '../src/components/dashboard/NeuralConsciousnessBackground.tsx';
+import { DEFAULT_SETTINGS, SettingsContext } from '../src/context/SettingsContext.tsx';
+import { SearchProvider } from '../src/context/SearchContext.tsx';
+import { TopicCard } from '../src/components/notes/TopicCard.tsx';
+import { categories } from '../src/data/categories.ts';
+import {
+  getCategoryReadingProgress,
+  resetReadingProgressCache,
+} from '../src/lib/readingProgress.ts';
+import { NoteRenderContext } from '../src/components/content/NoteRenderContext.tsx';
 import type { ContentBlock } from '../src/types/structuredContent.ts';
+import type { Note } from '../src/types/content.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -320,4 +345,867 @@ test('15. Regression: Syntax highlighting graceful fallback for unknown language
 
   assert.ok(html.includes('test.unknown'), 'Filename title must be displayed');
   assert.ok(html.includes('foo bar baz &lt;custom_tag&gt;'), 'Code must be escaped and safely rendered');
+});
+
+test('16. Neural Links: NoteLink block renders connected card dynamically and handles unavailable or self links', () => {
+  const targetNote: Note = {
+    id: '22222222-2222-4222-8222-222222222222',
+    meta: {
+      id: '22222222-2222-4222-8222-222222222222',
+      source: 'user',
+      slug: 'bubble-sort-complete-guide',
+      title: 'Bubble Sort',
+      category: 'dsa',
+      description: 'Implementation, dry run, optimization, and complexity.',
+      tags: ['Sorting'],
+      readingTime: 5,
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+    plainText: '',
+    codeExamples: 0,
+    toc: [],
+  };
+
+  const mockNotesCtx = {
+    notes: [targetNote],
+    loading: false,
+    getNoteBySlug: (slug: string) => (slug === targetNote.meta.slug ? targetNote : undefined),
+    getNoteById: (id: string) => (id === targetNote.id ? targetNote : undefined),
+    getNotesForCategory: () => [targetNote],
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+  } as unknown as NotesContextValue;
+
+  const blocks: ContentBlock[] = [
+    {
+      type: 'noteLink',
+      targetNoteId: targetNote.id,
+      label: 'Bubble Sort — Complete Guide',
+    },
+    {
+      type: 'noteLink',
+      targetNoteId: '99999999-9999-4999-8999-999999999999',
+      label: 'Deleted Note',
+    },
+    {
+      type: 'noteLink',
+      targetNoteId: '11111111-1111-4111-8111-111111111111',
+    },
+  ];
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      NotesContext.Provider,
+      { value: mockNotesCtx },
+      React.createElement(
+        NoteRenderContext.Provider,
+        { value: { currentNoteId: '11111111-1111-4111-8111-111111111111', isPreview: false } },
+        React.createElement(StructuredContentRenderer, { blocks })
+      )
+    )
+  );
+
+  assert.ok(html.includes('Bubble Sort — Complete Guide'), 'Custom label must render');
+  assert.ok(html.includes('Implementation, dry run, optimization, and complexity.'), 'Target note description must render dynamically');
+  assert.ok(html.includes('/notes/bubble-sort-complete-guide'), 'Link href must resolve dynamically to target note slug');
+  assert.ok(html.includes('Neural Link · Unavailable'), 'Unavailable target must render graceful fallback');
+  assert.ok(html.includes('Self-reference ignored'), 'Self-link must be guarded gracefully');
+});
+
+test('17. Neural Tabs: StructuredContentRenderer and DynamicMarkdown render NeuralTabs with ARIA semantics and nested content', () => {
+  const targetNote: Note = {
+    id: '22222222-2222-4222-8222-222222222222',
+    meta: {
+      id: '22222222-2222-4222-8222-222222222222',
+      source: 'user',
+      slug: 'big-o-guide',
+      title: 'Big-O Guide',
+      category: 'dsa',
+      description: 'Time and space complexity.',
+      tags: ['Complexity'],
+      readingTime: 5,
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+    plainText: '',
+    codeExamples: 0,
+    toc: [],
+  };
+
+  const mockNotesCtx = {
+    notes: [targetNote],
+    loading: false,
+    getNoteBySlug: (slug: string) => (slug === targetNote.meta.slug ? targetNote : undefined),
+    getNoteById: (id: string) => (id === targetNote.id ? targetNote : undefined),
+    getNotesForCategory: () => [targetNote],
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+  } as unknown as NotesContextValue;
+
+  const blocks: ContentBlock[] = [
+    { type: 'heading', level: 2, id: 'definition', text: 'Definition' },
+    { type: 'paragraph', text: 'Bubble Sort repeatedly swaps adjacent out-of-order elements.' },
+    {
+      type: 'neuralTabs',
+      items: [
+        {
+          id: 'basic',
+          label: 'Basic Approach',
+          contentBlocks: [
+            { type: 'heading', level: 2, id: 'configuration', text: 'Configuration' },
+            { type: 'paragraph', text: 'Standard Bubble Sort without early termination.' },
+            { type: 'code_block', language: 'javascript', code: 'function bubbleSort(arr) { return arr; }' },
+            { type: 'callout', variant: 'tip', title: 'Complexity', content: 'Always O(n²).' },
+            { type: 'noteLink', targetNoteId: targetNote.id, label: 'Big-O Guide' },
+          ],
+        },
+        {
+          id: 'optimized',
+          label: 'Optimized Approach',
+          contentBlocks: [
+            { type: 'paragraph', text: 'Bubble Sort with swapped flag.' },
+          ],
+        },
+      ],
+    },
+    { type: 'heading', level: 2, id: 'conclusion', text: 'Conclusion' },
+    { type: 'paragraph', text: 'Use built-in sorting in production.' },
+  ];
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      NotesContext.Provider,
+      { value: mockNotesCtx },
+      React.createElement(
+        NoteRenderContext.Provider,
+        { value: { currentNoteId: '11111111-1111-4111-8111-111111111111', isPreview: false } },
+        React.createElement(StructuredContentRenderer, { blocks })
+      )
+    )
+  );
+
+  assert.ok(html.includes('role="tablist"'), 'Must render ARIA tablist');
+  assert.ok(html.includes('role="tab"'), 'Must render ARIA tabs');
+  assert.ok(html.includes('role="tabpanel"'), 'Must render ARIA tabpanel');
+  assert.ok(html.includes('aria-selected="true"'), 'First tab must be selected by default');
+  assert.ok(html.includes('Basic Approach') && html.includes('Optimized Approach'), 'All tab labels must render');
+  assert.ok(html.includes('Bubble Sort repeatedly swaps adjacent out-of-order elements.'), 'Common content above tabs must render');
+  assert.ok(html.includes('Use built-in sorting in production.'), 'Common content below tabs must render');
+  assert.ok(html.includes('Standard Bubble Sort without early termination.'), 'Default tab paragraph must render');
+  assert.ok(html.includes('bubbleSort'), 'Default tab code block must render');
+  assert.ok(html.includes('Always O(n²).'), 'Default tab callout must render');
+  assert.ok(html.includes('/notes/big-o-guide'), 'Default tab Neural Link must render');
+  assert.ok(!html.includes('Bubble Sort with swapped flag.'), 'Inactive tab content must not render concurrently');
+
+  // Verify borderless full-width section-level navigation (no boxed card / pill styles / reduced spacing)
+  assert.ok(html.includes('class="neural-tabs my-8 w-full min-w-0"'), 'NeuralTabs wrapper must be borderless and full-width');
+  assert.ok(!html.includes('neural-tabs my-8 overflow-hidden rounded-2xl'), 'NeuralTabs wrapper must not use boxed card styles');
+  assert.ok(!html.includes('space-y-5'), 'Tab content must use standard space-y-6 spacing, not reduced space-y-5');
+  assert.ok(html.includes('class="brain-prose space-y-6"'), 'Tab content must render with standard brain-prose space-y-6');
+  assert.ok(html.includes('overflow-x-auto'), 'Tablist must support horizontal scrolling when needed');
+
+  // Verify DynamicMarkdown live preview rendering + malformed incomplete tab resilience
+  const previewMd = [
+    '<NeuralTabs>',
+    '<TabItem id="t1" label="Preview Tab 1">',
+    'Preview body with `inline`.',
+    '</TabItem>',
+    '<TabItem id="t2" label="Preview Tab 2">',
+    'Second preview body.',
+    '</TabItem>',
+    '</NeuralTabs>',
+    '',
+    '<NeuralTabs>',
+    '<TabItem label="Unclosed While Typing">',
+    'Still typing...',
+  ].join('\n');
+
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(
+      NotesContext.Provider,
+      { value: mockNotesCtx },
+      React.createElement(
+        NoteRenderContext.Provider,
+        { value: { currentNoteId: '11111111-1111-4111-8111-111111111111', isPreview: true } },
+        React.createElement(DynamicMarkdown, { content: previewMd })
+      )
+    )
+  );
+
+  assert.ok(previewHtml.includes('Preview Tab 1') && previewHtml.includes('Preview Tab 2'));
+  assert.ok(previewHtml.includes('Preview body with'));
+  assert.ok(previewHtml.includes('Unclosed While Typing'));
+  assert.ok(previewHtml.includes('Still typing...'));
+});
+
+test('14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks, single-line link, and identical progress', () => {
+  const storage = new Map<string, string>();
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+      clear: () => {
+        storage.clear();
+      },
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const sampleNotes: Note[] = [
+      ...Array.from({ length: 8 }, (_, idx) => ({
+        id: `js-${idx + 1}`,
+        meta: {
+          id: `js-${idx + 1}`,
+          slug: `js-topic-${idx + 1}`,
+          title: `JS Topic ${idx + 1}`,
+          category: 'javascript',
+          description: 'JS desc',
+          tags: ['javascript'],
+          readingTime: 5,
+          createdAt: '2026-01-01',
+          updatedAt: '2026-01-01',
+          source: 'builtin' as const,
+        },
+        plainText: 'JS content',
+        codeExamples: 0,
+        toc: [],
+      })),
+    ];
+
+    const progressMap: Record<string, number> = {
+      'js-topic-1': 1,
+      'js-topic-2': 0.92,
+      'js-topic-3': 0.4,
+    };
+    resetReadingProgressCache();
+    storage.set('second-brain.reading-progress', JSON.stringify(progressMap));
+
+    const categoryProgress = categories.map((cat) =>
+      getCategoryReadingProgress(cat, sampleNotes, progressMap)
+    );
+
+    const mockNotesCtx: NotesContextValue = {
+      notes: sampleNotes,
+      loading: false,
+      getNoteBySlug: (slug) => sampleNotes.find((n) => n.meta.slug === slug),
+      getNoteById: (id) => sampleNotes.find((n) => n.id === id),
+      getNotesForCategory: (categorySlug) =>
+        sampleNotes.filter((n) => n.meta.category === categorySlug),
+      getAdjacentNotes: () => ({}),
+      getBacklinks: () => [],
+      createNote: async () => {
+        throw new Error('Not implemented');
+      },
+      updateNote: async () => {
+        throw new Error('Not implemented');
+      },
+      deleteNote: async () => false,
+      restoreNote: async () => false,
+      resetNote: async () => false,
+      refreshNotes: async () => {},
+      repository: {} as NotesContextValue['repository'],
+    };
+
+    const masteryHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CategoryMasteryList, { categoryProgress })
+      )
+    );
+
+    assert.ok(masteryHtml.includes('href="/categories"'), 'All categories link must point to /categories');
+    assert.ok(masteryHtml.includes('whitespace-nowrap'), 'All categories link must prevent wrapping');
+    assert.ok(masteryHtml.includes('shrink-0'), 'All categories link must prevent flex shrinking');
+    assert.ok(masteryHtml.includes('title="Data Structures &amp; Algorithms"'), 'Long category title must expose tooltip');
+    assert.ok(masteryHtml.includes('25%'), 'Category Mastery must show 25% for 2 of 8 completed');
+    assert.ok(masteryHtml.includes('2 of 8 completed'), 'Category Mastery must show 2 of 8 completed');
+    assert.ok(masteryHtml.includes('h-[76px] w-[76px]'), 'Category Mastery cards must render compact watermark');
+    assert.ok(masteryHtml.includes('inset-y-0 -right-2'), 'Category Mastery watermark must be center-right positioned');
+    assert.ok(masteryHtml.includes('h-4 w-4'), 'Category Mastery cards must preserve foreground icon');
+
+    const browseHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          NotesContext.Provider,
+          { value: mockNotesCtx },
+          React.createElement(
+            UserDataProvider,
+            null,
+            React.createElement(CategoriesPage)
+          )
+        )
+      )
+    );
+
+    assert.ok(browseHtml.includes('Reading progress'), 'Browse Categories cards must render Reading progress label');
+    assert.ok(browseHtml.includes('25%'), 'Browse Categories must show identical 25% for JavaScript');
+    assert.ok(browseHtml.includes('2 of 8 topics completed'), 'Browse Categories must show 2 of 8 topics completed');
+    assert.ok(browseHtml.includes('0 of 0 topics completed'), 'Browse Categories must safely render empty categories');
+    assert.ok(
+      browseHtml.includes('h-[152px] w-[152px] sm:h-[168px] sm:w-[168px]'),
+      'Browse Categories cards must render oversized center-right watermark'
+    );
+    assert.ok(browseHtml.includes('inset-y-0 -right-4'), 'Browse Categories watermark must be center-right positioned');
+    assert.ok(browseHtml.includes('opacity-[0.13] dark:opacity-[0.16]'), 'Watermark must use refined light/dark opacity');
+    assert.ok(browseHtml.includes('h-6 w-6'), 'Browse Categories cards must preserve foreground icon');
+    assert.ok(browseHtml.includes('pointer-events-none') && browseHtml.includes('aria-hidden="true"'));
+  } finally {
+    resetReadingProgressCache();
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('14. Rendering Compatibility: Dashboard MasteryHud renders metric watermarks with theme accents and preserves foreground content', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(MasteryHud, {
+        readingStats: {
+          overallPercent: 42,
+          completedTopics: 11,
+          inProgressTopics: 4,
+          unstartedTopics: 12,
+          totalTopics: 27,
+        },
+        retentionMetrics: {
+          retentionHealthScore: 94,
+          masteredCount: 3,
+          inProgressCount: 2,
+          dueTodayCount: 1,
+          overdueCount: 0,
+          totalUniqueRevised: 5,
+          streakDays: 6,
+        },
+        totalBookmarks: 8,
+        totalRevisions: 19,
+      })
+    )
+  );
+
+  // Foreground metrics & navigation preserved
+  assert.ok(html.includes('Library Coverage'));
+  assert.ok(html.includes('42%'));
+  assert.ok(html.includes('11 of 27 notes completed'));
+  assert.ok(html.includes('Retention Health'));
+  assert.ok(html.includes('94%'));
+  assert.ok(html.includes('3 concepts mastered'));
+  assert.ok(html.includes('Study Streak'));
+  assert.ok(html.includes('6'));
+  assert.ok(html.includes('Consistent learner'));
+  assert.ok(html.includes('Saved Notes'));
+  assert.ok(html.includes('8'));
+  assert.ok(html.includes('19 total revision sessions'));
+  assert.ok(html.includes('href="/bookmarks"'));
+
+  // Watermark accents & geometry
+  assert.ok(html.includes('text-accent'), 'Library Coverage watermark uses theme accent token');
+  assert.ok(html.includes('text-sky-500'), 'Retention Health watermark uses sky accent token');
+  assert.ok(html.includes('text-amber-500'), 'Study Streak watermark uses amber accent token');
+  assert.ok(html.includes('text-purple-500'), 'Saved Notes watermark uses purple accent token');
+  assert.ok(html.includes('h-[90px] w-[90px] sm:h-[108px] sm:w-[108px]'), 'Metric watermarks use proportional 90-108px sizing');
+  assert.ok(html.includes('inset-y-0 -right-1.5 sm:-right-2 flex items-center'), 'Metric watermarks are vertically center-right aligned');
+  assert.ok(html.includes('opacity-[0.13] dark:opacity-[0.17]'), 'Metric watermarks use light/dark opacity range');
+  assert.ok(html.includes('pointer-events-none absolute z-0 select-none'), 'Metric watermarks are non-interactive and layered at z-0');
+  assert.ok(html.includes('relative z-10'), 'Foreground card content sits above z-0 watermark');
+});
+
+test('15. Rendering Compatibility: Most Revised Topics renders dynamic RankWatermark tiers and preserves foreground badges', () => {
+  const sampleNotes: Note[] = [
+    {
+      id: 'id-closures',
+      meta: {
+        id: 'id-closures',
+        slug: 'closures',
+        title: 'Closures in JavaScript',
+        category: 'javascript',
+        description: 'Lexical scope and captured bindings.',
+        tags: ['javascript'],
+        readingTime: 8,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+        source: 'builtin',
+      },
+      plainText: 'Closures',
+      codeExamples: 1,
+      toc: [],
+    },
+    {
+      id: 'id-hooks',
+      meta: {
+        id: 'id-hooks',
+        slug: 'hooks',
+        title: 'React Hooks Deep Dive',
+        category: 'react',
+        description: 'Rules of hooks and fiber cell storage.',
+        tags: ['react'],
+        readingTime: 10,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+        source: 'builtin',
+      },
+      plainText: 'Hooks',
+      codeExamples: 1,
+      toc: [],
+    },
+    {
+      id: 'id-caching',
+      meta: {
+        id: 'id-caching',
+        slug: 'caching',
+        title: 'Distributed Caching',
+        category: 'system-design',
+        description: 'Write-through, write-back and eviction.',
+        tags: ['system-design'],
+        readingTime: 12,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+        source: 'builtin',
+      },
+      plainText: 'Caching',
+      codeExamples: 0,
+      toc: [],
+    },
+  ];
+
+  const mockNotesCtx: NotesContextValue = {
+    notes: sampleNotes,
+    loading: false,
+    getNoteBySlug: (slug) => sampleNotes.find((n) => n.meta.slug === slug),
+    getNoteById: (id) => sampleNotes.find((n) => n.id === id),
+    getNotesForCategory: (categorySlug) =>
+      sampleNotes.filter((n) => n.meta.category === categorySlug),
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+    createNote: async () => {
+      throw new Error('Not implemented');
+    },
+    updateNote: async () => {
+      throw new Error('Not implemented');
+    },
+    deleteNote: async () => false,
+    restoreNote: async () => false,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const renderOverview = (
+    mostRevised: Array<{ slug: string; count: number; lastRevisedAt: number | null }>
+  ) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          NotesContext.Provider,
+          { value: mockNotesCtx },
+          React.createElement(RevisionOverview, {
+            stats: {
+              totalRevisions: mostRevised.reduce((sum, r) => sum + r.count, 0),
+              uniqueTopicsRevised: mostRevised.length,
+              revisionsToday: 2,
+              revisionsThisWeek: 5,
+              mostRevised,
+            },
+          })
+        )
+      )
+    );
+
+  // Full 3-rank scenario
+  const now = Date.now();
+  const threeRankHtml = renderOverview([
+    { slug: 'closures', count: 6, lastRevisedAt: now - 3600_000 },
+    { slug: 'hooks', count: 4, lastRevisedAt: now - 7200_000 },
+    { slug: 'caching', count: 2, lastRevisedAt: now - 10800_000 },
+  ]);
+
+  assert.ok(threeRankHtml.includes('Top mastered concepts'));
+  assert.ok(threeRankHtml.includes('Rank #1 Master'));
+  assert.ok(threeRankHtml.includes('Rank #2 Expert'));
+  assert.ok(threeRankHtml.includes('Rank #3'));
+  assert.ok(threeRankHtml.includes('>01<') && threeRankHtml.includes('text-yellow-600 dark:text-yellow-400'), 'Rank 1 displays gold 01 watermark');
+  assert.ok(threeRankHtml.includes('>02<') && threeRankHtml.includes('text-slate-500 dark:text-slate-300'), 'Rank 2 displays silver 02 watermark');
+  assert.ok(threeRankHtml.includes('>03<') && threeRankHtml.includes('text-orange-700 dark:text-orange-400'), 'Rank 3 displays bronze 03 watermark');
+  assert.ok(threeRankHtml.includes('overflow-hidden'), 'Ranked cards clip watermark cleanly');
+  assert.ok(threeRankHtml.includes('Closures in JavaScript'));
+  assert.ok(threeRankHtml.includes('8 min read'));
+
+  // Dynamic reordering: hooks rises to Rank #1
+  const reorderedHtml = renderOverview([
+    { slug: 'hooks', count: 9, lastRevisedAt: now - 1000 },
+    { slug: 'closures', count: 6, lastRevisedAt: now - 3600_000 },
+  ]);
+  const hooksIdx = reorderedHtml.indexOf('React Hooks Deep Dive');
+  const closuresIdx = reorderedHtml.indexOf('Closures in JavaScript');
+  const rank01Idx = reorderedHtml.indexOf('>01<');
+  const rank02Idx = reorderedHtml.indexOf('>02<');
+  assert.ok(rank01Idx > -1 && rank01Idx < hooksIdx, '01 watermark belongs to the new Rank #1 card');
+  assert.ok(rank02Idx > hooksIdx && rank02Idx < closuresIdx, '02 watermark belongs to the new Rank #2 card');
+  assert.equal(reorderedHtml.includes('>03<'), false, 'No placeholder Rank #3 card is rendered when only 2 notes are ranked');
+
+  // Single ranked note: only 01 rendered
+  const singleHtml = renderOverview([
+    { slug: 'caching', count: 1, lastRevisedAt: now - 1000 },
+  ]);
+  assert.ok(singleHtml.includes('>01<'));
+  assert.equal(singleHtml.includes('>02<'), false);
+  assert.equal(singleHtml.includes('>03<'), false);
+});
+
+test('16. Rendering Compatibility: BookmarksPage & FavoritesPage render context-specific watermarks while TopicCard defaults stay unchanged', () => {
+  const storage = new Map<string, string>();
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+      clear: () => {
+        storage.clear();
+      },
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const sampleNote: Note = {
+      id: 'id-event-loop',
+      meta: {
+        id: 'id-event-loop',
+        slug: 'event-loop',
+        title: 'JavaScript Event Loop',
+        category: 'javascript',
+        description: 'Call stack, microtask queue, and macrotask scheduling.',
+        tags: ['javascript', 'async', 'runtime'],
+        readingTime: 9,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-15',
+        source: 'builtin',
+      },
+      plainText: 'Event loop explanation',
+      codeExamples: 2,
+      toc: [],
+    };
+
+    // Note belongs to BOTH bookmarks and favorites simultaneously
+    storage.set(
+      'second-brain.user-data',
+      JSON.stringify({ bookmarks: ['event-loop'], recent: [] })
+    );
+    storage.set('second-brain.favorites', JSON.stringify(['event-loop']));
+
+    const mockNotesCtx: NotesContextValue = {
+      notes: [sampleNote],
+      loading: false,
+      getNoteBySlug: (slug) => (slug === 'event-loop' ? sampleNote : undefined),
+      getNoteById: (id) => (id === 'id-event-loop' ? sampleNote : undefined),
+      getNotesForCategory: (categorySlug) =>
+        categorySlug === 'javascript' ? [sampleNote] : [],
+      getAdjacentNotes: () => ({}),
+      getBacklinks: () => [],
+      createNote: async () => {
+        throw new Error('Not implemented');
+      },
+      updateNote: async () => {
+        throw new Error('Not implemented');
+      },
+      deleteNote: async () => false,
+      restoreNote: async () => false,
+      resetNote: async () => false,
+      refreshNotes: async () => {},
+      repository: {} as NotesContextValue['repository'],
+    };
+
+    const wrapProviders = (element: React.ReactElement) =>
+      renderToStaticMarkup(
+        React.createElement(
+          MemoryRouter,
+          null,
+          React.createElement(
+            NotesContext.Provider,
+            { value: mockNotesCtx },
+            React.createElement(
+              UserDataProvider,
+              null,
+              React.createElement(
+                FavoritesProvider,
+                null,
+                React.createElement(RevisionProvider, null, element)
+              )
+            )
+          )
+        )
+      );
+
+    // 1. Default TopicCard (no watermark prop) even when bookmarked & favorited
+    const defaultCardHtml = wrapProviders(
+      React.createElement(TopicCard, {
+        topic: sampleNote,
+        bookmarked: true,
+        onToggleBookmark: () => {},
+        favorited: true,
+        onToggleFavorite: () => {},
+      })
+    );
+    assert.equal(
+      defaultCardHtml.includes('h-[144px] w-[144px]'),
+      false,
+      'Default TopicCard must not render any background watermark'
+    );
+    assert.equal(
+      defaultCardHtml.includes('pointer-events-none absolute z-0 select-none'),
+      false,
+      'Default TopicCard must not render CardWatermark span'
+    );
+
+    // 2. BookmarksPage renders bookmark watermark ONLY (never star watermark)
+    const bookmarksHtml = wrapProviders(React.createElement(BookmarksPage));
+    assert.ok(bookmarksHtml.includes('JavaScript Event Loop'));
+    assert.ok(
+      bookmarksHtml.includes('pointer-events-none absolute z-0 select-none'),
+      'Bookmarks card renders non-interactive z-0 watermark wrapper'
+    );
+    assert.ok(
+      bookmarksHtml.includes('aria-hidden="true"'),
+      'Bookmarks watermark is hidden from assistive technology'
+    );
+    assert.ok(
+      bookmarksHtml.includes('h-[144px] w-[144px] sm:h-[160px] sm:w-[160px]'),
+      'Bookmarks watermark uses 144-160px responsive dimensions'
+    );
+    assert.ok(
+      bookmarksHtml.includes('inset-y-0 -right-3 sm:-right-4 flex items-center'),
+      'Bookmarks watermark is vertically center-right positioned'
+    );
+    assert.ok(
+      bookmarksHtml.includes('text-accent'),
+      'Bookmarks watermark uses theme accent token'
+    );
+    assert.equal(
+      bookmarksHtml.includes('fill-amber-400/20'),
+      false,
+      'Bookmarks card must never render the Favorites star watermark simultaneously'
+    );
+    assert.ok(
+      bookmarksHtml.includes('relative z-10'),
+      'Bookmarks foreground card content sits above z-0 watermark'
+    );
+    assert.ok(bookmarksHtml.includes('overflow-hidden'), 'Card clips watermark cleanly');
+    assert.ok(bookmarksHtml.includes('9 min read') && bookmarksHtml.includes('2 examples'));
+
+    // 3. FavoritesPage renders star watermark ONLY (never bookmark watermark)
+    const favoritesHtml = wrapProviders(React.createElement(FavoritesPage));
+    assert.ok(favoritesHtml.includes('JavaScript Event Loop'));
+    assert.ok(
+      favoritesHtml.includes('pointer-events-none absolute z-0 select-none'),
+      'Favorites card renders non-interactive z-0 watermark wrapper'
+    );
+    assert.ok(
+      favoritesHtml.includes('h-[144px] w-[144px] sm:h-[160px] sm:w-[160px]'),
+      'Favorites watermark uses 144-160px responsive dimensions'
+    );
+    assert.ok(
+      favoritesHtml.includes('text-amber-500 dark:text-amber-400'),
+      'Favorites watermark uses golden amber accent color'
+    );
+    assert.ok(
+      favoritesHtml.includes('fill-amber-400/20 dark:fill-amber-400/15'),
+      'Favorites watermark uses subtle golden tinted fill'
+    );
+    // Ensure only 1 CardWatermark is rendered per card and it uses Star (lucide-star), not BookmarkCheck (lucide-bookmark-check)
+    const watermarkMatches = favoritesHtml.match(/pointer-events-none absolute z-0 select-none/g) ?? [];
+    assert.equal(watermarkMatches.length, 1, 'Favorites card renders exactly one watermark');
+    assert.equal(
+      favoritesHtml.includes('pointer-events-none absolute z-0 select-none inset-y-0 -right-3 sm:-right-4 flex items-center text-accent'),
+      false,
+      'Favorites card must never render the Bookmarks watermark'
+    );
+
+    // 4. AllNotesPage remains completely unchanged (no watermarks on note cards)
+    const allNotesHtml = wrapProviders(React.createElement(AllNotesPage));
+    assert.ok(allNotesHtml.includes('JavaScript Event Loop'));
+    assert.equal(
+      allNotesHtml.includes('h-[144px] w-[144px]'),
+      false,
+      'AllNotesPage must not render Bookmarks or Favorites watermarks'
+    );
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('14. Neural Consciousness Background: dashboard-only fixed background, sidebar alignment, SVG asset, and theme tokens', () => {
+  const svgAssetPath = path.join(rootDir, 'src', 'assets', 'neural-consciousness.svg');
+  assert.ok(fs.existsSync(svgAssetPath), 'Local neural-consciousness.svg asset must exist');
+  const svgSource = fs.readFileSync(svgAssetPath, 'utf8');
+  assert.ok(svgSource.includes('viewBox="65 96 948 878"'), 'SVG uses tight full-bleed 948x878 viewBox');
+  assert.equal(svgSource.includes('<text'), false, 'SVG must not contain text labels or watermarked branding');
+  assert.ok(svgSource.includes('nc-organic-hemisphere') && svgSource.includes('nc-digital-hemisphere'));
+
+  const indexCssPath = path.join(rootDir, 'src', 'index.css');
+  const cssSource = fs.readFileSync(indexCssPath, 'utf8');
+  for (const token of ['--nc-canvas:', '--nc-organic:', '--nc-digital:', '--nc-opacity:', '--nc-atmosphere:']) {
+    const matches = cssSource.match(new RegExp(token, 'g')) ?? [];
+    assert.equal(matches.length, 4, `Token ${token} must be defined across all 4 themes`);
+  }
+
+  const renderWithSidebarState = (sidebarCollapsed: boolean) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: { ...DEFAULT_SETTINGS, sidebarCollapsed },
+              resolvedTheme: 'light',
+              updateSettings: () => {},
+              isSyncing: false,
+            },
+          },
+          React.createElement(NeuralConsciousnessBackground)
+        )
+      )
+    );
+
+  const expandedBgHtml = renderWithSidebarState(false);
+  assert.ok(expandedBgHtml.includes('data-testid="neural-consciousness-background"'));
+  assert.ok(expandedBgHtml.includes('pointer-events-none'));
+  assert.ok(expandedBgHtml.includes('select-none'));
+  assert.ok(expandedBgHtml.includes('aria-hidden="true"'));
+  assert.ok(expandedBgHtml.includes('fixed'));
+  assert.ok(expandedBgHtml.includes('z-0'));
+  assert.ok(expandedBgHtml.includes('lg:left-[264px]'), 'Expanded sidebar offsets background by 264px');
+  assert.ok(expandedBgHtml.includes('lg:h-[108%]'), 'Desktop artwork scales to full-bleed 108% viewport height');
+  assert.ok(expandedBgHtml.includes('lg:right-[-8px]'), 'Desktop artwork anchors to right viewport edge');
+  assert.ok(expandedBgHtml.includes('aspect-[948/878]'), 'Artwork preserves natural 948:878 aspect ratio');
+  assert.ok(cssSource.includes('mask-image: linear-gradient('), 'Horizontal gradient fade mask softens left edge');
+
+  const collapsedBgHtml = renderWithSidebarState(true);
+  assert.ok(collapsedBgHtml.includes('lg:left-[76px]'), 'Collapsed sidebar offsets background by 76px');
+
+  const sampleNote: Note = {
+    id: 'nc-test-1',
+    meta: {
+      slug: 'event-loop',
+      title: 'JavaScript Event Loop',
+      description: 'How the event loop and microtasks interact',
+      category: 'javascript',
+      tags: ['async'],
+      readingTime: 7,
+      createdAt: '2026-04-01T10:00:00Z',
+      updatedAt: '2026-04-02T10:00:00Z',
+      difficulty: 'intermediate',
+      featured: true,
+    },
+    source: 'builtin',
+    content: [],
+    headings: [],
+    wordCount: 900,
+    codeExampleCount: 3,
+    searchableText: 'event loop microtasks',
+  };
+
+  const notesCtx: NotesContextValue = {
+    notes: [sampleNote],
+    isLoading: false,
+    error: null,
+    getNoteBySlug: (slug) => (slug === 'event-loop' ? sampleNote : undefined),
+    createNote: async () => sampleNote,
+    updateNote: async () => sampleNote,
+    deleteNote: async () => {},
+    refreshNotes: async () => {},
+  };
+
+  const renderPage = (element: React.ReactElement) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: DEFAULT_SETTINGS,
+              resolvedTheme: 'light',
+              updateSettings: () => {},
+              isSyncing: false,
+            },
+          },
+          React.createElement(
+            NotesContext.Provider,
+            { value: notesCtx },
+            React.createElement(
+              UserDataProvider,
+              null,
+              React.createElement(
+                FavoritesProvider,
+                null,
+                React.createElement(
+                  RevisionProvider,
+                  null,
+                  React.createElement(SearchProvider, null, element)
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+
+  const dashboardHtml = renderPage(React.createElement(DashboardPage));
+  assert.ok(
+    dashboardHtml.includes('data-testid="neural-consciousness-background"'),
+    'DashboardPage must render NeuralConsciousnessBackground'
+  );
+  assert.ok(
+    dashboardHtml.includes('relative z-10 mx-auto max-w-7xl pb-16'),
+    'Dashboard foreground content sits above z-0 background'
+  );
+  assert.ok(
+    dashboardHtml.includes('Library Coverage') && dashboardHtml.includes('h-[90px] w-[90px]'),
+    'Existing MasteryHud cards and watermarks remain intact'
+  );
+
+  for (const nonDashboardPage of [
+    React.createElement(AllNotesPage),
+    React.createElement(CategoriesPage),
+    React.createElement(BookmarksPage),
+    React.createElement(FavoritesPage),
+  ]) {
+    const pageHtml = renderPage(nonDashboardPage);
+    assert.equal(
+      pageHtml.includes('data-testid="neural-consciousness-background"'),
+      false,
+      'Non-dashboard routes must not mount NeuralConsciousnessBackground'
+    );
+  }
 });

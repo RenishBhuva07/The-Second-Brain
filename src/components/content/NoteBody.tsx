@@ -3,10 +3,13 @@ import { MDXProvider } from '@mdx-js/react';
 import { mdxComponents } from './MdxComponents.tsx';
 import { DynamicMarkdown } from '../../lib/dynamicMarkdown.tsx';
 import { StructuredContentRenderer } from './StructuredContentRenderer.tsx';
+import { NoteRenderContext } from './NoteRenderContext.tsx';
 import type { Note } from '../../types/content.ts';
 
 interface NoteBodyProps {
   note: Note;
+  isPreview?: boolean;
+  revealTabId?: string;
 }
 
 interface NoteBodyErrorBoundaryProps {
@@ -55,35 +58,27 @@ class NoteBodyErrorBoundary extends Component<
  * - Built-in notes fallback: executes precompiled MDX component with mdxComponents.
  * - User notes: dynamically parses and renders Markdown + allowlisted MDX components.
  */
-export function NoteBody({ note }: NoteBodyProps) {
-  if (note.contentBlocks && note.contentBlocks.length > 0) {
-    return (
-      <NoteBodyErrorBoundary noteTitle={note.meta.title}>
-        <div className="brain-prose">
-          <StructuredContentRenderer blocks={note.contentBlocks} />
-        </div>
-      </NoteBodyErrorBoundary>
-    );
-  }
+export function NoteBody({ note, isPreview = false, revealTabId }: NoteBodyProps) {
+  let renderedBody: ReactNode;
 
-  if (note.meta.source === 'builtin' && note.Content) {
+  if (note.contentBlocks && note.contentBlocks.length > 0) {
+    renderedBody = <StructuredContentRenderer blocks={note.contentBlocks} />;
+  } else if (note.meta.source === 'builtin' && note.Content) {
     const BuiltinContent = note.Content;
-    return (
-      <NoteBodyErrorBoundary noteTitle={note.meta.title}>
-        <div className="brain-prose">
-          <MDXProvider components={mdxComponents}>
-            <BuiltinContent />
-          </MDXProvider>
-        </div>
-      </NoteBodyErrorBoundary>
+    renderedBody = (
+      <MDXProvider components={mdxComponents}>
+        <BuiltinContent />
+      </MDXProvider>
     );
+  } else {
+    renderedBody = <DynamicMarkdown content={note.content ?? ''} />;
   }
 
   return (
-    <NoteBodyErrorBoundary noteTitle={note.meta.title}>
-      <div className="brain-prose">
-        <DynamicMarkdown content={note.content ?? ''} />
-      </div>
-    </NoteBodyErrorBoundary>
+    <NoteRenderContext.Provider value={{ currentNoteId: note.id, isPreview, revealTabId }}>
+      <NoteBodyErrorBoundary noteTitle={note.meta.title}>
+        <div className="brain-prose">{renderedBody}</div>
+      </NoteBodyErrorBoundary>
+    </NoteRenderContext.Provider>
   );
 }

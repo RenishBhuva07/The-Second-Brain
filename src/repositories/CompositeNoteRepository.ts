@@ -1,5 +1,6 @@
 import { categories } from '../data/categories.ts';
-import { generateSlug } from '../lib/noteUtils.ts';
+import { countCodeExamples, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
+import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
 import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -209,6 +210,8 @@ export class CompositeNoteRepository implements INoteRepository {
       (await this.canonicalRepo.getNoteBySlug(idOrSlug));
 
     if (canonicalNote) {
+      const nextContent = input.content !== undefined ? input.content : canonicalNote.content;
+      const contentChanged = input.content !== undefined;
       const overriddenNote: Note = {
         ...canonicalNote,
         meta: {
@@ -217,7 +220,13 @@ export class CompositeNoteRepository implements INoteRepository {
           source: 'user',
           updatedAt: new Date().toISOString().split('T')[0],
         },
-        content: input.content !== undefined ? input.content : canonicalNote.content,
+        content: nextContent,
+        plainText: contentChanged ? toPlainText(nextContent ?? '') : canonicalNote.plainText,
+        codeExamples: contentChanged ? countCodeExamples(nextContent ?? '') : canonicalNote.codeExamples,
+        toc: contentChanged ? extractHeadings(nextContent ?? '') : canonicalNote.toc,
+        contentBlocks: contentChanged
+          ? parseMarkdownToStructuredBlocks(nextContent ?? '')
+          : canonicalNote.contentBlocks,
       };
       return this.localRepo.saveOverride(overriddenNote);
     }

@@ -13,6 +13,8 @@ import { KeyTakeaways, QuoteBlock } from './KeyTakeaways.tsx';
 import { Annotation } from './Annotation.tsx';
 import { BeforeAfter } from './BeforeAfter.tsx';
 import { ConceptCard } from './ConceptCard.tsx';
+import { NoteLinkCard } from './NoteLinkCard.tsx';
+import { NeuralTabs, TabItem } from './NeuralTabs.tsx';
 import { StepList, type StepItem } from './StepList.tsx';
 import { mdxComponents } from './MdxComponents.tsx';
 import type {
@@ -32,6 +34,8 @@ import type {
   ConceptCardBlock,
   StepGuideBlock,
   KeyTakeawaysBlock,
+  NoteLinkBlock,
+  NeuralTabsBlock,
   CustomBlock,
 } from '../../types/structuredContent.ts';
 
@@ -50,8 +54,11 @@ const ALLOWED_CUSTOM_COMPONENTS: Record<string, ComponentType<any>> = {
   HighlightText: mdxComponents.HighlightText,
   ImageBlock: mdxComponents.ImageBlock,
   KeyTakeaways: mdxComponents.KeyTakeaways,
+  NeuralTabs,
+  NoteLink: NoteLinkCard,
   QuoteBlock: mdxComponents.QuoteBlock,
   StepList: mdxComponents.StepList,
+  TabItem,
 };
 
 export interface StructuredContentRendererProps {
@@ -91,11 +98,25 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
     case 'heading': {
       const b = block as HeadingBlock;
       const id = b.id || slugify(b.text);
+      if (b.level === 1) {
+        return (
+          <h1 id={id} className="group scroll-mt-24 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            {renderInline(b.text)}
+          </h1>
+        );
+      }
       if (b.level === 2) {
         return (
           <h2 id={id} className="group scroll-mt-24 text-xl font-bold tracking-tight text-ink sm:text-2xl">
             {renderInline(b.text)}
           </h2>
+        );
+      }
+      if (b.level === 4) {
+        return (
+          <h4 id={id} className="group scroll-mt-24 text-base font-semibold tracking-tight text-ink">
+            {renderInline(b.text)}
+          </h4>
         );
       }
       return (
@@ -284,8 +305,28 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
       );
     }
 
+    case 'noteLink': {
+      const b = block as NoteLinkBlock;
+      return <NoteLinkCard targetNoteId={b.targetNoteId} label={b.label} />;
+    }
+
+    case 'neuralTabs': {
+      const b = block as NeuralTabsBlock;
+      return (
+        <NeuralTabs
+          items={Array.isArray(b.items) ? b.items : []}
+          renderBlocks={(childBlocks) => (
+            <StructuredContentRenderer blocks={childBlocks} />
+          )}
+        />
+      );
+    }
+
     case 'custom': {
       const b = block as CustomBlock;
+      if (b.componentName === 'Hr') {
+        return <hr className="my-8 border-line" />;
+      }
       const CustomComp = ALLOWED_CUSTOM_COMPONENTS[b.componentName];
       if (CustomComp) {
         return <CustomComp {...b.props}>{b.rawContent ? renderInline(b.rawContent) : null}</CustomComp>;
