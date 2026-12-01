@@ -6,8 +6,8 @@ import { useSettings } from '@/context/SettingsContext';
 import { HeroBrainElement } from './HeroBrainElement';
 import { NeuralSynapseCanvas } from './NeuralSynapseCanvas';
 import { PinInput } from './PinInput';
+import { BiometricIcon } from './BiometricIcon';
 import {
-  Fingerprint,
   AlertCircle,
   Loader2,
   ArrowLeft,
@@ -472,15 +472,51 @@ export function AuthGateScreen() {
                     </span>
                   </h1>
 
-                  {/* Line 2: The Quote with big quotations and without boldness */}
-                  <h2 className="mt-[1vh] font-brand text-[clamp(1.2rem,3.4vw,3.25rem)] font-normal tracking-tight text-ink whitespace-nowrap leading-tight select-none">
-                    <span className="text-[1.5em] font-serif leading-none select-none mr-1 inline-block align-[-0.08em]">
-                      &ldquo;
-                    </span>
-                    <span>{welcomeQuote.quote}</span>
-                    <span className="text-[1.5em] font-serif leading-none select-none ml-1 inline-block align-[-0.08em]">
-                      &rdquo;
-                    </span>
+                  {/* Line 2: The Quote with big quotations and without boldness (wraps dynamically on mobile only) */}
+                  <h2 className="mt-[1vh] font-brand text-[clamp(1.2rem,3.4vw,3.25rem)] font-normal tracking-tight text-ink whitespace-normal sm:whitespace-nowrap leading-snug sm:leading-tight select-none">
+                    {(() => {
+                      const trimmed = welcomeQuote.quote.trim();
+                      const firstSpace = trimmed.indexOf(' ');
+                      const lastSpace = trimmed.lastIndexOf(' ');
+                      const openQuote = (
+                        <span className="text-[1.5em] font-serif leading-none select-none mr-1 inline-block align-[-0.08em]">
+                          &ldquo;
+                        </span>
+                      );
+                      const closeQuote = (
+                        <span className="text-[1.5em] font-serif leading-none select-none ml-1 inline-block align-[-0.08em]">
+                          &rdquo;
+                        </span>
+                      );
+
+                      if (firstSpace === -1) {
+                        return (
+                          <span className="whitespace-nowrap">
+                            {openQuote}
+                            {trimmed}
+                            {closeQuote}
+                          </span>
+                        );
+                      }
+
+                      const firstWord = trimmed.slice(0, firstSpace);
+                      const middle = trimmed.slice(firstSpace, lastSpace + 1);
+                      const lastWord = trimmed.slice(lastSpace + 1);
+
+                      return (
+                        <>
+                          <span className="whitespace-nowrap">
+                            {openQuote}
+                            {firstWord}
+                          </span>
+                          {middle}
+                          <span className="whitespace-nowrap">
+                            {lastWord}
+                            {closeQuote}
+                          </span>
+                        </>
+                      );
+                    })()}
                   </h2>
                 </div>
               )}
@@ -550,7 +586,7 @@ export function AuthGateScreen() {
                   >
                     {/* Subtle ambient glass glow ring */}
                     <span className="pointer-events-none absolute -inset-1 rounded-full bg-accent/10 opacity-0 blur-sm transition-opacity duration-300 group-hover:opacity-100" />
-                    <Fingerprint className="relative z-10 h-6 w-6 sm:h-7 sm:w-7 text-accent transition-transform duration-300 group-hover:scale-110" />
+                    <BiometricIcon className="relative z-10 h-6 w-6 sm:h-7 sm:w-7 text-accent transition-transform duration-300 group-hover:scale-110" />
                   </button>
 
                   {/* Elegant Floating Tooltip */}

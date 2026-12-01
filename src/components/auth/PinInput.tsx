@@ -86,10 +86,10 @@ export function PinInput({
   };
 
   return (
-    <div className="relative inline-flex items-center justify-center">
+    <div className="relative flex max-w-full flex-col items-center justify-center sm:inline-flex sm:flex-row">
       <div
         onClick={handleContainerClick}
-        className={`relative flex items-center justify-center gap-2 sm:gap-2.5 py-1 cursor-pointer select-none ${
+        className={`relative flex max-w-full items-center justify-center gap-1.5 sm:gap-2.5 py-1 cursor-pointer select-none ${
           hasError ? 'animate-shake' : ''
         }`}
       >
@@ -111,7 +111,7 @@ export function PinInput({
           disabled={disabled}
           autoFocus={autoFocus}
           autoComplete="one-time-code"
-          className="absolute inset-0 h-full w-full opacity-0 cursor-pointer pointer-events-auto"
+          className="absolute inset-0 h-full w-full text-base opacity-0 cursor-pointer pointer-events-auto"
           aria-label="6-digit PIN"
         />
 
@@ -124,7 +124,7 @@ export function PinInput({
           return (
             <div
               key={index}
-              className={`flex aspect-square h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 ${
+              className={`flex aspect-square h-[clamp(2.25rem,11vw,3rem)] w-[clamp(2.25rem,11vw,3rem)] sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 ${
                 hasError
                   ? 'border-danger bg-danger/5 text-danger'
                   : isCurrent
@@ -161,7 +161,7 @@ export function PinInput({
           }}
           disabled={disabled}
           tabIndex={-1}
-          className="absolute -right-10 sm:-right-11 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40"
+          className="mt-2 sm:mt-0 sm:absolute sm:-right-11 sm:top-1/2 sm:-translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40"
           title={isMasked ? 'Show entered PIN numbers' : 'Hide PIN numbers'}
           aria-label={isMasked ? 'Show entered PIN numbers' : 'Hide PIN numbers'}
         >

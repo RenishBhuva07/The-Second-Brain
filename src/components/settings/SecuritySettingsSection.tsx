@@ -16,6 +16,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { PinInput } from '@/components/auth/PinInput';
+import { BiometricIcon } from '@/components/auth/BiometricIcon';
 import { SettingCard } from '@/components/settings/SettingCard';
 
 export function SecuritySettingsSection() {
@@ -231,7 +232,7 @@ export function SecuritySettingsSection() {
                     {isEnrollingPasskey ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
                     ) : (
-                      <Fingerprint className="h-3.5 w-3.5" />
+                      <BiometricIcon className="h-3.5 w-3.5" />
                     )}
                     <span>Enroll Device</span>
                   </button>
