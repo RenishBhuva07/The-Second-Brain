@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './client.ts';
-import type { Database } from '../../types/database.ts';
+import type { Database, Json } from '../../types/database.ts';
 import type { NoteTombstone, StoredUserNote } from '../../types/content.ts';
+import { parseMarkdownToStructuredBlocks } from '../mdxConverter.ts';
 import { getNotesDb, type INotesDb } from '../notesIndexedDb.ts';
 import { loadStoredFavorites } from '../favorites.ts';
 import { getReadingProgress } from '../readingProgress.ts';
@@ -622,7 +623,9 @@ export async function executeMigration(
         featured: Boolean(note.meta.featured),
         order_index: note.meta.order ?? null,
         related_slugs: note.meta.related || [],
-        content_blocks: [],
+        content_blocks: (note.contentBlocks && note.contentBlocks.length > 0
+          ? note.contentBlocks
+          : parseMarkdownToStructuredBlocks(note.content || '')) as unknown as Json,
         plain_text: note.plainText || '',
         code_examples: note.codeExamples || 0,
         toc: (note.toc || []) as any,
@@ -679,7 +682,9 @@ export async function executeMigration(
         featured: Boolean(override.meta.featured),
         order_index: override.meta.order ?? null,
         related_slugs: override.meta.related || [],
-        content_blocks: [],
+        content_blocks: (override.contentBlocks && override.contentBlocks.length > 0
+          ? override.contentBlocks
+          : parseMarkdownToStructuredBlocks(override.content || '')) as unknown as Json,
         plain_text: override.plainText || '',
         code_examples: override.codeExamples || 0,
         toc: (override.toc || []) as any,

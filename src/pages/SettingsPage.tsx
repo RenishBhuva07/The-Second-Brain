@@ -267,6 +267,23 @@ export function SettingsPage() {
               ]}
             />
           </SettingCard>
+
+          <SettingCard
+            title="Single-key navigation"
+            description="Press D, A, B, F, R, C, or S outside inputs and editors to jump between sections."
+          >
+            <SegmentedControl
+              label="Single-key navigation"
+              value={settings.singleKeyNavigation ? 'enabled' : 'disabled'}
+              onChange={(value: 'enabled' | 'disabled') =>
+                updateSettings({ singleKeyNavigation: value === 'enabled' })
+              }
+              options={[
+                { value: 'enabled' as const, label: 'Enabled' },
+                { value: 'disabled' as const, label: 'Disabled' },
+              ]}
+            />
+          </SettingCard>
         </SettingGroup>
 
         <SettingGroup label="Data & Library">

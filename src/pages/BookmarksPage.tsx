@@ -55,6 +55,7 @@ export function BookmarksPage() {
               onToggleBookmark={toggleBookmark}
               favorited={isFavorited(topic.meta.slug)}
               onToggleFavorite={toggleFavorite}
+              watermark="bookmark"
             />
           ))}
         </div>

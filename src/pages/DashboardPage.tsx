@@ -14,8 +14,9 @@ import {
   Sunset,
 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { KeyboardShortcut } from '@/components/ui/KeyboardShortcut';
+import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { TopicCard } from '@/components/notes/TopicCard';
-import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
@@ -23,15 +24,17 @@ import { useRevision } from '@/context/RevisionContext';
 import { useSearch } from '@/context/SearchContext';
 import { RevisionOverview } from '@/components/revision/RevisionOverview';
 import { formatRelativeTime } from '@/lib/format';
-import {
-  calculateLibraryReadingStats,
-  getCategoryReadingProgress,
-} from '@/lib/readingProgress';
+import { calculateLibraryReadingStats } from '@/lib/readingProgress';
+import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
 import type { Topic } from '@/types/content';
 import { MasteryHud } from '@/components/dashboard/MasteryHud';
+import { TodaysFocus } from '@/components/dashboard/TodaysFocus';
+import { LearningActivity } from '@/components/dashboard/LearningActivity';
+import { NeuralKnowledgeGraph } from '@/components/dashboard/NeuralKnowledgeGraph';
 import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
 import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
 import { CategoryMasteryList } from '@/components/dashboard/CategoryMasteryList';
+import { NeuralConsciousnessBackground } from '@/components/dashboard/NeuralConsciousnessBackground';
 
 interface GreetingFlowInfo {
   greeting: string;
@@ -127,9 +130,7 @@ export function DashboardPage() {
   }, [notes, readingProgress]);
 
   // Memoized category reading progress
-  const categoryProgress = useMemo(() => {
-    return categories.map((cat) => getCategoryReadingProgress(cat, notes, readingProgress));
-  }, [notes, readingProgress]);
+  const categoryProgress = useCategoryReadingProgress();
 
   // Recent reading entries with memoized lookup
   const continueLearning = useMemo(() => {
@@ -197,7 +198,9 @@ export function DashboardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl pb-16">
+    <>
+      <NeuralConsciousnessBackground />
+      <div className="relative z-10 mx-auto max-w-7xl pb-16">
       {/* Page Header */}
       <PageHeader
         eyebrow={
@@ -237,31 +240,29 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={openSearch}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-muted shadow-soft transition hover:border-accent/40 hover:text-ink"
+              className="box-border inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-sm font-medium leading-none text-muted shadow-soft transition hover:border-accent/40 hover:text-ink"
             >
-              <Search className="h-4 w-4 text-muted" />
+              <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
               <span>Search</span>
-              <kbd className="hidden sm:inline-block rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
-                ⌘F
-              </kbd>
+              <KeyboardShortcut keys={['mod', 'F']} className="hidden sm:inline-flex" />
             </button>
 
             <button
               type="button"
               onClick={handleRandomTopic}
               title="Jump to a random topic"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink shadow-soft transition hover:border-accent/40 hover:text-accent"
+              className="box-border inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-medium leading-none text-ink shadow-soft transition hover:border-accent/40 hover:text-accent"
             >
-              <Shuffle className="h-4 w-4" />
+              <Shuffle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Surprise Note</span>
             </button>
 
             <Link
               to="/notes"
-              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-canvas shadow-soft transition hover:opacity-90 active:scale-95"
+              className="box-border inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-transparent bg-accent px-4 text-sm font-semibold leading-none text-canvas shadow-soft transition hover:opacity-90 active:scale-95"
             >
               <span>Browse All</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Link>
           </div>
         }
@@ -274,6 +275,9 @@ export function DashboardPage() {
         totalBookmarks={bookmarks.length}
         totalRevisions={overviewStats.totalRevisions}
       />
+
+      {/* Phase 1: Today's Focus */}
+      <TodaysFocus />
 
       {/* 2-Column Command Center Layout */}
       <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -324,10 +328,8 @@ export function DashboardPage() {
                     to={`/notes/${topic.meta.slug}`}
                     className="group rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                      {categories.find((c) => c.slug === topic.meta.category)?.title}
-                    </p>
-                    <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
+                    <CategoryBadge category={topic.meta.category} />
+                    <p className="mt-2.5 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
                       {topic.meta.title}
                     </p>
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">
@@ -352,6 +354,9 @@ export function DashboardPage() {
           <section aria-label="Revision mastery overview">
             <RevisionOverview stats={overviewStats} />
           </section>
+
+          {/* Phase 2: Learning Activity Heatmap */}
+          <LearningActivity />
 
           {/* 4. Recently Added Topics */}
           <section aria-labelledby="recently-added-heading">
@@ -452,6 +457,10 @@ export function DashboardPage() {
           </div>
         </div>
       </div>
-    </div>
+
+      {/* Phase 3: Neural Knowledge Graph Preview */}
+      <NeuralKnowledgeGraph />
+      </div>
+    </>
   );
 }

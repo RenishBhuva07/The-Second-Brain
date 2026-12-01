@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { supabase } from './client.ts';
+import { isSupabaseConfigured, supabase } from './client.ts';
 import type { Database } from '../../types/database.ts';
 import type { Settings } from '../../context/SettingsContext.tsx';
 import type { RecentView } from '../../context/UserDataContext.tsx';
@@ -118,6 +118,7 @@ let currentSessionUserId: string | null = null;
 export function setActiveSyncSession(userId: string | null): void {
   currentSessionEpoch += 1;
   currentSessionUserId = userId;
+  notifySyncStatusChange();
 }
 
 /**
@@ -126,6 +127,11 @@ export function setActiveSyncSession(userId: string | null): void {
 export function invalidateSyncSession(): void {
   currentSessionEpoch += 1;
   currentSessionUserId = null;
+  globalSyncStatus = 'synced';
+  inFlightCount = 0;
+  lastSyncedAt = null;
+  lastSyncError = null;
+  notifySyncStatusChange();
 }
 
 /**
@@ -139,21 +145,98 @@ export function getCurrentSyncSession(): { epoch: number; userId: string | null 
 // SYNC STATUS & REACTIVE NOTIFICATIONS
 // ============================================================================
 
-export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'error';
+export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline' | 'error';
 
-let globalSyncStatus: SyncStatus = 'synced';
+export interface SyncStatusDetails {
+  status: SyncStatus;
+  hasConfirmedSync: boolean;
+  lastSyncedAt: number | null;
+  pendingCount: number;
+  errorMessage: string | null;
+  isOffline: boolean;
+  isConfigured: boolean;
+  isSyncEnabled: boolean;
+  isAuthenticated: boolean;
+}
+
+let globalSyncStatus: 'synced' | 'error' = 'synced';
 const syncStatusListeners = new Set<(status: SyncStatus) => void>();
+const syncDetailsListeners = new Set<(details: SyncStatusDetails) => void>();
 let inFlightCount = 0;
+let lastSyncedAt: number | null = null;
+let lastSyncError: string | null = null;
+const externalPendingCounts = new Map<string, number>();
+
+export function updateExternalPendingCount(source: string, count: number): void {
+  const safeCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  if (safeCount === 0) {
+    externalPendingCounts.delete(source);
+  } else {
+    externalPendingCounts.set(source, safeCount);
+  }
+  notifySyncStatusChange();
+}
+
+function computeTotalPendingCount(): number {
+  let count = unsynchronizedQueue.length;
+  count += progressPendingPayloads.size;
+  if (settingsPendingPayload) count += 1;
+  for (const ext of externalPendingCounts.values()) {
+    count += ext;
+  }
+  return count;
+}
+
+function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+export function getSyncStatusDetails(): SyncStatusDetails {
+  const isOffline = isBrowserOffline();
+  const isConfigured = isSupabaseConfigured();
+  const isSyncEnabled = isPersonalDataSyncEnabled();
+  const isAuthenticated = Boolean(currentSessionUserId);
+  const pendingCount = computeTotalPendingCount();
+  const hasConfirmedSync = lastSyncedAt !== null;
+
+  let status: SyncStatus;
+  if (isOffline) {
+    status = 'offline';
+  } else if (inFlightCount > 0) {
+    status = 'syncing';
+  } else if (globalSyncStatus === 'error' || lastSyncError !== null) {
+    status = 'error';
+  } else if (pendingCount > 0) {
+    status = 'pending';
+  } else if (hasConfirmedSync) {
+    status = 'synced';
+  } else {
+    status = 'offline';
+  }
+
+  return {
+    status,
+    hasConfirmedSync,
+    lastSyncedAt,
+    pendingCount,
+    errorMessage: lastSyncError,
+    isOffline,
+    isConfigured,
+    isSyncEnabled,
+    isAuthenticated,
+  };
+}
 
 export function getSyncStatus(): SyncStatus {
-  if (globalSyncStatus === 'error') return 'error';
-  if (unsynchronizedQueue.length > 0) return 'pending';
-  if (inFlightCount > 0) return 'syncing';
-  return 'synced';
+  return getSyncStatusDetails().status;
 }
 
 export function getSyncStatusSnapshot(): SyncStatus {
   return getSyncStatus();
+}
+
+export function getSyncStatusDetailsSnapshot(): SyncStatusDetails {
+  return getSyncStatusDetails();
 }
 
 export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () => void {
@@ -164,11 +247,26 @@ export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () 
   };
 }
 
+export function subscribeSyncStatusDetails(listener: (details: SyncStatusDetails) => void): () => void {
+  syncDetailsListeners.add(listener);
+  listener(getSyncStatusDetails());
+  return () => {
+    syncDetailsListeners.delete(listener);
+  };
+}
+
 function notifySyncStatusChange(): void {
-  const current = getSyncStatus();
+  const details = getSyncStatusDetails();
   for (const listener of syncStatusListeners) {
     try {
-      listener(current);
+      listener(details.status);
+    } catch {
+      // Ignore listener error
+    }
+  }
+  for (const listener of syncDetailsListeners) {
+    try {
+      listener(details);
     } catch {
       // Ignore listener error
     }
@@ -180,12 +278,30 @@ export function beginSyncOperation(): void {
   notifySyncStatusChange();
 }
 
-export function endSyncOperation(failed = false, isPermanentError = false): void {
+export function endSyncOperation(
+  failed = false,
+  isPermanentError = false,
+  errorMessage?: string | null,
+  recordSuccess = true
+): void {
   inFlightCount = Math.max(0, inFlightCount - 1);
-  if (isPermanentError) {
-    globalSyncStatus = 'error';
-  } else if (!failed && unsynchronizedQueue.length === 0) {
-    globalSyncStatus = 'synced';
+  if (failed || isPermanentError) {
+    if (errorMessage) {
+      lastSyncError = errorMessage;
+    } else if (!lastSyncError) {
+      lastSyncError = 'Failed to synchronize changes with Supabase.';
+    }
+    if (isPermanentError || !isBrowserOffline()) {
+      globalSyncStatus = 'error';
+    }
+  } else {
+    if (recordSuccess) {
+      lastSyncedAt = Date.now();
+      lastSyncError = null;
+      globalSyncStatus = 'synced';
+    } else if (unsynchronizedQueue.length === 0) {
+      globalSyncStatus = 'synced';
+    }
   }
   notifySyncStatusChange();
 }
@@ -368,14 +484,18 @@ export async function retryUnsynchronizedOperations(
   }
 }
 
-// Auto-retry on browser online event
+// Auto-retry on browser online event and refresh sync status on connectivity transitions
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
+    notifySyncStatusChange();
     if (isPersonalDataSyncEnabled()) {
       retryUnsynchronizedOperations().catch((err) =>
         console.warn('[PersonalDataService] Auto-retry on online failed:', err)
       );
     }
+  });
+  window.addEventListener('offline', () => {
+    notifySyncStatusChange();
   });
 }
 
@@ -501,6 +621,7 @@ export function cancelPendingSyncOperations(): void {
   }
   settingsPendingPayload = null;
   settingsInFlight = null;
+  notifySyncStatusChange();
 }
 
 // ============================================================================
@@ -512,6 +633,7 @@ export async function fetchRemoteFavorites(
   client: SupabaseClient<Database> = supabase
 ): Promise<string[]> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_favorites')
@@ -521,17 +643,21 @@ export async function fetchRemoteFavorites(
 
     // Guard against stale response from a prior session
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return [];
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote favorites:', error.message);
+      endSyncOperation(true, false, error.message);
       return [];
     }
 
+    endSyncOperation(false);
     return (data || []).map((row) => row.slug);
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_favorites:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch favorites');
     return [];
   }
 }
@@ -558,7 +684,7 @@ export async function upsertRemoteFavorite(
     if (error) {
       console.warn('[PersonalDataService] Failed to upsert remote favorite:', error.message);
       queueFailedOperation('favorite_upsert', userId, { slug, noteId });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
       return false;
     }
     endSyncOperation(false);
@@ -566,7 +692,7 @@ export async function upsertRemoteFavorite(
   } catch (err) {
     console.warn('[PersonalDataService] Error saving remote favorite:', err);
     queueFailedOperation('favorite_upsert', userId, { slug, noteId });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save favorite');
     return false;
   }
 }
@@ -588,7 +714,7 @@ export async function deleteRemoteFavorite(
     if (error) {
       console.warn('[PersonalDataService] Failed to delete remote favorite:', error.message);
       queueFailedOperation('favorite_delete', userId, { slug });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
       return false;
     }
     endSyncOperation(false);
@@ -596,7 +722,7 @@ export async function deleteRemoteFavorite(
   } catch (err) {
     console.warn('[PersonalDataService] Error deleting remote favorite:', err);
     queueFailedOperation('favorite_delete', userId, { slug });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to delete favorite');
     return false;
   }
 }
@@ -632,6 +758,7 @@ export async function fetchRemoteBookmarks(
   client: SupabaseClient<Database> = supabase
 ): Promise<string[]> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_bookmarks')
@@ -640,17 +767,21 @@ export async function fetchRemoteBookmarks(
       .order('created_at', { ascending: false });
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return [];
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote bookmarks:', error.message);
+      endSyncOperation(true, false, error.message);
       return [];
     }
 
+    endSyncOperation(false);
     return (data || []).map((row) => row.slug);
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_bookmarks:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch bookmarks');
     return [];
   }
 }
@@ -677,7 +808,7 @@ export async function upsertRemoteBookmark(
     if (error) {
       console.warn('[PersonalDataService] Failed to upsert remote bookmark:', error.message);
       queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
       return false;
     }
     endSyncOperation(false);
@@ -685,7 +816,7 @@ export async function upsertRemoteBookmark(
   } catch (err) {
     console.warn('[PersonalDataService] Error saving remote bookmark:', err);
     queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save bookmark');
     return false;
   }
 }
@@ -707,7 +838,7 @@ export async function deleteRemoteBookmark(
     if (error) {
       console.warn('[PersonalDataService] Failed to delete remote bookmark:', error.message);
       queueFailedOperation('bookmark_delete', userId, { slug });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
       return false;
     }
     endSyncOperation(false);
@@ -715,7 +846,7 @@ export async function deleteRemoteBookmark(
   } catch (err) {
     console.warn('[PersonalDataService] Error deleting remote bookmark:', err);
     queueFailedOperation('bookmark_delete', userId, { slug });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to delete bookmark');
     return false;
   }
 }
@@ -732,6 +863,7 @@ export async function fetchRemoteRecentViews(
   client: SupabaseClient<Database> = supabase
 ): Promise<RecentView[]> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_recent_views')
@@ -741,14 +873,17 @@ export async function fetchRemoteRecentViews(
       .limit(limit);
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return [];
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote recent views:', error.message);
+      endSyncOperation(true, false, error.message);
       return [];
     }
 
+    endSyncOperation(false);
     return (data || []).map((row) => ({
       slug: row.slug,
       viewedAt: new Date(row.viewed_at).getTime(),
@@ -756,6 +891,7 @@ export async function fetchRemoteRecentViews(
     }));
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_recent_views:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch recent views');
     return [];
   }
 }
@@ -834,6 +970,7 @@ export async function fetchRemoteReadingProgress(
   client: SupabaseClient<Database> = supabase
 ): Promise<Record<string, number>> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_reading_progress')
@@ -841,11 +978,13 @@ export async function fetchRemoteReadingProgress(
       .eq('user_id', userId);
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return {};
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote reading progress:', error.message);
+      endSyncOperation(true, false, error.message);
       return {};
     }
 
@@ -853,9 +992,11 @@ export async function fetchRemoteReadingProgress(
     for (const row of data || []) {
       result[row.slug] = Number(row.progress);
     }
+    endSyncOperation(false);
     return result;
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_reading_progress:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch reading progress');
     return {};
   }
 }
@@ -886,14 +1027,14 @@ async function executeUpsertReadingProgress(
     if (error) {
       console.warn('[PersonalDataService] Failed to save reading progress:', error.message);
       queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
     } else {
       endSyncOperation(false);
     }
   } catch (err) {
     console.warn('[PersonalDataService] Error saving reading progress:', err);
     queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save reading progress');
   }
 }
 
@@ -908,6 +1049,7 @@ export function queueDebouncedReadingProgress(
   if (!userId || !slug) return;
 
   progressPendingPayloads.set(slug, { userId, slug, progress, noteId });
+  notifySyncStatusChange();
 
   const existingTimer = progressDebounceTimers.get(slug);
   if (existingTimer) {
@@ -976,6 +1118,7 @@ export async function fetchRemoteStudyReviews(
   client: SupabaseClient<Database> = supabase
 ): Promise<RevisionStore> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_study_reviews')
@@ -984,11 +1127,13 @@ export async function fetchRemoteStudyReviews(
       .order('revised_at', { ascending: false });
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return {};
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote study reviews:', error.message);
+      endSyncOperation(true, false, error.message);
       return {};
     }
 
@@ -1016,9 +1161,11 @@ export async function fetchRemoteStudyReviews(
       store[slug].sort((a, b) => b.revisedAt - a.revisedAt);
     }
 
+    endSyncOperation(false);
     return store;
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_study_reviews:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch study reviews');
     return {};
   }
 }
@@ -1047,7 +1194,7 @@ export async function upsertRemoteStudyReview(
     if (error) {
       console.warn('[PersonalDataService] Failed to upsert remote study review:', error.message);
       queueFailedOperation('study_review_upsert', userId, { record });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
       return false;
     }
     endSyncOperation(false);
@@ -1055,7 +1202,7 @@ export async function upsertRemoteStudyReview(
   } catch (err) {
     console.warn('[PersonalDataService] Error saving study review:', err);
     queueFailedOperation('study_review_upsert', userId, { record });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save study review');
     return false;
   }
 }
@@ -1128,6 +1275,7 @@ export async function fetchRemoteUserSettings(
   client: SupabaseClient<Database> = supabase
 ): Promise<RemoteSettingsData | null> {
   const session = getCurrentSyncSession();
+  beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_settings')
@@ -1136,14 +1284,17 @@ export async function fetchRemoteUserSettings(
       .maybeSingle();
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      endSyncOperation(false, false, null, false);
       return null;
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote user settings:', error.message);
+      endSyncOperation(true, false, error.message);
       return null;
     }
 
+    endSyncOperation(false);
     if (!data) return null;
 
     return {
@@ -1161,6 +1312,7 @@ export async function fetchRemoteUserSettings(
     };
   } catch (err) {
     console.warn('[PersonalDataService] Error querying user_settings:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch user settings');
     return null;
   }
 }
@@ -1196,14 +1348,14 @@ async function executeUpsertUserSettings(
     if (error) {
       console.warn('[PersonalDataService] Failed to save user settings:', error.message);
       queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });
-      endSyncOperation(true);
+      endSyncOperation(true, false, error.message);
     } else {
       endSyncOperation(false);
     }
   } catch (err) {
     console.warn('[PersonalDataService] Error saving user settings:', err);
     queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });
-    endSyncOperation(true);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save user settings');
   }
 }
 
@@ -1217,6 +1369,7 @@ export function queueDebouncedUserSettings(
   if (!userId) return;
 
   settingsPendingPayload = { userId, settings, sidebarExpandedCategories };
+  notifySyncStatusChange();
 
   if (settingsDebounceTimer) {
     clearTimeout(settingsDebounceTimer);

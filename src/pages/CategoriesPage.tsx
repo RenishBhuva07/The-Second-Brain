@@ -1,15 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, FolderTree, Layers } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { categories } from '@/data/categories';
-import { useNotes } from '@/context/NotesContext';
+import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
 
 export function CategoriesPage() {
-  const { getNotesForCategory } = useNotes();
+  const categoryProgress = useCategoryReadingProgress();
+
+  const progressBySlug = useMemo(
+    () => new Map(categoryProgress.map((item) => [item.categorySlug, item])),
+    [categoryProgress]
+  );
+
   useEffect(() => {
     document.title = 'Categories · The Second Brain';
   }, []);
+
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
@@ -19,38 +27,79 @@ export function CategoriesPage() {
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {categories.map((category) => {
-          const topics = getNotesForCategory(category.slug);
+          const progress = progressBySlug.get(category.slug);
+          const totalTopics = progress?.totalTopics ?? 0;
+          const completedTopics = progress?.completedTopics ?? 0;
+          const percent = progress?.percent ?? 0;
+
           return (
             <Link
               key={category.slug}
               to={`/categories/${category.slug}`}
-              className="group rounded-2xl border border-line bg-surface p-6 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface p-6 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
             >
-              <div className="flex items-start justify-between">
-                <span
-                  className="inline-flex rounded-xl p-3"
-                  style={{ backgroundColor: `${category.accent}1f`, color: category.accent }}
-                >
-                  <category.icon className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <ArrowRight
-                  className="h-5 w-5 text-muted transition group-hover:translate-x-1 group-hover:text-accent"
-                  aria-hidden="true"
-                />
+              <CategoryWatermark icon={category.icon} accent={category.accent} variant="browse" />
+
+              <div className="relative z-10">
+                <div className="flex items-start justify-between">
+                  <span
+                    className="inline-flex rounded-xl p-3"
+                    style={{ backgroundColor: `${category.accent}1f`, color: category.accent }}
+                  >
+                    <category.icon className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <ArrowRight
+                    className="h-5 w-5 text-muted transition group-hover:translate-x-1 group-hover:text-accent"
+                    aria-hidden="true"
+                  />
+                </div>
+                <h2 className="mt-4 text-lg font-semibold text-ink transition-colors group-hover:text-accent">
+                  {category.title}
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted">{category.description}</p>
               </div>
-              <h2 className="mt-4 text-lg font-semibold text-ink transition-colors group-hover:text-accent">{category.title}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted">{category.description}</p>
-              <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted">
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                {topics.length} {topics.length === 1 ? 'topic' : 'topics'}
-                {category.subcategories.length > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <FolderTree className="h-3.5 w-3.5" aria-hidden="true" />
-                    {category.subcategories.length} subcategories
-                  </>
-                )}
-              </p>
+
+              <div className="relative z-10 mt-4">
+                <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted">
+                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {totalTopics} {totalTopics === 1 ? 'topic' : 'topics'}
+                  </span>
+                  {category.subcategories.length > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <FolderTree className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{category.subcategories.length} subcategories</span>
+                    </>
+                  )}
+                </p>
+
+                <div className="mt-3.5 border-t border-line/70 pt-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-muted">Reading progress</span>
+                    <span className="font-semibold tabular-nums text-ink">{percent}%</span>
+                  </div>
+                  <div
+                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
+                    role="progressbar"
+                    aria-label={`${category.title} reading progress`}
+                    aria-valuenow={percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-500 ease-out"
+                      style={{
+                        width: `${percent}%`,
+                        backgroundColor: category.accent,
+                      }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-muted">
+                    {completedTopics} of {totalTopics} {totalTopics === 1 ? 'topic' : 'topics'} completed
+                  </p>
+                </div>
+              </div>
             </Link>
           );
         })}

@@ -1,11 +1,13 @@
-import { Navigate, useParams, Link } from 'react-router-dom';
+import { Navigate, useLocation, useParams, Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Pencil, Star, Tag, Trash2 } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/PageHeader';
 import { NoteBody } from '@/components/content/NoteBody';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
+import { LinkedFromSection } from '@/components/notes/LinkedFromSection';
 import { TableOfContents, useActiveHeading, useTableOfContents } from '@/components/notes/TableOfContents';
 import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgress';
+import { useReadingActivityTracker } from '@/hooks/useReadingActivityTracker';
 import { getCategory } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
@@ -29,12 +31,24 @@ export function TopicPage() {
 }
 
 function TopicView({ slug }: { slug: string }) {
-  const { getNoteBySlug, getAdjacentNotes } = useNotes();
+  const location = useLocation();
+  const revealTabId = (location.state as { revealTabId?: string } | null)?.revealTabId;
+  const { getNoteBySlug, getAdjacentNotes, getBacklinks } = useNotes();
   const topic = getNoteBySlug(slug)!;
-  const { isBookmarked, toggleBookmark, recordView, saveProgress } = useUserData();
+  const backlinks = getBacklinks(topic.id);
+  const { isBookmarked, toggleBookmark, recordView, saveProgress, getProgress, isSyncing: isUserDataSyncing } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
   const progress = useReadingProgress();
+
+  useReadingActivityTracker({
+    noteId: topic.id,
+    slug,
+    noteTitle: topic.meta.title,
+    progress,
+    persistedProgress: getProgress(slug),
+    isUserDataSyncing,
+  });
   const category = getCategory(topic.meta.category);
   const { previous, next } = getAdjacentNotes(slug);
   const bookmarked = isBookmarked(slug);
@@ -187,7 +201,9 @@ function TopicView({ slug }: { slug: string }) {
             </div>
           </header>
 
-          <NoteBody note={topic} />
+          <NoteBody note={topic} revealTabId={revealTabId} />
+
+          <LinkedFromSection backlinks={backlinks} />
 
           <RevisionHistoryModal
             isOpen={historyModalOpen}
