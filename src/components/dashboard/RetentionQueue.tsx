@@ -51,8 +51,8 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
             <Brain className="h-4 w-4" />
           </span>
           <div>
-            <h3 className="font-bold text-ink">Spaced Repetition Queue</h3>
-            <p className="text-xs text-muted">Active recall prompts to solidify retention</p>
+            <h3 className="font-bold text-ink">Revision Queue</h3>
+            <p className="text-xs text-muted">Revision prompts to solidify retention</p>
           </div>
         </div>
 
@@ -70,7 +70,7 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
           </div>
           <p className="font-semibold text-ink text-sm">Retention in top shape!</p>
           <p className="mt-1 text-xs text-muted max-w-xs mx-auto">
-            You have no pending revisions due today. Keep reading notes to build your spaced repetition queue.
+            You have no pending revisions due today. Keep reading notes to build your revision queue.
           </p>
         </div>
       ) : (
@@ -85,57 +85,62 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
             return (
               <div
                 key={item.topicSlug}
-                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5 transition-all hover:border-accent/40 hover:shadow-soft"
+                className="group relative flex flex-col justify-between gap-2.5 rounded-2xl border border-line bg-surface p-4 transition-all duration-200 hover:border-accent/40 hover:shadow-soft"
               >
-                <div className="flex items-start gap-3 min-w-0">
-                  <span
-                    className="mt-1 h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: category?.accent ?? '#8067F5' }}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Link
-                        to={`/notes/${item.topicSlug}`}
-                        className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent"
-                      >
-                        {topic.meta.title}
-                      </Link>
-                      {item.revisionCount > 0 && (
-                        <RevisionBadge count={item.revisionCount} size="xs" />
-                      )}
-                    </div>
-                    <div className="mt-1 flex items-center gap-2">
-                      {item.urgency === 'overdue' && (
-                        <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                          <AlertCircle className="h-3 w-3" />
-                          {item.daysOverdue}d overdue
-                        </span>
-                      )}
-                      {item.urgency === 'due_today' && (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                          <CalendarCheck className="h-3 w-3" />
-                          Due today
-                        </span>
-                      )}
-                      {item.urgency === 'upcoming' && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          <Clock className="h-3 w-3" />
-                          In {Math.abs(item.daysOverdue)}d
-                        </span>
-                      )}
-                      <span className="text-xs text-muted truncate">
-                        {category?.title}
-                      </span>
-                    </div>
+                {/* Top Row: Category Identity & Revision Count Badge */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: category?.accent ?? '#8067F5' }}
+                    />
+                    <span className="text-xs font-medium text-muted truncate">
+                      {category?.title}
+                    </span>
                   </div>
+
+                  {item.revisionCount > 0 && (
+                    <RevisionBadge count={item.revisionCount} size="xs" />
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 sm:self-center">
+                {/* Main Topic Title - Multi-line readability */}
+                <Link
+                  to={`/notes/${item.topicSlug}`}
+                  className="font-semibold text-sm text-ink leading-snug transition-colors group-hover:text-accent line-clamp-2"
+                >
+                  {topic.meta.title}
+                </Link>
+
+                {/* Bottom Row: Urgency Status Badge & Quick Action */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-line/40">
+                  <div className="flex items-center gap-1.5">
+                    {item.urgency === 'overdue' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                        <AlertCircle className="h-3 w-3" />
+                        {item.daysOverdue}d overdue
+                      </span>
+                    )}
+                    {item.urgency === 'due_today' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                        <CalendarCheck className="h-3 w-3" />
+                        Due today
+                      </span>
+                    )}
+                    {item.urgency === 'upcoming' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <Clock className="h-3 w-3" />
+                        In {Math.abs(item.daysOverdue)}d
+                      </span>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={(e) => handleRevise(item.topicSlug, e)}
                     disabled={isRevising}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:opacity-50"
+                    title="Mark as Revised"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:opacity-50"
                   >
                     {isRevising ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
@@ -144,7 +149,7 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
                     ) : (
                       <RotateCcw className="h-3.5 w-3.5 text-accent" />
                     )}
-                    <span>{isSuccess ? 'Revised!' : 'Recall'}</span>
+                    <span>{isSuccess ? 'Revised!' : 'Mark as Revised'}</span>
                   </button>
                 </div>
               </div>

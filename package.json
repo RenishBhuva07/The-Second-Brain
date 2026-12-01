@@ -9,9 +9,10 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "pretest": "./node_modules/.bin/esbuild test/renderingCompatibility.test.ts --bundle --platform=node --format=esm --external:react --external:react-dom --external:mermaid --loader:.css=empty --alias:@=./src --jsx=automatic --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=test/renderingCompatibility.test.mjs",
-    "test": "node --test --experimental-strip-types test/favorites.test.ts test/repository.test.ts test/search.test.ts test/dynamicMarkdown.test.ts test/crudWorkflow.test.ts test/integrationRegression.test.ts test/editorPerformance.test.ts test/supabaseClient.test.ts test/mdxMigrationRegression.test.ts test/supabaseContentValidation.test.ts test/supabaseRepositoryIntegration.test.ts test/renderingCompatibility.test.mjs",
+    "test": "node --test --experimental-strip-types test/favorites.test.ts test/personalDataSync.test.ts test/migrationService.test.ts test/supabasePersonalNoteRepository.test.ts test/repository.test.ts test/search.test.ts test/dynamicMarkdown.test.ts test/crudWorkflow.test.ts test/integrationRegression.test.ts test/editorPerformance.test.ts test/supabaseClient.test.ts test/mdxMigrationRegression.test.ts test/supabaseContentValidation.test.ts test/supabaseRepositoryIntegration.test.ts test/renderingCompatibility.test.mjs",
     "import:canonical": "node --experimental-strip-types scripts/importCanonicalNotes.ts",
     "validate:supabase": "node --experimental-strip-types scripts/validateSupabaseCanonicalContent.ts",
+    "init:pin": "node --experimental-strip-types scripts/initOwnerPin.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
@@ -31,12 +32,14 @@
   "devDependencies": {
     "@eslint/js": "^9.9.1",
     "@mdx-js/rollup": "^3.1.1",
+    "@types/bcryptjs": "^2.4.6",
     "@types/katex": "^0.16.8",
     "@types/prismjs": "^1.26.6",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.18",
+    "bcryptjs": "^3.0.3",
     "eslint": "^9.9.1",
     "eslint-plugin-react-hooks": "^5.1.0-rc.0",
     "eslint-plugin-react-refresh": "^0.4.11",

@@ -56,7 +56,7 @@ export function ResumeHeroCard({
         </h2>
         <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
           Explore foundational mental models across JavaScript, React, System Design, and Algorithms with
-          active recall revision tracking.
+          spaced repetition revision tracking.
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Link
@@ -211,7 +211,7 @@ export function ResumeHeroCard({
           ) : (
             <Brain className="h-4 w-4 text-accent" />
           )}
-          <span>{revisedSuccess ? 'Session Recorded!' : 'Log Active Recall'}</span>
+          <span>{revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}</span>
         </button>
       </div>
     </div>

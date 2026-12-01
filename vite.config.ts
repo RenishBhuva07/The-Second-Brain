@@ -1,14 +1,37 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import mdx from '@mdx-js/rollup';
 import { fileURLToPath, URL } from 'node:url';
 
-export default defineConfig({
+function excludeMdxFromProductionPlugin(): Plugin {
+  return {
+    name: 'exclude-mdx-from-production',
+    enforce: 'pre',
+    apply: 'build',
+    resolveId(id) {
+      const cleanId = id.split('?')[0];
+      if (cleanId.endsWith('.mdx')) {
+        return '\0virtual:empty-mdx';
+      }
+    },
+    load(id) {
+      if (id === '\0virtual:empty-mdx') {
+        return `export default function() { return null; }; export const meta = {};`;
+      }
+    },
+  };
+}
+
+export default defineConfig(({ command }) => ({
   server: {
     host: true,
     port: 5173,
   },
-  plugins: [mdx({ providerImportSource: '@mdx-js/react' }), react()],
+  plugins: [
+    ...(command === 'build' ? [excludeMdxFromProductionPlugin()] : []),
+    mdx({ providerImportSource: '@mdx-js/react' }),
+    react(),
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -46,4 +69,4 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 800,
   },
-});
+}));

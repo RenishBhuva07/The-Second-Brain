@@ -153,22 +153,24 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
   const localEnv = loadEnvLocal();
   const supabaseUrl = process.env.VITE_SUPABASE_URL || localEnv.VITE_SUPABASE_URL;
   const anonKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || localEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || localEnv.SUPABASE_SERVICE_ROLE_KEY;
 
   console.log('='.repeat(80));
   console.log('PHASE 4: COMPREHENSIVE SUPABASE CONTENT & SCHEMA VALIDATION');
   console.log('='.repeat(80));
 
-  if (!supabaseUrl || !anonKey) {
+  if (!supabaseUrl || (!anonKey && !serviceRoleKey)) {
     throw new Error('Missing Supabase configuration in .env.local');
   }
 
-  // 1. Independent Database Query using public anon client (verifies read access via RLS)
-  console.log('\n[Step 1] Independent Database Verification via Anonymous Client...');
-  const publicClient = createClient<Database>(supabaseUrl, anonKey, {
+  // 1. Independent Database Query using client (prefer service role key if available for administrative content validation, as anon access is restricted to owner)
+  console.log('\n[Step 1] Independent Database Verification...');
+  const keyToUse = serviceRoleKey || anonKey;
+  const dbClient = createClient<Database>(supabaseUrl, keyToUse, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: remoteNotes, error: fetchError, count } = await publicClient
+  const { data: remoteNotes, error: fetchError, count } = await dbClient
     .from('canonical_notes')
     .select('*', { count: 'exact' });
 
@@ -630,10 +632,12 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
 
   // 4. Security & RLS Verification
   console.log('\n[Step 4] Security & RLS Enforcement Verification...');
-  // A. Anonymous SELECT: verified above (Step 1 succeeded)
-  // B. Anonymous INSERT: attempt an unauthorized insertion
+  // A. Anonymous client verification: Anonymous client must NOT be able to insert
+  const anonClientForSecurity = createClient<Database>(supabaseUrl, anonKey || '', {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const fakeId = '00000000-0000-0000-0000-000000000000';
-  const { error: insertError } = await publicClient.from('canonical_notes').insert({
+  const { error: insertError } = await anonClientForSecurity.from('canonical_notes').insert({
     id: fakeId,
     slug: 'unauthorized-insert-test',
     title: 'Unauthorized Test',
@@ -653,7 +657,7 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
 
   // C. Anonymous UPDATE: attempt an unauthorized update
   const sampleNote = remoteNotes[0];
-  const { error: updateError } = await publicClient
+  const { error: updateError } = await anonClientForSecurity
     .from('canonical_notes')
     .update({ title: 'Hacked Title' })
     .eq('id', sampleNote.id);

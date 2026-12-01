@@ -98,7 +98,7 @@ export function RevisionHistoryModal({
                 </span>
                 <div>
                   <h2 id="revision-modal-title" className="text-lg font-bold text-ink">
-                    Revision History
+                    Revision Sessions
                   </h2>
                   <p className="line-clamp-1 text-xs text-muted">
                     {topicTitle}
@@ -111,7 +111,7 @@ export function RevisionHistoryModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Close revision history dialog"
+                  aria-label="Close revision sessions dialog"
                   className="rounded-xl p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
                 >
                   <X className="h-5 w-5" />
@@ -128,7 +128,7 @@ export function RevisionHistoryModal({
                   </div>
                   <h3 className="text-sm font-semibold text-ink">No revisions recorded yet</h3>
                   <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
-                    When you complete a review session of "{topicTitle}", click &ldquo;Mark as Revised&rdquo;
+                    When you complete a revision session of "{topicTitle}", click &ldquo;Mark as Revised&rdquo;
                     to track your memory retention and spaced repetition.
                   </p>
                 </div>
@@ -185,7 +185,7 @@ export function RevisionHistoryModal({
                                     </p>
                                   ) : (
                                     <p className="mt-1 text-xs italic text-muted">
-                                      Standard review session recorded.
+                                      Standard revision session recorded.
                                     </p>
                                   )}
                                 </div>

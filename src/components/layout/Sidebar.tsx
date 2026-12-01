@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { categories } from "@/data/categories";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { SyncStatusIndicator } from "@/components/layout/SyncStatusIndicator";
 import type { Category, Topic } from "@/types/content";
 import { useSettings } from "@/context/SettingsContext";
 import { useSearch } from "@/context/SearchContext";
@@ -132,6 +133,7 @@ function SidebarContent({
 }: SidebarContentProps) {
   const { openSearch } = useSearch();
   const { pathname } = useLocation();
+  const { updateSettings } = useSettings();
 
   const isMac =
     typeof navigator !== "undefined" &&
@@ -207,19 +209,23 @@ function SidebarContent({
       lastAutoExpandedTopic.current = activeTopicSlug;
       setExpandedCategory((prev) => {
         if (prev === activeCategorySlug) return prev;
-        writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, [activeCategorySlug]);
+        const nextList = [activeCategorySlug];
+        writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, nextList);
+        updateSettings({ sidebarExpandedCategories: nextList });
         return activeCategorySlug;
       });
     }
-  }, [activeTopicSlug, activeCategorySlug]);
+  }, [activeTopicSlug, activeCategorySlug, updateSettings]);
 
   const toggleCategory = useCallback((slug: string) => {
     setExpandedCategory((prev) => {
       const next = prev === slug ? null : slug;
-      writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, next ? [next] : []);
+      const nextList = next ? [next] : [];
+      writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, nextList);
+      updateSettings({ sidebarExpandedCategories: nextList });
       return next;
     });
-  }, []);
+  }, [updateSettings]);
 
   return (
     <div className="flex h-full flex-col">
@@ -258,14 +264,18 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Search action button */}
-      <div className="px-3 pt-3 pb-2">
+      {/* Search action button + Database sync status */}
+      <div
+        className={`flex items-center gap-2 px-3 pt-3 pb-2 ${
+          collapsed ? "flex-col" : ""
+        }`}
+      >
         <button
           type="button"
           onClick={openSearch}
           aria-label="Search notes"
-          className={`group relative flex w-full items-center gap-2.5 rounded-xl border border-line bg-canvas text-sm text-muted transition hover:border-accent/40 hover:text-ink ${
-            collapsed ? "h-9 justify-center px-0" : "h-9 px-3"
+          className={`group relative flex items-center gap-2.5 rounded-xl border border-line bg-canvas text-sm text-muted transition hover:border-accent/40 hover:text-ink ${
+            collapsed ? "h-9 w-full justify-center px-0" : "h-9 min-w-0 flex-1 px-3"
           }`}
         >
           <Search className="h-4 w-4 shrink-0 transition-colors group-hover:text-ink" aria-hidden="true" />
@@ -281,6 +291,7 @@ function SidebarContent({
             <SidebarTooltip label="Search notes" shortcut={searchShortcut} />
           )}
         </button>
+        <SyncStatusIndicator />
       </div>
 
       {/* Main navigation list */}
@@ -354,7 +365,7 @@ function SidebarContent({
       </nav>
 
       {/* Footer */}
-      <div className="space-y-1 border-t border-line p-3">
+      <div className="space-y-1.5 border-t border-line p-3">
         <NavItem
           to="/settings"
           icon={Settings}

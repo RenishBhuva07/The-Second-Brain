@@ -92,11 +92,11 @@ export function RevisionAction({
         <button
           type="button"
           onClick={onOpenHistory}
-          title="View revision history"
+          title="View revision sessions"
           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-sm font-medium text-muted transition hover:border-accent/40 hover:text-ink active:scale-95"
         >
           <Brain className="h-4 w-4 text-accent" />
-          <span className="hidden sm:inline">Recall History</span>
+          <span className="hidden sm:inline">Revision Sessions</span>
           {revisionCount > 0 && (
             <span className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 px-1.5 py-0.2 text-[11px] font-semibold text-ink">
               {revisionCount}
@@ -127,7 +127,7 @@ export function RevisionAction({
             <textarea
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="What did you focus on or review? (Optional)"
+              placeholder="What did you focus on or revise? (Optional)"
               rows={3}
               className="w-full resize-none rounded-xl border border-line bg-surface-2 p-2.5 text-xs text-ink outline-none transition placeholder:text-muted focus:border-accent focus:bg-surface"
               autoFocus
