@@ -1,6 +1,9 @@
 import { Component, type ReactNode } from 'react';
 import { mdxComponents } from '../components/content/MdxComponents.tsx';
+import { NeuralTabs, type NeuralTabsRenderItem } from '../components/content/NeuralTabs.tsx';
+import { scanNeuralTabsFromLines } from './neuralTabs.ts';
 import { parsePropsString, sanitizeUrl } from './propParser.ts';
+import { createHeadingIdGenerator } from './text.ts';
 
 /**
  * Safe component allowlist mapping to validated MDX components.
@@ -21,8 +24,11 @@ const ALLOWED_COMPONENTS: Record<string, React.ComponentType<any>> = {
   HighlightText: mdxComponents.HighlightText,
   ImageBlock: mdxComponents.ImageBlock,
   KeyTakeaways: mdxComponents.KeyTakeaways,
+  NeuralTabs: mdxComponents.NeuralTabs,
+  NoteLink: mdxComponents.NoteLink,
   QuoteBlock: mdxComponents.QuoteBlock,
   StepList: mdxComponents.StepList,
+  TabItem: mdxComponents.TabItem,
 };
 
 /**
@@ -71,12 +77,50 @@ class ComponentErrorBoundary extends Component<
 export { decodeHtmlEntities, renderInline } from './inlineRenderer.tsx';
 import { renderInline } from './inlineRenderer.tsx';
 
+function collectHeadingIdsInMarkdown(
+  markdown: string,
+  nextHeadingId: (text: string) => string
+): string[] {
+  const ids: string[] = [];
+  const lines = markdown.split(/\r?\n/);
+  let inFence = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = trimmed.match(/^(#{2,3})\s+(.+)$/);
+    if (m) {
+      const cleanText = m[2].trim().replace(/`([^`]+)`/g, '$1');
+      ids.push(nextHeadingId(cleanText));
+    }
+  }
+  return ids;
+}
+
+export interface DynamicMarkdownProps {
+  content: string;
+  allowNeuralTabs?: boolean;
+  fixedHeadingIds?: string[];
+  isNestedTab?: boolean;
+}
+
 /**
  * Dynamic Markdown parser and renderer.
  * Handles headings, code blocks, tables, lists, quotes, and allowlisted components.
  */
-export function DynamicMarkdown({ content }: { content: string }) {
+export function DynamicMarkdown({
+  content,
+  allowNeuralTabs = true,
+  fixedHeadingIds,
+  isNestedTab = false,
+}: DynamicMarkdownProps) {
   if (!content || !content.trim()) {
+    if (isNestedTab) {
+      return <p className="text-sm italic text-muted">This tab has no content yet.</p>;
+    }
     return (
       <div className="my-12 rounded-2xl border border-dashed border-line p-8 text-center text-muted">
         <p className="text-base font-medium">This note has no content yet.</p>
@@ -93,6 +137,16 @@ export function DynamicMarkdown({ content }: { content: string }) {
 
   const lines = cleanedContent.split(/\r?\n/);
   const elements: ReactNode[] = [];
+  const generateHeadingId = createHeadingIdGenerator();
+  let fixedHeadingCursor = 0;
+  const resolveHeadingId = (rawHeadingText: string): string => {
+    const clean = rawHeadingText.trim().replace(/`([^`]+)`/g, '$1');
+    if (fixedHeadingIds && fixedHeadingCursor < fixedHeadingIds.length) {
+      return fixedHeadingIds[fixedHeadingCursor++];
+    }
+    return generateHeadingId(clean);
+  };
+
   let i = 0;
   let elementKey = 0;
 
@@ -134,6 +188,50 @@ export function DynamicMarkdown({ content }: { content: string }) {
         );
       }
       continue;
+    }
+
+    // 1.5 NeuralTabs Component (<NeuralTabs>...</NeuralTabs>)
+    if (/^<NeuralTabs(?=[\s>/]|$)/.test(line.trim())) {
+      const scannedTabs = scanNeuralTabsFromLines(lines, i);
+      if (scannedTabs) {
+        if (!allowNeuralTabs) {
+          elements.push(
+            <div
+              key={elementKey++}
+              className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"
+            >
+              Nested &lt;NeuralTabs&gt; inside another tab is not supported.
+            </div>
+          );
+          i = scannedTabs.endLineIndex + 1;
+          continue;
+        }
+
+        const tabItems: NeuralTabsRenderItem[] = scannedTabs.items.map((item) => {
+          const itemHeadingIds = collectHeadingIdsInMarkdown(item.rawBody, generateHeadingId);
+          return {
+            id: item.id,
+            label: item.label,
+            headingIds: itemHeadingIds,
+            renderContent: () => (
+              <DynamicMarkdown
+                content={item.rawBody}
+                allowNeuralTabs={false}
+                fixedHeadingIds={itemHeadingIds}
+                isNestedTab
+              />
+            ),
+          };
+        });
+
+        elements.push(
+          <ComponentErrorBoundary key={elementKey++} name="NeuralTabs">
+            <NeuralTabs items={tabItems} />
+          </ComponentErrorBoundary>
+        );
+        i = scannedTabs.endLineIndex + 1;
+        continue;
+      }
     }
 
     // 2. Custom Component tags from Allowlist
@@ -217,10 +315,10 @@ export function DynamicMarkdown({ content }: { content: string }) {
       const headingText = headingMatch[2].trim();
       if (level === 2) {
         const H2 = mdxComponents.h2;
-        elements.push(<H2 key={elementKey++}>{renderInline(headingText)}</H2>);
+        elements.push(<H2 key={elementKey++} id={resolveHeadingId(headingText)}>{renderInline(headingText)}</H2>);
       } else if (level === 3) {
         const H3 = mdxComponents.h3;
-        elements.push(<H3 key={elementKey++}>{renderInline(headingText)}</H3>);
+        elements.push(<H3 key={elementKey++} id={resolveHeadingId(headingText)}>{renderInline(headingText)}</H3>);
       } else if (level === 1) {
         elements.push(
           <h1 key={elementKey++} className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">

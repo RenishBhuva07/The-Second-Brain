@@ -109,7 +109,11 @@ export function getCategoryReadingProgress(
   let inProgressTopics = 0;
 
   for (const topic of categoryTopics) {
-    const progress = progressMap[topic.meta.slug] ?? 0;
+    const rawProgress = progressMap[topic.meta.slug];
+    const progress =
+      typeof rawProgress === 'number' && Number.isFinite(rawProgress)
+        ? Math.min(1, Math.max(0, rawProgress))
+        : 0;
     if (progress >= 0.9) {
       completedTopics += 1;
     } else if (progress > 0.05) {
@@ -117,7 +121,8 @@ export function getCategoryReadingProgress(
     }
   }
 
-  const percent = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
+  const rawPercent = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
+  const percent = Math.min(100, Math.max(0, Number.isFinite(rawPercent) ? rawPercent : 0));
 
   return {
     categorySlug: category.slug,

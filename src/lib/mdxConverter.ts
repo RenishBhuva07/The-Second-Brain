@@ -1,6 +1,12 @@
 import { slugToUUID } from './uuid.ts';
-import { slugify } from './text.ts';
+import { createHeadingIdGenerator } from './text.ts';
 import { jsToJson, parsePropsString, parsePropValue } from './propParser.ts';
+import { formatNoteLinkTag } from './neuralLinks.ts';
+import {
+  buildNeuralTabsBlock,
+  formatNeuralTabsMarkdown,
+  scanNeuralTabsFromLines,
+} from './neuralTabs.ts';
 import type { TopicMeta } from '../types/content.ts';
 import type {
   ContentBlock,
@@ -16,9 +22,13 @@ import type {
   ConceptCardBlock,
   StepGuideBlock,
   BlockquoteBlock,
+  NoteLinkBlock,
+  NeuralTabItem,
+  NeuralTabsBlock,
   CustomBlock,
   StructuredDocument,
   CalloutVariant,
+  HeadingLevel,
 } from '../types/structuredContent.ts';
 
 export interface NoteConversionResult {
@@ -253,14 +263,231 @@ export function scanJsxElement(
 export function convertMdxToStructuredNote(source: string, filePath?: string): NoteConversionResult {
   const meta = parseMdxMeta(source);
   const id = slugToUUID(meta.slug);
-  const warnings: string[] = [];
 
-  // Remove meta header
   const body = source.replace(/export\s+const\s+meta\s*=\s*\{[\s\S]*?\n\};?/m, '').trim();
+  const { blocks, toc, blockCounts, warnings } = parseBodyToBlocks(body, {
+    filePath: filePath || meta.slug,
+    extendedHeadings: false,
+  });
 
+  // Count code examples and calculate plain text (recursing into neuralTabs)
+  let codeExamples = 0;
+  const plainTextParts: string[] = [];
+
+  function collectStats(blockList: ContentBlock[]) {
+    for (const block of blockList) {
+      if (block.type === 'code_block') codeExamples++;
+      if ('text' in block && typeof block.text === 'string') {
+        plainTextParts.push(block.text);
+      } else if (block.type === 'callout') {
+        plainTextParts.push((block.title ? block.title + ': ' : '') + block.content);
+      } else if (block.type === 'key_takeaways') {
+        plainTextParts.push(block.items.join(' '));
+      } else if (block.type === 'neuralTabs' && Array.isArray(block.items)) {
+        for (const item of block.items) {
+          if (item.label) plainTextParts.push(item.label);
+          if (Array.isArray(item.contentBlocks)) {
+            collectStats(item.contentBlocks);
+          }
+        }
+      }
+    }
+  }
+
+  collectStats(blocks);
+  const plainText = plainTextParts.join(' ');
+
+  const document: StructuredDocument = {
+    version: 1,
+    schemaVersion: '1.0',
+    metadata: {
+      wordCount: plainText.split(/\s+/).filter(Boolean).length,
+      readingTime: meta.readingTime,
+      generatedAt: new Date().toISOString(),
+    },
+    blocks,
+  };
+
+  return {
+    id,
+    slug: meta.slug,
+    meta,
+    document,
+    plainText,
+    codeExamples,
+    toc,
+    blockCounts,
+    warnings,
+  };
+}
+
+/**
+ * Parses a raw markdown/MDX note body (without requiring `export const meta`) into structured ContentBlock[].
+ * Used for persisting user-created notes and Copy-on-Write overrides in `content_blocks` JSONB.
+ */
+export function parseMarkdownToStructuredBlocks(markdown: string): ContentBlock[] {
+  if (!markdown || !markdown.trim()) return [];
+  const body = markdown
+    .replace(/^export\s+const\s+meta[\s\S]*?^\};?\s*/m, '')
+    .replace(/^import\s.*$/gm, '')
+    .trim();
+  if (!body) return [];
+  return parseBodyToBlocks(body, { extendedHeadings: true }).blocks;
+}
+
+/**
+ * Reconstructs editable Markdown/JSX from structured ContentBlock[].
+ * Enables editing canonical notes even when raw MDX source is unavailable (e.g. production builds).
+ */
+export function structuredBlocksToMarkdown(blocks: ContentBlock[]): string {
+  if (!Array.isArray(blocks) || blocks.length === 0) return '';
+
+  const parts: string[] = [];
+
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'heading': {
+        const prefix = '#'.repeat(Math.min(Math.max(block.level || 2, 1), 4));
+        parts.push(`${prefix} ${block.text}`);
+        break;
+      }
+      case 'paragraph': {
+        parts.push(block.text);
+        break;
+      }
+      case 'list': {
+        const lines = block.items.map((item, idx) =>
+          block.ordered ? `${(block.start ?? 1) + idx}. ${item.text}` : `- ${item.text}`
+        );
+        parts.push(lines.join('\n'));
+        break;
+      }
+      case 'blockquote': {
+        if (block.author) {
+          parts.push(`<QuoteBlock author={${JSON.stringify(block.author)}}>\n${block.text}\n</QuoteBlock>`);
+        } else {
+          parts.push(`> ${block.text}`);
+        }
+        break;
+      }
+      case 'code_block': {
+        const attrs: string[] = [];
+        if (block.language) attrs.push(`language={${JSON.stringify(block.language)}}`);
+        if (block.filename) attrs.push(`title={${JSON.stringify(block.filename)}}`);
+        if (block.highlightLines?.length) attrs.push(`highlightLines={${JSON.stringify(block.highlightLines)}}`);
+        if (block.annotations && Object.keys(block.annotations).length > 0) {
+          attrs.push(`annotations={${JSON.stringify(block.annotations)}}`);
+        }
+        attrs.push(`code={${JSON.stringify(block.code)}}`);
+        parts.push(`<CodeBlock ${attrs.join(' ')} />`);
+        break;
+      }
+      case 'callout': {
+        const titleAttr = block.title ? ` title={${JSON.stringify(block.title)}}` : '';
+        parts.push(`<Callout type=${JSON.stringify(block.variant || 'info')}${titleAttr}>\n${block.content}\n</Callout>`);
+        break;
+      }
+      case 'mermaid': {
+        const captionAttr = block.caption ? ` caption={${JSON.stringify(block.caption)}}` : '';
+        parts.push(`<FlowDiagram chart={${JSON.stringify(block.diagram)}}${captionAttr} />`);
+        break;
+      }
+      case 'formula': {
+        const inlineAttr = block.displayMode === 'inline' ? ' inline' : '';
+        parts.push(`<FormulaBlock tex={${JSON.stringify(block.formula)}}${inlineAttr} />`);
+        break;
+      }
+      case 'key_takeaways': {
+        parts.push(`<KeyTakeaways items={${JSON.stringify(block.items)}} />`);
+        break;
+      }
+      case 'comparison_table': {
+        const captionAttr = block.caption ? ` title={${JSON.stringify(block.caption)}}` : '';
+        parts.push(`<ComparisonTable${captionAttr} headers={${JSON.stringify(block.headers)}} rows={${JSON.stringify(block.rows)}} />`);
+        break;
+      }
+      case 'data_table': {
+        const attrs = [
+          `headers={${JSON.stringify(block.headers)}}`,
+          `rows={${JSON.stringify(block.rows)}}`,
+        ];
+        if (block.caption) attrs.push(`caption={${JSON.stringify(block.caption)}}`);
+        parts.push(`<DataTable ${attrs.join(' ')} />`);
+        break;
+      }
+      case 'annotation_block': {
+        const note = block.note || block.explanation || '';
+        parts.push(`<Annotation note={${JSON.stringify(note)}}>\n${block.term}\n</Annotation>`);
+        break;
+      }
+      case 'before_after': {
+        parts.push(`<BeforeAfter before={${JSON.stringify(block.before)}} after={${JSON.stringify(block.after)}} />`);
+        break;
+      }
+      case 'concept_card': {
+        parts.push(`<ConceptCard title={${JSON.stringify(block.title)}}>\n${block.content}\n</ConceptCard>`);
+        break;
+      }
+      case 'step_guide': {
+        parts.push(`<StepList steps={${JSON.stringify(block.steps)}} />`);
+        break;
+      }
+      case 'noteLink': {
+        parts.push(formatNoteLinkTag(block.targetNoteId, block.label));
+        break;
+      }
+      case 'neuralTabs': {
+        const nb = block as NeuralTabsBlock;
+        const formatted = formatNeuralTabsMarkdown(
+          (nb.items || []).map((item) => ({
+            id: item.id,
+            label: item.label,
+            rawBody: structuredBlocksToMarkdown(item.contentBlocks || []),
+          }))
+        );
+        parts.push(formatted);
+        break;
+      }
+      case 'custom': {
+        if (block.componentName === 'ComparisonTable' && block.props) {
+          const propPairs = Object.entries(block.props).map(([k, v]) => `${k}={${JSON.stringify(v)}}`);
+          parts.push(`<ComparisonTable ${propPairs.join(' ')} />`);
+        } else if (block.rawContent) {
+          parts.push(block.rawContent);
+        }
+        break;
+      }
+      case 'raw_fallback': {
+        parts.push(block.content);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return parts.join('\n\n');
+}
+
+function parseBodyToBlocks(
+  body: string,
+  options: {
+    filePath?: string;
+    extendedHeadings?: boolean;
+    allowNeuralTabs?: boolean;
+    nextHeadingId?: (text: string) => string;
+  } = {}
+): {
+  blocks: ContentBlock[];
+  toc: { id: string; text: string; level: 2 | 3 }[];
+  blockCounts: Record<string, number>;
+  warnings: string[];
+} {
+  const warnings: string[] = [];
   const blocks: ContentBlock[] = [];
   const toc: { id: string; text: string; level: 2 | 3 }[] = [];
   const blockCounts: Record<string, number> = {};
+  const nextHeadingId = options.nextHeadingId || createHeadingIdGenerator();
 
   function addBlock(block: ContentBlock) {
     blocks.push(block);
@@ -281,13 +508,16 @@ export function convertMdxToStructuredNote(source: string, filePath?: string): N
       continue;
     }
 
-    // 1. Headings: ## and ###
-    const headingMatch = trimmed.match(/^(#{2,3})\s+(.+)$/);
+    // 1. Headings
+    const headingRegex = options.extendedHeadings ? /^(#{1,4})\s+(.+)$/ : /^(#{2,3})\s+(.+)$/;
+    const headingMatch = trimmed.match(headingRegex);
     if (headingMatch) {
-      const level = headingMatch[1].length as 2 | 3;
+      const level = headingMatch[1].length as HeadingLevel;
       const text = headingMatch[2].trim().replace(/`([^`]+)`/g, '$1');
-      const headingId = slugify(text);
-      toc.push({ id: headingId, text, level });
+      const headingId = nextHeadingId(text);
+      if (level === 2 || level === 3) {
+        toc.push({ id: headingId, text, level });
+      }
       addBlock({
         type: 'heading',
         level,
@@ -328,18 +558,58 @@ export function convertMdxToStructuredNote(source: string, filePath?: string): N
       continue;
     }
 
+    // 2.5 Neural Tabs Component (<NeuralTabs>...</NeuralTabs>)
+    if (/^<NeuralTabs(?=[\s>/]|$)/.test(trimmed)) {
+      const scannedTabs = scanNeuralTabsFromLines(lines, i);
+      if (scannedTabs) {
+        if (options.allowNeuralTabs === false) {
+          warnings.push(`Nested <NeuralTabs> is not supported at ${options.filePath || 'note'}`);
+          addBlock({
+            type: 'raw_fallback',
+            contentType: 'jsx',
+            content: scannedTabs.raw,
+            reason: 'Nested NeuralTabs blocks are not supported',
+          });
+        } else {
+          const tabItems: NeuralTabItem[] = scannedTabs.items.map((item) => {
+            const parsedInner = parseBodyToBlocks(item.rawBody, {
+              ...options,
+              allowNeuralTabs: false,
+              nextHeadingId,
+            });
+            toc.push(...parsedInner.toc);
+            warnings.push(...parsedInner.warnings);
+            return {
+              id: item.id,
+              label: item.label,
+              contentBlocks: parsedInner.blocks,
+            };
+          });
+          addBlock(buildNeuralTabsBlock(tabItems));
+        }
+        i = scannedTabs.endLineIndex + 1;
+        continue;
+      }
+    }
+
     // 3. Custom JSX Components (must begin with uppercase letter <[A-Z]...)
     if (trimmed.startsWith('<') && /^<[A-Z]/.test(trimmed)) {
       const scanResult = scanJsxElement(lines, i);
       if (scanResult) {
         const { componentName, attrString, innerChildren, rawJsx, endLineIndex } = scanResult;
         const props = parsePropsString(attrString);
-        const converted = convertJsxComponent(componentName, props, innerChildren, rawJsx);
+        const converted = convertJsxComponent(
+          componentName,
+          props,
+          innerChildren,
+          rawJsx,
+          options.extendedHeadings
+        );
 
         if (converted) {
           addBlock(converted);
         } else {
-          warnings.push(`Unrecognized JSX component <${componentName}> at ${filePath || meta.slug}`);
+          warnings.push(`Unrecognized JSX component <${componentName}> at ${options.filePath || 'note'}`);
           addBlock({
             type: 'raw_fallback',
             contentType: 'jsx',
@@ -364,6 +634,18 @@ export function convertMdxToStructuredNote(source: string, filePath?: string): N
         type: 'blockquote',
         text: quoteLines.join(' '),
       });
+      continue;
+    }
+
+    // 4.5 Horizontal rule in extended user markdown
+    if (options.extendedHeadings && /^(\*\*\*|---|___)$/.test(trimmed)) {
+      addBlock({
+        type: 'custom',
+        componentName: 'Hr',
+        props: {},
+        rawContent: trimmed,
+      });
+      i++;
       continue;
     }
 
@@ -467,47 +749,7 @@ export function convertMdxToStructuredNote(source: string, filePath?: string): N
     }
   }
 
-  // Count code examples
-  let codeExamples = 0;
-  for (const block of blocks) {
-    if (block.type === 'code_block') codeExamples++;
-  }
-
-  // Calculate plain text
-  const plainTextParts: string[] = [];
-  for (const block of blocks) {
-    if ('text' in block && typeof block.text === 'string') {
-      plainTextParts.push(block.text);
-    } else if (block.type === 'callout') {
-      plainTextParts.push((block.title ? block.title + ': ' : '') + block.content);
-    } else if (block.type === 'key_takeaways') {
-      plainTextParts.push(block.items.join(' '));
-    }
-  }
-  const plainText = plainTextParts.join(' ');
-
-  const document: StructuredDocument = {
-    version: 1,
-    schemaVersion: '1.0',
-    metadata: {
-      wordCount: plainText.split(/\s+/).filter(Boolean).length,
-      readingTime: meta.readingTime,
-      generatedAt: new Date().toISOString(),
-    },
-    blocks,
-  };
-
-  return {
-    id,
-    slug: meta.slug,
-    meta,
-    document,
-    plainText,
-    codeExamples,
-    toc,
-    blockCounts,
-    warnings,
-  };
+  return { blocks, toc, blockCounts, warnings };
 }
 
 /**
@@ -518,9 +760,24 @@ function convertJsxComponent(
   compName: string,
   props: Record<string, unknown>,
   innerChildren: string,
-  rawJsx: string
+  rawJsx: string,
+  extendedUserMarkdown = false
 ): ContentBlock | null {
   switch (compName) {
+    case 'NoteLink': {
+      const targetNoteId = props.targetNoteId ? String(props.targetNoteId).trim() : '';
+      if (!targetNoteId) return null;
+      const rawLabel =
+        props.label !== undefined && props.label !== null
+          ? String(props.label).trim()
+          : '';
+      const noteLinkBlock: NoteLinkBlock = {
+        type: 'noteLink',
+        targetNoteId,
+        ...(rawLabel ? { label: rawLabel } : {}),
+      };
+      return noteLinkBlock;
+    }
     case 'Callout': {
       const rawType = String(props.type || 'info').toLowerCase();
       const variant: CalloutVariant =
@@ -583,6 +840,14 @@ function convertJsxComponent(
     }
 
     case 'ComparisonTable': {
+      if (extendedUserMarkdown && !Array.isArray(props.headers) && Array.isArray(props.columns)) {
+        return {
+          type: 'comparison_table',
+          headers: props.columns as string[],
+          rows: Array.isArray(props.rows) ? (props.rows as string[][]) : [],
+          caption: (props.title || props.caption) ? String(props.title || props.caption) : undefined,
+        };
+      }
       const tableBlock: ComparisonTableBlock = {
         type: 'comparison_table',
         headers: Array.isArray(props.headers) ? (props.headers as string[]) : [],
@@ -618,9 +883,16 @@ function convertJsxComponent(
     }
 
     case 'KeyTakeaways': {
+      let items = Array.isArray(props.items) ? (props.items as string[]) : [];
+      if (extendedUserMarkdown && items.length === 0 && innerChildren) {
+        items = innerChildren
+          .split('\n')
+          .map((line) => line.trim().replace(/^[-*]\s+/, ''))
+          .filter(Boolean);
+      }
       const takeawaysBlock: KeyTakeawaysBlock = {
         type: 'key_takeaways',
-        items: Array.isArray(props.items) ? (props.items as string[]) : [],
+        items,
       };
       return takeawaysBlock;
     }
@@ -628,7 +900,9 @@ function convertJsxComponent(
     case 'FormulaBlock': {
       const formulaBlock: FormulaBlock = {
         type: 'formula',
-        formula: String(props.tex || ''),
+        formula: extendedUserMarkdown
+          ? String(props.tex || props.formula || '')
+          : String(props.tex || ''),
         displayMode: props.inline ? 'inline' : 'block',
       };
       return formulaBlock;

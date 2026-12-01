@@ -133,6 +133,17 @@ export interface MermaidBlock {
   caption?: string;
 }
 
+export interface NeuralTabItem {
+  id: string;
+  label: string;
+  contentBlocks: ContentBlock[];
+}
+
+export interface NeuralTabsBlock {
+  type: 'neuralTabs';
+  items: NeuralTabItem[];
+}
+
 export interface TabItem {
   id: string;
   label: string;
@@ -215,6 +226,12 @@ export interface ImageBlock {
   height?: number;
 }
 
+export interface NoteLinkBlock {
+  type: 'noteLink';
+  targetNoteId: string;
+  label?: string;
+}
+
 export interface CustomBlock {
   type: 'custom';
   componentName: string;
@@ -245,6 +262,7 @@ export type ContentBlock =
   | KeyTakeawaysBlock
   | FormulaBlock
   | MermaidBlock
+  | NeuralTabsBlock
   | TabGroupBlock
   | StepGuideBlock
   | TimelineBlock
@@ -252,6 +270,7 @@ export type ContentBlock =
   | BeforeAfterBlock
   | ConceptCardBlock
   | ImageBlock
+  | NoteLinkBlock
   | CustomBlock
   | RawFallbackBlock;
 

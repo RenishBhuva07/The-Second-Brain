@@ -1,10 +1,11 @@
 import type { TocHeading } from '../types/content.ts';
-import { slugify } from './text.ts';
+import { createHeadingIdGenerator, slugify } from './text.ts';
 
 export function toPlainText(source: string): string {
   return source
     .replace(/^export\s+const\s+meta[\s\S]*?^\};?/m, ' ')
     .replace(/^import\s.*$/gm, ' ')
+    .replace(/<TabItem\b[^>]*\blabel=(?:"([^"]+)"|'([^']+)'|\{["'`]([^"'`]+)["'`]\})[^>]*>/g, ' $1$2$3 ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/[#*_`>|]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -19,13 +20,25 @@ export function countCodeExamples(source: string): number {
 
 export function extractHeadings(source: string): TocHeading[] {
   const headings: TocHeading[] = [];
-  const regex = /^(#{2,3})\s+(.+)$/gm;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(source)) !== null) {
-    const level = match[1].length as 2 | 3;
-    const rawText = match[2].trim().replace(/`([^`]+)`/g, '$1');
-    const id = slugify(rawText);
-    headings.push({ id, text: rawText, level });
+  const nextHeadingId = createHeadingIdGenerator();
+  const lines = source.split(/\r?\n/);
+  let inFence = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const match = trimmed.match(/^(#{2,3})\s+(.+)$/);
+    if (match) {
+      const level = match[1].length as 2 | 3;
+      const rawText = match[2].trim().replace(/`([^`]+)`/g, '$1');
+      const id = nextHeadingId(rawText);
+      headings.push({ id, text: rawText, level });
+    }
   }
   return headings;
 }
