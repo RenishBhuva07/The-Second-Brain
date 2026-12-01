@@ -6,6 +6,8 @@ import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
+import { CategoryBadge } from '@/components/ui/CategoryBadge';
+import { TopicWatermark, type TopicWatermarkVariant } from '@/components/ui/CardWatermark';
 import type { Topic } from '@/types/content';
 
 interface TopicCardProps {
@@ -14,6 +16,7 @@ interface TopicCardProps {
   onToggleBookmark: (slug: string) => void;
   favorited?: boolean;
   onToggleFavorite?: (slug: string) => void;
+  watermark?: TopicWatermarkVariant;
   index?: number;
 }
 
@@ -23,9 +26,9 @@ export function TopicCard({
   onToggleBookmark,
   favorited,
   onToggleFavorite,
+  watermark,
   index = 0,
 }: TopicCardProps) {
-  const category = getCategory(topic.meta.category);
   const { getTopicRevisions } = useRevision();
   const favoritesContext = useFavorites();
   const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
@@ -38,18 +41,14 @@ export function TopicCard({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.3), ease: [0.22, 1, 0.36, 1] }}
-      className={`group relative flex flex-col rounded-2xl border bg-surface p-5 shadow-soft transition-all duration-300 hover:shadow-lift ${
+      className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface p-5 shadow-soft transition-all duration-300 hover:shadow-lift ${
         isMastered ? 'border-amber-400/40 hover:border-amber-500/60' : 'border-line hover:border-accent/40'
       }`}
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Link
-          to={`/categories/${topic.meta.category}`}
-          className="inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-semibold transition-opacity hover:opacity-80"
-          style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
-        >
-          {category?.title ?? topic.meta.category}
-        </Link>
+      {watermark && <TopicWatermark variant={watermark} />}
+
+      <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
+        <CategoryBadge category={topic.meta.category} asLink />
         <div className="flex items-center gap-1.5">
           {revisionInfo.revisionCount > 0 && (
             <RevisionBadge count={revisionInfo.revisionCount} size="xs" />
@@ -91,14 +90,14 @@ export function TopicCard({
         </div>
       </div>
 
-      <Link to={`/notes/${topic.meta.slug}`} className="block">
+      <Link to={`/notes/${topic.meta.slug}`} className="relative z-10 block">
         <h3 className="text-balance text-lg font-semibold leading-snug text-ink transition-colors group-hover:text-accent">
           {topic.meta.title}
         </h3>
         <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted">{topic.meta.description}</p>
       </Link>
 
-      <div className="mt-3 flex flex-wrap gap-1.5">
+      <div className="relative z-10 mt-3 flex flex-wrap gap-1.5">
         {topic.meta.tags.slice(0, 3).map((tag) => (
           <span key={tag} className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
             {tag}
@@ -106,7 +105,7 @@ export function TopicCard({
         ))}
       </div>
 
-      <div className="mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
+      <div className="relative z-10 mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
         <span className="inline-flex items-center gap-1">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           {topic.meta.readingTime} min read
@@ -129,7 +128,7 @@ export function TopicRow({
   onToggleBookmark,
   favorited,
   onToggleFavorite,
-}: Omit<TopicCardProps, 'index'>) {
+}: Omit<TopicCardProps, 'index' | 'watermark'>) {
   const category = getCategory(topic.meta.category);
   const { getTopicRevisions } = useRevision();
   const favoritesContext = useFavorites();
@@ -149,12 +148,10 @@ export function TopicRow({
           <p className="mt-0.5 truncate text-sm text-muted">{topic.meta.description}</p>
         </Link>
       </div>
-      <span
-        className="hidden shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold sm:inline-flex"
-        style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
-      >
-        {category?.title}
-      </span>
+      <CategoryBadge
+        category={topic.meta.category}
+        className="hidden shrink-0 sm:inline-flex"
+      />
       {revisionInfo.revisionCount > 0 && (
         <RevisionBadge
           count={revisionInfo.revisionCount}

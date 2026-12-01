@@ -14,6 +14,8 @@ import {
   MasteredConceptsBadge,
 } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
+import { CategoryBadge } from '@/components/ui/CategoryBadge';
+import { RankWatermark } from '@/components/ui/CardWatermark';
 
 interface RevisionOverviewProps {
   stats: RevisionOverviewStats;
@@ -118,16 +120,23 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
                 <Link
                   key={item.slug}
                   to={`/notes/${item.slug}`}
-                  className="group relative flex flex-col justify-between rounded-2xl border border-line/90 bg-surface p-5 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
+                  className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-line/90 bg-surface p-5 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
                 >
-                  <div>
+                  <RankWatermark rank={rank} />
+
+                  <div className="relative z-10">
                     {/* Top Row: 3D Crown Rank Badge on Left, 3D Brain Revision Badge on Right */}
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <CrownRankBadge3D rank={rank} label={rankLabel} size="sm" />
                       <RevisionBadge count={item.count} size="sm" />
                     </div>
 
-                    <p className="mt-4 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
+                    {/* Standard Category Badge */}
+                    <div className="mt-3">
+                      <CategoryBadge category={topic.meta.category} />
+                    </div>
+
+                    <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
                       {topic.meta.title}
                     </p>
                     <p className="mt-1.5 line-clamp-2 text-xs text-muted leading-relaxed">
@@ -136,7 +145,7 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
                   </div>
 
                   {item.lastRevisedAt && (
-                    <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-2.5 text-[11px] text-muted">
+                    <div className="relative z-10 mt-4 flex items-center justify-between border-t border-line/60 pt-2.5 text-[11px] text-muted">
                       <span>Last revised: {formatRelativeTime(item.lastRevisedAt)}</span>
                       <span className="font-medium text-accent/80 group-hover:text-accent">
                         {topic.meta.readingTime} min read

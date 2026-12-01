@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Sparkles } from "lucide-react";
+import { KeyboardShortcut } from "@/components/ui/KeyboardShortcut";
+import {
+  formatShortcutKeys,
+  isMacPlatform,
+  shouldIgnoreSingleKeyShortcut,
+} from "@/lib/keyboardShortcuts";
 
 interface Particle {
   id: number;
@@ -64,10 +70,7 @@ export function NewNoteFab({ onClick, className = "" }: NewNoteFabProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   // Platform detection for keyboard shortcut display
-  const isMac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  const shortcutDisplay = isMac ? "⌥N" : "Alt N";
+  const shortcutDisplay = formatShortcutKeys(["alt", "N"], isMacPlatform());
 
   // Trigger celebration micro-particles and haptic sound
   const triggerBurst = useCallback(() => {
@@ -96,28 +99,23 @@ export function NewNoteFab({ onClick, className = "" }: NewNoteFabProps) {
   // Global keyboard shortcut: Option+N / Alt+N or 'n' when not editing
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isInput =
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable ||
-          target.closest('[role="dialog"]'));
+      if (e.defaultPrevented || e.repeat || e.isComposing) return;
 
       // Option+N / Alt+N from anywhere (even when inside other containers if not actively typing)
-      if (e.altKey && (e.key.toLowerCase() === "n" || e.code === "KeyN")) {
+      if (
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        (e.key.toLowerCase() === "n" || e.code === "KeyN")
+      ) {
         e.preventDefault();
         handleClick();
         return;
       }
 
-      // Single 'n' shortcut when resting outside any input field
+      // Single 'n' shortcut when resting outside any input field or dialog
       if (
-        !isInput &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.shiftKey &&
+        !shouldIgnoreSingleKeyShortcut(e) &&
         e.key.toLowerCase() === "n"
       ) {
         e.preventDefault();
@@ -149,9 +147,7 @@ export function NewNoteFab({ onClick, className = "" }: NewNoteFabProps) {
             className="pointer-events-none absolute bottom-full right-0 mb-3 hidden whitespace-nowrap rounded-xl border border-line/60 bg-surface/90 px-3 py-1.5 text-xs font-medium text-ink shadow-lift backdrop-blur-md sm:flex sm:items-center sm:gap-1.5"
           >
             <span>Create new note</span>
-            <kbd className="rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-mono text-muted shadow-xs">
-              {shortcutDisplay}
-            </kbd>
+            <KeyboardShortcut keys={["alt", "N"]} variant="elevated" />
             <div className="absolute -bottom-1 right-6 h-2 w-2 rotate-45 border-b border-r border-line/60 bg-surface/90" />
           </motion.div>
         )}
@@ -235,12 +231,11 @@ export function NewNoteFab({ onClick, className = "" }: NewNoteFabProps) {
         </div>
 
         {/* Frosted Glass Keyboard Shortcut Chip */}
-        <span
-          className="hidden rounded-full border border-white/25 bg-black/15 px-2 py-0.5 text-[10px] font-mono font-medium tracking-wide text-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.15)] backdrop-blur-xs transition group-hover:bg-black/25 sm:inline-block"
-          aria-hidden="true"
-        >
-          {shortcutDisplay}
-        </span>
+        <KeyboardShortcut
+          keys={["alt", "N"]}
+          variant="onAccent"
+          className="hidden sm:inline-flex"
+        />
 
         {/* Click Shockwave Expansion Ring */}
         <AnimatePresence>

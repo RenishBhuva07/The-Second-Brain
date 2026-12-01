@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { SearchDialog } from '@/components/search/SearchDialog';
 
 interface SearchContextValue {
+  isOpen: boolean;
   openSearch: () => void;
 }
 
@@ -23,7 +24,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
 
   const openSearch = useCallback(() => setOpen(true), []);
   const closeSearch = useCallback(() => setOpen(false), []);
-  const value = useMemo(() => ({ openSearch }), [openSearch]);
+  const value = useMemo(() => ({ isOpen: open, openSearch }), [open, openSearch]);
 
   return (
     <SearchContext.Provider value={value}>

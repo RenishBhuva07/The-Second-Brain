@@ -18,7 +18,12 @@ import {
 } from "lucide-react";
 import { categories } from "@/data/categories";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { KeyboardShortcut } from "@/components/ui/KeyboardShortcut";
 import { SyncStatusIndicator } from "@/components/layout/SyncStatusIndicator";
+import {
+  getSingleKeyNavShortcutForPath,
+  type ShortcutToken,
+} from "@/lib/keyboardShortcuts";
 import type { Category, Topic } from "@/types/content";
 import { useSettings } from "@/context/SettingsContext";
 import { useSearch } from "@/context/SearchContext";
@@ -133,13 +138,8 @@ function SidebarContent({
 }: SidebarContentProps) {
   const { openSearch } = useSearch();
   const { pathname } = useLocation();
-  const { updateSettings } = useSettings();
-
-  const isMac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad/.test(navigator.platform);
-  const searchShortcut = isMac ? "⌘F" : "Ctrl F";
-  const toggleShortcut = isMac ? "⌘B" : "Ctrl B";
+  const { settings, updateSettings } = useSettings();
+  const showSingleKeyNav = settings.singleKeyNavigation;
 
   const { notes, getNoteBySlug } = useNotes();
 
@@ -282,13 +282,11 @@ function SidebarContent({
           {!collapsed && (
             <>
               <span className="flex-1 truncate text-left text-[13px]">Search notes</span>
-              <kbd className="inline-flex shrink-0 items-center justify-center rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted">
-                {searchShortcut}
-              </kbd>
+              <KeyboardShortcut keys={["mod", "F"]} variant="elevated" />
             </>
           )}
           {collapsed && (
-            <SidebarTooltip label="Search notes" shortcut={searchShortcut} />
+            <SidebarTooltip label="Search notes" shortcutKeys={["mod", "F"]} />
           )}
         </button>
         <SyncStatusIndicator />
@@ -305,6 +303,7 @@ function SidebarContent({
             end
             icon={LayoutDashboard}
             label="Dashboard"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -313,6 +312,7 @@ function SidebarContent({
             end
             icon={Library}
             label="All Notes"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/notes")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -320,6 +320,7 @@ function SidebarContent({
             to="/bookmarks"
             icon={Bookmark}
             label="Bookmarks"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/bookmarks")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -327,6 +328,7 @@ function SidebarContent({
             to="/favorites"
             icon={Star}
             label="Favorites"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/favorites")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -334,6 +336,7 @@ function SidebarContent({
             to="/recent"
             icon={History}
             label="Recently Viewed"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/recent")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -345,6 +348,7 @@ function SidebarContent({
             end
             icon={FolderTree}
             label="Categories"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/categories")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -370,6 +374,7 @@ function SidebarContent({
           to="/settings"
           icon={Settings}
           label="Settings"
+          shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/settings")?.key : undefined}
           collapsed={collapsed}
           onNavigate={onNavigate}
         />
@@ -390,15 +395,13 @@ function SidebarContent({
             {!collapsed && (
               <>
                 <span className="flex-1 text-left">Collapse sidebar</span>
-                <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                  {toggleShortcut}
-                </kbd>
+                <KeyboardShortcut keys={["mod", "B"]} variant="elevated" />
               </>
             )}
             {collapsed && (
               <SidebarTooltip
                 label="Expand sidebar"
-                shortcut={toggleShortcut}
+                shortcutKeys={["mod", "B"]}
               />
             )}
           </button>
@@ -438,6 +441,7 @@ interface NavItemProps {
   label: string;
   icon: LucideIcon;
   iconColor?: string;
+  shortcut?: string;
   collapsed: boolean;
   end?: boolean;
   onNavigate?: () => void;
@@ -448,6 +452,7 @@ function NavItem({
   label,
   icon: Icon,
   iconColor,
+  shortcut,
   collapsed,
   end,
   onNavigate,
@@ -477,8 +482,24 @@ function NavItem({
             style={iconColor ? { color: iconColor } : undefined}
             aria-hidden="true"
           />
-          {!collapsed && <span className="relative truncate">{label}</span>}
-          {collapsed && <SidebarTooltip label={label} />}
+          {!collapsed && (
+            <>
+              <span className="relative flex-1 truncate">{label}</span>
+              {shortcut && (
+                <KeyboardShortcut
+                  keys={[shortcut]}
+                  fixedWidth
+                  className="relative ml-auto"
+                />
+              )}
+            </>
+          )}
+          {collapsed && (
+            <SidebarTooltip
+              label={label}
+              shortcutKeys={shortcut ? [shortcut] : undefined}
+            />
+          )}
         </>
       )}
     </NavLink>
@@ -681,10 +702,10 @@ const CategoryNavItem = memo(function CategoryNavItem({
 
 function SidebarTooltip({
   label,
-  shortcut,
+  shortcutKeys,
 }: {
   label: string;
-  shortcut?: string;
+  shortcutKeys?: readonly ShortcutToken[];
 }) {
   return (
     <span
@@ -692,10 +713,8 @@ function SidebarTooltip({
       className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink shadow-lift group-hover:flex"
     >
       <span>{label}</span>
-      {shortcut && (
-        <kbd className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-muted">
-          {shortcut}
-        </kbd>
+      {shortcutKeys && shortcutKeys.length > 0 && (
+        <KeyboardShortcut keys={shortcutKeys} variant="elevated" />
       )}
     </span>
   );

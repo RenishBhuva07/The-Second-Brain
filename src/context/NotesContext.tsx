@@ -18,7 +18,8 @@ import {
 } from '../repositories/index.ts';
 import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts';
 import { toPlainText } from '../lib/noteUtils.ts';
-import { isRemoteNotePersistenceEnabled } from '../lib/supabase/personalDataService.ts';
+import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
+import { buildBacklinksIndex } from '../lib/neuralLinks.ts';
 import { AuthContext } from './AuthContext.tsx';
 
 export interface NotesContextValue {
@@ -28,6 +29,7 @@ export interface NotesContextValue {
   getNoteById: (id: string) => Note | undefined;
   getNotesForCategory: (categorySlug: string) => Note[];
   getAdjacentNotes: (slug: string) => { previous?: Note; next?: Note };
+  getBacklinks: (noteId: string) => Note[];
   createNote: (input: CreateNoteInput) => Promise<Note>;
   updateNote: (idOrSlug: string, input: UpdateNoteInput) => Promise<Note>;
   deleteNote: (idOrSlug: string) => Promise<boolean>;
@@ -37,7 +39,7 @@ export interface NotesContextValue {
   repository: INoteRepository;
 }
 
-const NotesContext = createContext<NotesContextValue | null>(null);
+export const NotesContext = createContext<NotesContextValue | null>(null);
 
 export interface NotesProviderProps {
   children: ReactNode;
@@ -143,6 +145,15 @@ export function NotesProvider({
     [notes]
   );
 
+  const backlinksByTargetId = useMemo(() => buildBacklinksIndex(notes), [notes]);
+
+  const getBacklinks = useCallback(
+    (noteId: string): Note[] => {
+      return backlinksByTargetId.get(noteId) ?? [];
+    },
+    [backlinksByTargetId]
+  );
+
   const createNote = useCallback(
     async (input: CreateNoteInput): Promise<Note> => {
       const previousNotes = [...notes];
@@ -175,6 +186,10 @@ export function NotesProvider({
             },
             content: input.content !== undefined ? input.content : n.content,
             plainText: input.content !== undefined ? toPlainText(input.content) : n.plainText,
+            contentBlocks:
+              input.content !== undefined
+                ? parseMarkdownToStructuredBlocks(input.content)
+                : n.contentBlocks,
           };
         }
         return n;
@@ -271,6 +286,7 @@ export function NotesProvider({
       getNoteById,
       getNotesForCategory,
       getAdjacentNotes,
+      getBacklinks,
       createNote,
       updateNote,
       deleteNote,
@@ -286,6 +302,7 @@ export function NotesProvider({
       getNoteById,
       getNotesForCategory,
       getAdjacentNotes,
+      getBacklinks,
       createNote,
       updateNote,
       deleteNote,

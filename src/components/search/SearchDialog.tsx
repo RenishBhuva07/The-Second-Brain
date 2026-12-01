@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, FileSearch, Search } from 'lucide-react';
 import { searchTopics, splitHighlight } from '@/lib/search';
+import { findTabMatchForQuery } from '@/lib/neuralTabs';
 import { useNotes } from '@/context/NotesContext';
 import { getCategory } from '@/data/categories';
+import { KeyboardShortcut } from '@/components/ui/KeyboardShortcut';
 import type { Topic } from '@/types/content';
 
 const SUGGESTION_COUNT = 5;
@@ -45,7 +47,15 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
   }, [safeIndex]);
 
   function openTopic(topic: Topic) {
-    navigate(`/notes/${topic.meta.slug}`);
+    const tabMatch = hasQuery ? findTabMatchForQuery(topic, query) : null;
+    if (tabMatch) {
+      const targetUrl = tabMatch.headingId
+        ? `/notes/${topic.meta.slug}#${tabMatch.headingId}`
+        : `/notes/${topic.meta.slug}`;
+      navigate(targetUrl, { state: { revealTabId: tabMatch.tabId } });
+    } else {
+      navigate(`/notes/${topic.meta.slug}`);
+    }
     onClose();
   }
 
@@ -104,7 +114,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
             autoComplete="off"
             className="h-14 w-full bg-transparent text-base text-ink outline-none placeholder:text-muted"
           />
-          <kbd className="shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">Esc</kbd>
+          <KeyboardShortcut keys={['Esc']} variant="elevated" ariaHidden={false} />
         </div>
 
         <p className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-[0.14em] text-muted">
@@ -159,9 +169,18 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="hidden items-center gap-4 border-t border-line bg-surface-2 px-4 py-2.5 text-xs text-muted sm:flex">
-          <span><kbd className="font-mono">↑↓</kbd> navigate</span>
-          <span><kbd className="font-mono">Enter</kbd> open</span>
-          <span><kbd className="font-mono">Esc</kbd> close</span>
+          <span className="inline-flex items-center gap-1.5">
+            <KeyboardShortcut keys={['↑↓']} variant="elevated" ariaHidden={false} />
+            <span>navigate</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <KeyboardShortcut keys={['Enter']} variant="elevated" ariaHidden={false} />
+            <span>open</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <KeyboardShortcut keys={['Esc']} variant="elevated" ariaHidden={false} />
+            <span>close</span>
+          </span>
         </div>
       </motion.div>
     </motion.div>

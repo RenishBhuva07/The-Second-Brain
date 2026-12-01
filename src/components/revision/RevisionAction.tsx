@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Check, CheckCircle2, Loader2, MessageSquarePlus } from 'lucide-react';
+import { Brain, Check, Loader2, MessageSquarePlus } from 'lucide-react';
 
 interface RevisionActionProps {
   topicSlug: string;
@@ -60,11 +60,11 @@ export function RevisionAction({
         className="inline-flex items-center gap-1.5 rounded-lg bg-accent/10 px-3 py-1 text-sm font-medium text-accent transition hover:bg-accent/20 active:scale-95 disabled:opacity-50"
       >
         {submitting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         ) : showSuccess ? (
-          <Check className="h-4 w-4 text-emerald-500" />
+          <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
         ) : (
-          <CheckCircle2 className="h-4 w-4" />
+          <Brain className="h-4 w-4" aria-hidden="true" />
         )}
         <span>{showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}</span>
         {revisionCount > 0 && (
@@ -107,7 +107,11 @@ export function RevisionAction({
 
       {/* Popover dialog for optional remarks */}
       {isOpen && (
-        <div className="absolute left-0 top-full z-30 mt-2 w-80 rounded-2xl border border-line bg-surface p-4 shadow-xl sm:left-auto sm:right-0">
+        <div
+          role="dialog"
+          aria-label="Add revision note"
+          className="absolute left-0 top-full z-30 mt-2 w-80 rounded-2xl border border-line bg-surface p-4 shadow-xl sm:left-auto sm:right-0"
+        >
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
               Add Revision Note
@@ -145,7 +149,11 @@ export function RevisionAction({
                 disabled={submitting}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-canvas shadow-soft transition hover:opacity-90 disabled:opacity-50"
               >
-                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {submitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
                 Confirm Revision
               </button>
             </div>

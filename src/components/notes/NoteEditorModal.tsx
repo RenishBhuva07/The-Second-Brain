@@ -18,11 +18,29 @@ import {
   Table,
   Cpu,
   ChevronDown,
+  Link2,
+  Pencil,
+  PanelTop,
 } from 'lucide-react';
 import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
 import { NoteBody } from '@/components/content/NoteBody';
+import { NoteLinkSelectorModal } from '@/components/notes/NoteLinkSelectorModal';
+import { NeuralTabsModal, type ConfigurableTabItem } from '@/components/notes/NeuralTabsModal';
 import { estimateReadingTime, generateSlug, stripMdxMeta, toPlainText, countCodeExamples, extractHeadings } from '@/lib/noteUtils';
+import { structuredBlocksToMarkdown } from '@/lib/mdxConverter';
+import {
+  extractNoteLinksFromMarkdown,
+  formatNoteLinkTag,
+  removeNoteLinkInMarkdown,
+  replaceNoteLinkInMarkdown,
+} from '@/lib/neuralLinks';
+import {
+  extractNeuralTabsFromMarkdown,
+  formatNeuralTabsMarkdown,
+  removeNeuralTabsInMarkdown,
+  replaceNeuralTabsInMarkdown,
+} from '@/lib/neuralTabs';
 import type { Note, NoteMeta } from '@/types/content';
 
 interface NoteEditorModalProps {
@@ -186,6 +204,26 @@ export function NoteEditorModal({
   );
 }
 
+function getInitialEditableContent(noteToEdit?: Note | null): string {
+  if (!noteToEdit) {
+    return '## Introduction\n\nWrite your note content here using Markdown.\n\n<Callout type="tip" title="Tip">\nYou can insert rich custom components using the toolbar above.\n</Callout>\n';
+  }
+  if (
+    noteToEdit.contentBlocks &&
+    noteToEdit.contentBlocks.length > 0 &&
+    (!noteToEdit.content || noteToEdit.content === noteToEdit.plainText)
+  ) {
+    return structuredBlocksToMarkdown(noteToEdit.contentBlocks);
+  }
+  if (noteToEdit.content) {
+    return stripMdxMeta(noteToEdit.content);
+  }
+  if (noteToEdit.contentBlocks && noteToEdit.contentBlocks.length > 0) {
+    return structuredBlocksToMarkdown(noteToEdit.contentBlocks);
+  }
+  return '';
+}
+
 function NoteEditorModalContent({
   noteToEdit,
   onClose,
@@ -196,7 +234,7 @@ function NoteEditorModalContent({
   onSuccess?: (note: Note) => void;
 }) {
   const navigate = useNavigate();
-  const { notes, createNote, updateNote } = useNotes();
+  const { notes, getNoteById, createNote, updateNote } = useNotes();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isEditMode = !!noteToEdit;
@@ -210,12 +248,7 @@ function NoteEditorModalContent({
   const [category, setCategory] = useState(noteToEdit?.meta.category || categories[0]?.slug || 'javascript');
   const [subcategory, setSubcategory] = useState(noteToEdit?.meta.subcategory || '');
   const [tagsInput, setTagsInput] = useState(noteToEdit?.meta.tags.join(', ') || '');
-  const [content, setContent] = useState(() => {
-    if (noteToEdit?.content) {
-      return stripMdxMeta(noteToEdit.content);
-    }
-    return '## Introduction\n\nWrite your note content here using Markdown.\n\n<Callout type="tip" title="Tip">\nYou can insert rich custom components using the toolbar above.\n</Callout>\n';
-  });
+  const [content, setContent] = useState(() => getInitialEditableContent(noteToEdit));
 
   // Debounced content specifically for expensive preview rendering and calculations
   const [debouncedContent, setDebouncedContent] = useState(content);
@@ -229,6 +262,14 @@ function NoteEditorModalContent({
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [editingLinkIndex, setEditingLinkIndex] = useState<number | null>(null);
+  const [linkModalInitialTarget, setLinkModalInitialTarget] = useState('');
+  const [linkModalInitialLabel, setLinkModalInitialLabel] = useState('');
+  const [tabsModalOpen, setTabsModalOpen] = useState(false);
+  const [editingTabsIndex, setEditingTabsIndex] = useState<number | null>(null);
+  const [tabsModalInitialItems, setTabsModalInitialItems] = useState<ConfigurableTabItem[] | undefined>(undefined);
+  const [pendingRemoveTabsGroupIndex, setPendingRemoveTabsGroupIndex] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -240,7 +281,7 @@ function NoteEditorModalContent({
     category: noteToEdit?.meta.category || categories[0]?.slug || 'javascript',
     subcategory: noteToEdit?.meta.subcategory || '',
     tagsInput: noteToEdit?.meta.tags.join(', ') || '',
-    content: noteToEdit?.content ? stripMdxMeta(noteToEdit.content) : '',
+    content: noteToEdit ? getInitialEditableContent(noteToEdit) : '',
   }), [noteToEdit]);
 
   const isDirty = useMemo(() => {
@@ -296,8 +337,11 @@ function NoteEditorModalContent({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (linkModalOpen || tabsModalOpen) return;
         e.preventDefault();
-        if (showDiscardDialog) {
+        if (pendingRemoveTabsGroupIndex !== null) {
+          setPendingRemoveTabsGroupIndex(null);
+        } else if (showDiscardDialog) {
           setShowDiscardDialog(false);
         } else {
           handleSafeClose();
@@ -306,7 +350,82 @@ function NoteEditorModalContent({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showDiscardDialog, handleSafeClose]);
+  }, [showDiscardDialog, linkModalOpen, tabsModalOpen, pendingRemoveTabsGroupIndex, handleSafeClose]);
+
+  const parsedNoteLinks = useMemo(() => extractNoteLinksFromMarkdown(content), [content]);
+  const parsedNeuralTabs = useMemo(() => extractNeuralTabsFromMarkdown(content), [content]);
+
+  const openInsertNoteLink = () => {
+    setShowSnippetsMenu(false);
+    setEditingLinkIndex(null);
+    setLinkModalInitialTarget('');
+    setLinkModalInitialLabel('');
+    setLinkModalOpen(true);
+  };
+
+  const openEditNoteLink = (index: number) => {
+    const occ = parsedNoteLinks[index];
+    if (!occ) return;
+    setEditingLinkIndex(index);
+    setLinkModalInitialTarget(occ.targetNoteId);
+    setLinkModalInitialLabel(occ.label || '');
+    setLinkModalOpen(true);
+  };
+
+  const handleConfirmNoteLink = (targetNoteId: string, label?: string) => {
+    if (editingLinkIndex !== null) {
+      setContent((prev) => replaceNoteLinkInMarkdown(prev, editingLinkIndex, targetNoteId, label));
+      return;
+    }
+    const tag = `${formatNoteLinkTag(targetNoteId, label)}\n\n`;
+    handleInsertSnippet(tag);
+  };
+
+  const handleRemoveNoteLink = (index: number) => {
+    setContent((prev) => removeNoteLinkInMarkdown(prev, index));
+  };
+
+  const openInsertNeuralTabs = () => {
+    setShowSnippetsMenu(false);
+    setEditingTabsIndex(null);
+    setTabsModalInitialItems(undefined);
+    setTabsModalOpen(true);
+  };
+
+  const openEditNeuralTabs = (index: number) => {
+    const group = parsedNeuralTabs[index];
+    if (!group) return;
+    setEditingTabsIndex(index);
+    setTabsModalInitialItems(
+      group.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        rawBody: item.rawBody,
+        hasContent: item.hasContent,
+      }))
+    );
+    setTabsModalOpen(true);
+  };
+
+  const handleConfirmNeuralTabs = (items: ConfigurableTabItem[]) => {
+    if (editingTabsIndex !== null) {
+      setContent((prev) => replaceNeuralTabsInMarkdown(prev, editingTabsIndex, items));
+      return;
+    }
+    const snippet = `${formatNeuralTabsMarkdown(items)}\n\n`;
+    handleInsertSnippet(snippet);
+  };
+
+  const handleRequestRemoveNeuralTabs = (index: number) => {
+    const group = parsedNeuralTabs[index];
+    if (!group) return;
+    const hasAnyContent = group.items.some((it) => it.hasContent);
+    if (hasAnyContent) {
+      setPendingRemoveTabsGroupIndex(index);
+      return;
+    }
+    setContent((prev) => removeNeuralTabsInMarkdown(prev, index));
+  };
 
   // Insert snippet helper
   const handleInsertSnippet = (snippet: string) => {
@@ -698,6 +817,23 @@ function NoteEditorModalContent({
                       onClick={() => setShowSnippetsMenu(false)}
                     />
                     <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
+                      <button
+                        type="button"
+                        onClick={openInsertNoteLink}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                      >
+                        <Link2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Note Link (Neural Link)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openInsertNeuralTabs}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                      >
+                        <PanelTop className="h-3.5 w-3.5 shrink-0" />
+                        <span>Neural Tabs</span>
+                      </button>
+                      <div className="my-1 border-t border-line" />
                       {SNIPPET_TEMPLATES.map((item) => {
                         const Icon = item.icon;
                         return (
@@ -716,6 +852,16 @@ function NoteEditorModalContent({
                   </>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={openInsertNoteLink}
+                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                title="Connect another note at cursor position"
+              >
+                <Link2 className="h-3 w-3" />
+                Note Link
+              </button>
 
               <button
                 type="button"
@@ -753,6 +899,94 @@ function NoteEditorModalContent({
                 List
               </button>
             </div>
+
+            {/* Neural Links Quick Manager (shown only when note contains NoteLink blocks) */}
+            {parsedNoteLinks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/40 px-4 py-2 text-xs">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted mr-1">
+                  <Link2 className="h-3 w-3 text-accent" />
+                  Neural Links ({parsedNoteLinks.length}):
+                </span>
+                {parsedNoteLinks.map((occ, idx) => {
+                  const target = getNoteById(occ.targetNoteId);
+                  const chipLabel = occ.label || target?.meta.title || 'Unavailable note';
+                  return (
+                    <span
+                      key={`${occ.targetNoteId}-${idx}`}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] ${
+                        target
+                          ? 'border-accent/25 bg-accent/[0.07] text-ink'
+                          : 'border-dashed border-line bg-surface-2 text-muted'
+                      }`}
+                    >
+                      <span className="max-w-[11rem] truncate font-medium">{chipLabel}</span>
+                      <button
+                        type="button"
+                        onClick={() => openEditNoteLink(idx)}
+                        className="rounded p-0.5 text-muted hover:bg-surface hover:text-accent transition"
+                        title="Edit connection"
+                        aria-label={`Edit connection to ${chipLabel}`}
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveNoteLink(idx)}
+                        className="rounded p-0.5 text-muted hover:bg-danger/10 hover:text-danger transition"
+                        title="Remove connection"
+                        aria-label={`Remove connection to ${chipLabel}`}
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Neural Tabs Quick Manager (shown only when note contains NeuralTabs blocks) */}
+            {parsedNeuralTabs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/40 px-4 py-2 text-xs">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted mr-1">
+                  <PanelTop className="h-3 w-3 text-accent" />
+                  Neural Tabs ({parsedNeuralTabs.length}):
+                </span>
+                {parsedNeuralTabs.map((group, idx) => {
+                  const summary =
+                    group.items.length > 0
+                      ? group.items.map((it) => it.label).join(' · ')
+                      : `Empty Tab Group #${idx + 1}`;
+                  return (
+                    <span
+                      key={`neural-tabs-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-accent/25 bg-accent/[0.07] px-2 py-0.5 text-[11px] text-ink"
+                    >
+                      <span className="max-w-[14rem] truncate font-medium">
+                        {summary} ({group.items.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditNeuralTabs(idx)}
+                        className="rounded p-0.5 text-muted hover:bg-surface hover:text-accent transition"
+                        title="Configure tabs"
+                        aria-label={`Configure Neural Tabs group ${idx + 1}`}
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRequestRemoveNeuralTabs(idx)}
+                        className="rounded p-0.5 text-muted hover:bg-danger/10 hover:text-danger transition"
+                        title="Remove tab group"
+                        aria-label={`Remove Neural Tabs group ${idx + 1}`}
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Markdown Content Textarea */}
             <div className="flex-1 p-4 sm:p-5 flex flex-col min-h-[360px]">
@@ -824,7 +1058,7 @@ function NoteEditorModalContent({
 
               {/* Rendered Live Note Body with Error Boundary */}
               <PreviewErrorBoundary>
-                <NoteBody note={previewNote} />
+                <NoteBody note={previewNote} isPreview />
               </PreviewErrorBoundary>
             </div>
           </div>
@@ -919,6 +1153,77 @@ function NoteEditorModalContent({
                   className="rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition"
                 >
                   Discard Changes
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+      <NoteLinkSelectorModal
+        open={linkModalOpen}
+        onClose={() => setLinkModalOpen(false)}
+        notes={notes}
+        excludeNoteId={noteToEdit?.id}
+        initialTargetNoteId={linkModalInitialTarget}
+        initialLabel={linkModalInitialLabel}
+        mode={editingLinkIndex !== null ? 'edit' : 'insert'}
+        onConfirm={handleConfirmNoteLink}
+      />
+      <NeuralTabsModal
+        open={tabsModalOpen}
+        onClose={() => setTabsModalOpen(false)}
+        mode={editingTabsIndex !== null ? 'edit' : 'insert'}
+        initialTabs={tabsModalInitialItems}
+        onConfirm={handleConfirmNeuralTabs}
+      />
+      <AnimatePresence>
+        {pendingRemoveTabsGroupIndex !== null && (
+          <div
+            className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-ink/60 backdrop-blur-sm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="remove-tabs-dialog-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ duration: 0.15 }}
+              className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-lift"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 id="remove-tabs-dialog-title" className="text-base font-bold text-ink">
+                    Remove Neural Tabs group?
+                  </h3>
+                  <p className="mt-1 text-xs text-muted">
+                    This tab group contains content across its tabs. Removing it will remove the entire group from your note body.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPendingRemoveTabsGroupIndex(null)}
+                  className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-2 transition"
+                >
+                  Keep Group
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idx = pendingRemoveTabsGroupIndex;
+                    setPendingRemoveTabsGroupIndex(null);
+                    if (idx !== null) {
+                      setContent((prev) => removeNeuralTabsInMarkdown(prev, idx));
+                    }
+                  }}
+                  className="rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition"
+                >
+                  Remove Group
                 </button>
               </div>
             </motion.div>

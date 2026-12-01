@@ -121,6 +121,8 @@ const VALID_BLOCK_TYPES = new Set([
   'concept_card',
   'step_guide',
   'key_takeaways',
+  'noteLink',
+  'neuralTabs',
   'custom',
   'raw_fallback',
 ]);

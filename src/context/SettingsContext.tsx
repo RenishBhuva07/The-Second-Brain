@@ -40,6 +40,7 @@ export interface Settings {
   codeSize: CodeSize;
   sidebarCollapsed: boolean;
   sidebarExpandedCategories?: string[];
+  singleKeyNavigation: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codeSize: 'medium',
   sidebarCollapsed: false,
   sidebarExpandedCategories: [],
+  singleKeyNavigation: true,
 };
 
 export const FONT_SCALE: Record<FontSize, string> = { small: '0.9375', medium: '1', large: '1.125' };
@@ -92,6 +94,10 @@ function loadSettings(): Settings {
       Array.isArray(stored.sidebarExpandedCategories) && stored.sidebarExpandedCategories.length > 0
         ? stored.sidebarExpandedCategories
         : initialExpanded,
+    singleKeyNavigation:
+      typeof stored.singleKeyNavigation === 'boolean'
+        ? stored.singleKeyNavigation
+        : DEFAULT_SETTINGS.singleKeyNavigation,
   };
 }
 
@@ -166,24 +172,30 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       .then((remoteData) => {
         if (!isMounted || !remoteData) return;
 
-        setSettings({
-          theme: remoteData.settings.theme ?? DEFAULT_SETTINGS.theme,
-          colorScheme: remoteData.settings.colorScheme ?? DEFAULT_SETTINGS.colorScheme,
-          fontSize: remoteData.settings.fontSize ?? DEFAULT_SETTINGS.fontSize,
-          readingWidth: remoteData.settings.readingWidth ?? DEFAULT_SETTINGS.readingWidth,
-          codeSize: remoteData.settings.codeSize ?? DEFAULT_SETTINGS.codeSize,
-          sidebarCollapsed: remoteData.settings.sidebarCollapsed ?? DEFAULT_SETTINGS.sidebarCollapsed,
-          sidebarExpandedCategories: remoteData.sidebarExpandedCategories,
-        });
+        setSettings((previous) => {
+          const next: Settings = {
+            theme: remoteData.settings.theme ?? DEFAULT_SETTINGS.theme,
+            colorScheme: remoteData.settings.colorScheme ?? DEFAULT_SETTINGS.colorScheme,
+            fontSize: remoteData.settings.fontSize ?? DEFAULT_SETTINGS.fontSize,
+            readingWidth: remoteData.settings.readingWidth ?? DEFAULT_SETTINGS.readingWidth,
+            codeSize: remoteData.settings.codeSize ?? DEFAULT_SETTINGS.codeSize,
+            sidebarCollapsed: remoteData.settings.sidebarCollapsed ?? DEFAULT_SETTINGS.sidebarCollapsed,
+            sidebarExpandedCategories: remoteData.sidebarExpandedCategories,
+            singleKeyNavigation: previous.singleKeyNavigation,
+          };
 
-        // Transient device cache for instant styling on cold reload before auth
-        writeStorage(STORAGE_KEY, {
-          theme: remoteData.settings.theme,
-          colorScheme: remoteData.settings.colorScheme,
-          fontSize: remoteData.settings.fontSize,
-          readingWidth: remoteData.settings.readingWidth,
-          codeSize: remoteData.settings.codeSize,
-          sidebarCollapsed: remoteData.settings.sidebarCollapsed,
+          // Transient device cache for instant styling on cold reload before auth
+          writeStorage(STORAGE_KEY, {
+            theme: next.theme,
+            colorScheme: next.colorScheme,
+            fontSize: next.fontSize,
+            readingWidth: next.readingWidth,
+            codeSize: next.codeSize,
+            sidebarCollapsed: next.sidebarCollapsed,
+            singleKeyNavigation: next.singleKeyNavigation,
+          });
+
+          return next;
         });
       })
       .catch((err) => {
@@ -211,6 +223,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           readingWidth: next.readingWidth,
           codeSize: next.codeSize,
           sidebarCollapsed: next.sidebarCollapsed,
+          singleKeyNavigation: next.singleKeyNavigation,
         });
 
         // Authoritative remote write when authenticated

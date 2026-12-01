@@ -1,0 +1,620 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="65 96 948 878" fill="none" role="presentation" aria-hidden="true">
+  <defs>
+    <style>
+      .nc-org { stroke: var(--nc-organic, #1e2430); }
+      .nc-org-fill { fill: var(--nc-organic, #1e2430); }
+      .nc-org-sub { stroke: var(--nc-organic-2, #64748b); }
+      .nc-dig { stroke: var(--nc-digital, #e4002b); }
+      .nc-dig-fill { fill: var(--nc-digital, #e4002b); }
+      .nc-dig-sub { stroke: var(--nc-digital-2, #689ebd); }
+      .nc-dig-sub-fill { fill: var(--nc-digital-2, #689ebd); }
+    </style>
+
+    <clipPath id="nc-left-clip">
+      <path d="M 560 184 C 560 138, 508 114, 466 132 C 436 146, 420 172, 408 198 C 378 190, 340 198, 314 226 C 290 252, 286 286, 298 314 C 254 332, 218 374, 216 426 C 214 468, 236 498, 256 524 C 228 552, 220 600, 238 642 C 254 682, 294 702, 336 702 C 352 746, 392 778, 448 780 C 508 782, 560 752, 560 698 Z" />
+    </clipPath>
+    <clipPath id="nc-right-clip">
+      <path d="M 640 184 C 640 138, 692 114, 734 132 C 764 146, 780 172, 792 198 C 822 190, 860 198, 886 226 C 910 252, 914 286, 902 314 C 946 332, 982 374, 984 426 C 986 468, 964 498, 944 524 C 972 552, 980 600, 962 642 C 946 682, 906 702, 864 702 C 848 746, 808 778, 752 780 C 692 782, 640 752, 640 698 Z" />
+    </clipPath>
+
+    <linearGradient id="nc-fissure-grad" x1="600" y1="170" x2="600" y2="795" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="var(--nc-digital, #e4002b)" stop-opacity="0" />
+      <stop offset="22%" stop-color="var(--nc-digital, #e4002b)" stop-opacity="0.48" />
+      <stop offset="50%" stop-color="var(--nc-digital, #e4002b)" stop-opacity="0.82" />
+      <stop offset="78%" stop-color="var(--nc-digital-2, #689ebd)" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="var(--nc-digital-2, #689ebd)" stop-opacity="0" />
+    </linearGradient>
+
+    <pattern id="nc-pcb-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="0.85" fill="var(--nc-digital-2, #689ebd)" fill-opacity="0.38" />
+      <path d="M 18 0 L 0 0 0 18" stroke="var(--nc-digital-2, #689ebd)" stroke-width="0.35" stroke-opacity="0.2" fill="none" />
+    </pattern>
+  </defs>
+
+  <!-- LAYER 1: Surrounding Neural Atmosphere -->
+  <g id="nc-atmosphere">
+    <g stroke-linecap="round" opacity="0.52">
+      <path d="M 218 242 A 455 455 0 0 1 398 110" class="nc-org-sub" stroke-width="0.95" stroke-dasharray="9 10 2 10" />
+      <path d="M 802 110 A 455 455 0 0 1 982 242" class="nc-dig-sub" stroke-width="0.95" stroke-dasharray="9 10 2 10" />
+      <path d="M 138 380 A 492 492 0 0 0 166 646" class="nc-org-sub" stroke-width="0.95" stroke-dasharray="4 12" />
+      <path d="M 1062 380 A 492 492 0 0 1 1034 646" class="nc-dig-sub" stroke-width="0.95" stroke-dasharray="4 12" />
+      <path d="M 284 74 A 525 525 0 0 1 486 34" class="nc-org-sub" stroke-width="0.95" stroke-dasharray="4 12" />
+      <path d="M 714 34 A 525 525 0 0 1 916 74" class="nc-dig-sub" stroke-width="0.95" stroke-dasharray="4 12" />
+    </g>
+
+    <g stroke-linecap="round">
+      <g opacity="0.72">
+        <path d="M 432 132 C 412 96, 384 74, 344 62" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="388" cy="82" r="3.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+        <circle cx="344" cy="62" r="2.3" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.44">
+        <path d="M 388 82 C 378 58, 362 42, 340 34" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="340" cy="34" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.65">
+        <path d="M 290 228 C 250 198, 212 192, 172 204" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="222" cy="196" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+        <circle cx="172" cy="204" r="2.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.38">
+        <path d="M 222 196 C 202 170, 186 150, 168 142" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="168" cy="142" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.6">
+        <path d="M 200 410 C 162 394, 126 398, 92 420" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="138" cy="400" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+        <circle cx="92" cy="420" r="2.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.35">
+        <path d="M 138 400 C 118 376, 98 362, 78 360" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="78" cy="360" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+      <g opacity="0.55">
+        <path d="M 214 574 C 172 588, 136 614, 110 644" class="nc-org-sub" stroke-width="1.15" />
+        <circle cx="154" cy="604" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+        <circle cx="110" cy="644" r="2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.1" />
+      </g>
+    </g>
+
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <g opacity="0.72">
+        <path d="M 768 132 L 796 104 L 796 76 L 856 62" class="nc-dig" stroke-width="1.15" />
+        <circle cx="796" cy="76" r="3.2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+        <circle cx="856" cy="62" r="2.3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.44">
+        <path d="M 796 76 L 826 46 L 860 34" class="nc-dig" stroke-width="1.15" />
+        <circle cx="860" cy="34" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.65">
+        <path d="M 910 228 L 948 196 L 996 196 L 1028 204" class="nc-dig" stroke-width="1.15" />
+        <circle cx="978" cy="196" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+        <circle cx="1028" cy="204" r="2.2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.38">
+        <path d="M 978 196 L 1004 168 L 1032 142" class="nc-dig" stroke-width="1.15" />
+        <circle cx="1032" cy="142" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.6">
+        <path d="M 1000 410 L 1038 398 L 1078 398 L 1108 420" class="nc-dig" stroke-width="1.15" />
+        <circle cx="1062" cy="398" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+        <circle cx="1108" cy="420" r="2.2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.35">
+        <path d="M 1062 398 L 1088 372 L 1122 360" class="nc-dig" stroke-width="1.15" />
+        <circle cx="1122" cy="360" r="1.8" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+      <g opacity="0.55">
+        <path d="M 986 574 L 1028 594 L 1058 624 L 1090 644" class="nc-dig" stroke-width="1.15" />
+        <circle cx="1046" cy="612" r="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+        <circle cx="1090" cy="644" r="2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.1" />
+      </g>
+    </g>
+  </g>
+
+  <!-- LAYER 2: Hemisphere Base Substrates & Double Cortex Silhouettes -->
+  <g id="nc-silhouettes">
+    <path d="M 576 172 C 576 116, 514 94, 462 114 C 426 128, 408 158, 396 184 C 366 174, 326 184, 298 214 C 272 242, 268 280, 282 310 C 234 328, 198 372, 196 426 C 194 470, 218 504, 238 528 C 210 558, 202 608, 222 652 C 240 694, 284 718, 326 718 C 340 764, 386 798, 448 800 C 516 802, 576 768, 576 706 Z" class="nc-org-fill" fill-opacity="0.032" />
+    <path d="M 624 172 C 624 116, 686 94, 738 114 C 774 128, 792 158, 804 184 C 834 174, 874 184, 902 214 C 928 242, 932 280, 918 310 C 966 328, 1002 372, 1004 426 C 1006 470, 982 504, 962 528 C 990 558, 998 608, 978 652 C 960 694, 916 718, 874 718 C 860 764, 814 798, 752 800 C 684 802, 624 768, 624 706 Z" class="nc-dig-fill" fill-opacity="0.052" />
+    <path d="M 640 184 C 640 138, 692 114, 734 132 C 764 146, 780 172, 792 198 C 822 190, 860 198, 886 226 C 910 252, 914 286, 902 314 C 946 332, 982 374, 984 426 C 986 468, 964 498, 944 524 C 972 552, 980 600, 962 642 C 946 682, 906 702, 864 702 C 848 746, 808 778, 752 780 C 692 782, 640 752, 640 698 Z" fill="url(#nc-pcb-grid)" clip-path="url(#nc-right-clip)" />
+
+    <path d="M 576 172 C 576 116, 514 94, 462 114 C 426 128, 408 158, 396 184 C 366 174, 326 184, 298 214 C 272 242, 268 280, 282 310 C 234 328, 198 372, 196 426 C 194 470, 218 504, 238 528 C 210 558, 202 608, 222 652 C 240 694, 284 718, 326 718 C 340 764, 386 798, 448 800 C 516 802, 576 768, 576 706 Z" class="nc-org" stroke-width="3.2" stroke-linejoin="round" />
+    <path d="M 560 184 C 560 138, 508 114, 466 132 C 436 146, 420 172, 408 198 C 378 190, 340 198, 314 226 C 290 252, 286 286, 298 314 C 254 332, 218 374, 216 426 C 214 468, 236 498, 256 524 C 228 552, 220 600, 238 642 C 254 682, 294 702, 336 702 C 352 746, 392 778, 448 780 C 508 782, 560 752, 560 698 Z" class="nc-org" stroke-width="1.6" stroke-linejoin="round" opacity="0.72" />
+
+    <path d="M 624 172 C 624 116, 686 94, 738 114 C 774 128, 792 158, 804 184 C 834 174, 874 184, 902 214 C 928 242, 932 280, 918 310 C 966 328, 1002 372, 1004 426 C 1006 470, 982 504, 962 528 C 990 558, 998 608, 978 652 C 960 694, 916 718, 874 718 C 860 764, 814 798, 752 800 C 684 802, 624 768, 624 706 Z" class="nc-dig" stroke-width="3.2" stroke-linejoin="round" />
+    <path d="M 640 184 C 640 138, 692 114, 734 132 C 764 146, 780 172, 792 198 C 822 190, 860 198, 886 226 C 910 252, 914 286, 902 314 C 946 332, 982 374, 984 426 C 986 468, 964 498, 944 524 C 972 552, 980 600, 962 642 C 946 682, 906 702, 864 702 C 848 746, 808 778, 752 780 C 692 782, 640 752, 640 698 Z" class="nc-dig" stroke-width="1.6" stroke-linejoin="round" opacity="0.76" />
+  </g>
+
+  <!-- LAYER 3: Organic Hemisphere (Left) -->
+  <g id="nc-organic-hemisphere" clip-path="url(#nc-left-clip)" stroke-linecap="round" stroke-linejoin="round">
+    <g class="nc-org-sub" stroke-width="0.7" opacity="0.58">
+      <path d="M 476 164 L 484 172" />
+      <path d="M 484 158 L 492 167" />
+      <path d="M 492 154 L 500 163" />
+      <path d="M 500 152 L 508 161" />
+      <path d="M 332 292 L 340 298" />
+      <path d="M 330 302 L 338 308" />
+      <path d="M 332 312 L 340 316" />
+      <path d="M 264 380 L 272 388" />
+      <path d="M 272 384 L 280 392" />
+      <path d="M 278 390 L 286 398" />
+      <path d="M 282 398 L 290 406" />
+      <path d="M 346 474 L 354 482" />
+      <path d="M 354 468 L 362 476" />
+      <path d="M 364 464 L 372 472" />
+      <path d="M 374 462 L 380 470" />
+      <path d="M 278 564 L 286 572" />
+      <path d="M 288 562 L 296 570" />
+      <path d="M 298 564 L 304 574" />
+      <path d="M 306 570 L 312 580" />
+      <path d="M 382 698 L 388 708" />
+      <path d="M 392 694 L 398 704" />
+      <path d="M 402 694 L 408 704" />
+      <path d="M 412 698 L 416 708" />
+      <path d="M 458 468 L 466 476" />
+      <path d="M 468 464 L 476 472" />
+      <path d="M 476 458 L 484 466" />
+    </g>
+
+    <g class="nc-org-sub" stroke-width="0.9" opacity="0.72">
+      <path d="M 548 192 C 526 160, 488 144, 470 168 C 456 186, 474 206, 496 210" />
+      <path d="M 526 238 C 534 252, 526 270, 510 282" />
+      <path d="M 416 196 C 424 220, 412 240, 388 240" />
+      <path d="M 308 272 C 330 270, 346 286, 336 312 C 328 334, 348 352, 378 342" />
+      <path d="M 402 354 C 424 342, 440 360, 430 388" />
+      <path d="M 238 376 C 268 366, 294 382, 292 410 C 290 434, 260 448, 232 440" />
+      <path d="M 258 518 C 288 502, 322 514, 338 486 C 352 458, 382 454, 402 474" />
+      <path d="M 426 488 C 450 498, 478 488, 494 464 C 508 442, 532 436, 552 446" />
+      <path d="M 252 574 C 280 554, 314 566, 320 594 C 326 620, 360 632, 388 614" />
+      <path d="M 242 634 C 266 624, 286 638, 282 664" />
+      <path d="M 358 718 C 382 690, 416 692, 428 722 C 440 748, 474 752, 502 728" />
+      <path d="M 384 740 C 408 732, 432 742, 456 754 C 488 768, 524 752, 544 726" />
+      <path d="M 396 762 C 422 758, 446 768, 468 776 C 498 784, 530 770, 548 746" />
+      <path d="M 462 724 C 482 726, 502 714, 514 696" />
+      <path d="M 442 530 C 420 540, 418 564, 438 576" />
+    </g>
+
+    <g class="nc-org">
+      <path d="M 558 188 C 534 152, 488 134, 464 162 C 446 184, 468 214, 494 218 C 524 222, 540 246, 522 272 C 504 298, 464 294, 444 268" stroke-width="2.2" opacity="0.9" />
+      <path d="M 424 188 C 434 218, 420 246, 392 248 C 362 250, 344 226, 322 232" stroke-width="2" opacity="0.9" />
+      <path d="M 382 204 C 378 224, 358 232, 340 220" stroke-width="1.6" opacity="0.9" />
+      <path d="M 300 264 C 328 260, 352 280, 342 308 C 332 336, 358 362, 392 346 C 424 330, 448 352, 438 386 C 428 416, 386 424, 360 402" stroke-width="2.2" opacity="0.9" />
+      <path d="M 558 296 C 534 296, 512 314, 516 340 C 520 366, 546 376, 558 368" stroke-width="1.9" opacity="0.9" />
+      <path d="M 498 298 C 472 308, 462 338, 478 362 C 492 384, 476 414, 448 416" stroke-width="1.9" opacity="0.9" />
+      <path d="M 232 368 C 266 356, 302 374, 300 408 C 298 442, 260 458, 224 446" stroke-width="2.2" opacity="0.9" />
+      <path d="M 222 478 C 254 470, 286 488, 300 460 C 314 432, 346 424, 368 446" stroke-width="1.8" opacity="0.9" />
+      <path d="M 250 512 C 284 494, 320 508, 336 476 C 350 448, 386 444, 408 468 C 430 492, 468 486, 488 456 C 504 432, 534 426, 558 438" stroke-width="2.4" opacity="0.9" />
+      <path d="M 558 518 C 530 510, 506 530, 512 558 C 518 584, 544 590, 558 582" stroke-width="1.9" opacity="0.9" />
+      <path d="M 244 568 C 276 546, 318 558, 326 592 C 334 624, 374 632, 400 604 C 424 578, 462 586, 474 618" stroke-width="2.2" opacity="0.9" />
+      <path d="M 234 628 C 262 616, 290 632, 286 662 C 282 688, 312 702, 342 688" stroke-width="2" opacity="0.9" />
+      <path d="M 436 520 C 408 532, 404 564, 428 580 C 454 598, 494 584, 516 610" stroke-width="1.9" opacity="0.9" />
+      <path d="M 558 638 C 530 634, 514 656, 524 680 C 532 698, 548 702, 558 694" stroke-width="1.8" opacity="0.9" />
+      <path d="M 350 714 C 378 682, 418 684, 434 718 C 448 748, 488 748, 514 716 C 530 696, 548 696, 558 708" stroke-width="2.2" opacity="0.9" />
+      <path d="M 374 752 C 402 742, 430 756, 456 768 C 492 782, 532 762, 552 732" stroke-width="1.9" opacity="0.9" />
+    </g>
+
+    <g class="nc-org-sub" stroke-width="1.1" opacity="0.78">
+      <path d="M 416 312 C 390 342, 372 366, 356 392" />
+      <path d="M 416 312 C 426 290, 442 276, 460 270" />
+      <path d="M 416 312 C 438 318, 458 332, 472 350" />
+      <path d="M 356 392 C 324 388, 306 378, 294 368" />
+      <path d="M 356 392 C 350 450, 354 504, 358 556" />
+      <path d="M 356 392 C 334 408, 314 422, 298 442" />
+      <path d="M 358 556 C 326 572, 304 580, 288 582" />
+      <path d="M 358 556 C 392 586, 432 618, 470 646" />
+      <path d="M 358 556 C 344 586, 336 614, 326 650" />
+      <path d="M 470 646 C 492 670, 506 688, 516 702" />
+      <path d="M 472 190 C 496 216, 512 242, 522 264" />
+      <path d="M 448 224 C 424 218, 398 222, 378 238" />
+      <path d="M 382 522 C 344 514, 308 524, 282 544" />
+      <path d="M 438 688 C 466 714, 492 716, 516 702" />
+      <path d="M 294 368 C 272 356, 254 358, 240 370" />
+      <path d="M 288 582 C 266 592, 250 606, 242 624" />
+      <path d="M 522 264 C 538 258, 548 244, 552 228" />
+      <path d="M 364 262 C 348 256, 332 254, 316 260" />
+      <path d="M 316 528 C 294 522, 272 524, 254 536" />
+    </g>
+
+    <g class="nc-org" stroke-width="1.75" opacity="0.88">
+      <path d="M 472 190 C 446 254, 412 314, 334 274" />
+      <path d="M 472 190 C 456 278, 430 380, 406 468" />
+      <path d="M 472 190 C 502 252, 514 314, 492 374" />
+      <path d="M 334 274 C 300 340, 278 404, 268 468" />
+      <path d="M 334 274 C 380 332, 406 400, 406 468" />
+      <path d="M 334 274 C 396 314, 444 346, 492 374" />
+      <path d="M 268 468 C 318 478, 362 478, 406 468" />
+      <path d="M 268 468 C 284 534, 304 594, 326 650" />
+      <path d="M 406 468 C 438 480, 466 484, 492 484" />
+      <path d="M 406 468 C 386 534, 358 594, 326 650" />
+      <path d="M 406 468 C 436 520, 464 558, 492 594" />
+      <path d="M 326 650 C 388 634, 442 616, 492 594" />
+      <path d="M 326 650 C 368 686, 408 696, 438 688" />
+      <path d="M 438 688 C 464 662, 480 630, 492 594" />
+    </g>
+
+    <g>
+      <circle cx="416" cy="312" r="5.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="356" cy="392" r="4.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="358" cy="556" r="5.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="438" cy="688" r="5.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="522" cy="264" r="4.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="294" cy="368" r="4.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="288" cy="582" r="4.2" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="516" cy="702" r="4.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="448" cy="224" r="3.6" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="382" cy="522" r="3.6" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="470" cy="646" r="3.8" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="316" cy="528" r="3.4" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+      <circle cx="364" cy="262" r="3.4" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="1.5" />
+    </g>
+
+    <g>
+      <g>
+        <circle cx="472" cy="190" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="472" cy="190" r="5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="334" cy="274" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="334" cy="274" r="5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="268" cy="468" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="268" cy="468" r="5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="406" cy="468" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="406" cy="468" r="5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="326" cy="650" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="326" cy="650" r="5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="492" cy="374" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="492" cy="374" r="5.5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="492" cy="484" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="492" cy="484" r="5.5" class="nc-org-fill" opacity="0.88" />
+      </g>
+      <g>
+        <circle cx="492" cy="594" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+        <circle cx="492" cy="594" r="5.5" class="nc-org-fill" opacity="0.88" />
+      </g>
+    </g>
+  </g>
+
+  <!-- LAYER 4: Digital Hemisphere (Right) -->
+  <g id="nc-digital-hemisphere" clip-path="url(#nc-right-clip)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Subtle micro-via tensor memory grids -->
+    <g opacity="0.45">
+      <circle cx="890" cy="318" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="816" cy="178" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="904" cy="318" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="829" cy="178" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="918" cy="318" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="842" cy="178" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="890" cy="332" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="816" cy="191" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="904" cy="332" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="829" cy="191" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="918" cy="332" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="842" cy="191" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="890" cy="346" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="816" cy="204" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="904" cy="346" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="829" cy="204" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="918" cy="346" r="1.4" class="nc-dig-sub-fill" />
+      <circle cx="842" cy="204" r="1.4" class="nc-dig-sub-fill" />
+    </g>
+
+    <g class="nc-dig-sub" stroke-width="1.05" opacity="0.78">
+      <path d="M 648 176 L 688 176 L 704 192 L 704 332" />
+      <path d="M 648 184 L 682 184 L 696 198 L 696 332" />
+      <path d="M 648 192 L 676 192 L 688 204 L 688 332" />
+      <path d="M 648 200 L 670 200 L 680 210 L 680 332" />
+      <path d="M 754 156 L 782 184 L 782 273" />
+      <path d="M 764 162 L 790 188 L 790 273" />
+      <path d="M 782 315 L 782 344 L 754 372 L 754 401" />
+      <path d="M 790 315 L 790 348 L 812 370 L 836 370 L 866 400 L 908 400" />
+      <path d="M 721 414 L 704 414 L 684 394" />
+      <path d="M 721 426 L 698 426 L 672 452" />
+      <path d="M 763 414 L 786 414 L 808 392" />
+      <path d="M 742 443 L 742 468 L 722 484" />
+      <path d="M 812 378 L 832 378 L 862 408 L 908 408" />
+      <path d="M 812 386 L 828 386 L 858 416 L 908 416" />
+      <path d="M 660 256 L 660 432 L 682 454" />
+      <path d="M 668 256 L 668 426 L 690 448" />
+      <path d="M 660 514 L 660 686 L 676 704" />
+      <path d="M 668 514 L 668 680 L 684 698" />
+      <path d="M 794 494 L 834 494 L 858 518 L 858 529" />
+      <path d="M 804 504 L 830 504 L 850 524 L 850 529" />
+      <path d="M 888 548 L 924 548 L 948 572 L 948 622" />
+      <path d="M 888 558 L 918 558 L 940 580 L 940 622" />
+      <path d="M 862 575 L 862 608 L 844 626 L 802 626" />
+      <path d="M 742 544 L 742 618 L 716 644 L 709 651" />
+      <path d="M 734 552 L 734 614 L 708 640 L 696 637" />
+      <path d="M 684 675 L 684 714 L 714 744 L 758 744 L 784 770" />
+      <path d="M 694 675 L 694 708 L 718 732 L 762 732 L 790 760" />
+      <path d="M 766 694 L 766 726 L 792 752 L 842 752" />
+      <path d="M 776 694 L 776 720 L 798 742 L 842 742" />
+      <path d="M 888 666 L 912 666 L 934 644" />
+      <path d="M 852 688 L 852 714 L 824 742" />
+      <path d="M 956 440 L 972 440 L 972 496 L 952 516" />
+      <path d="M 958 552 L 966 560 L 966 616 L 942 640" />
+      <path d="M 678 144 L 714 144 L 734 164" />
+    </g>
+
+    <g class="nc-dig" stroke-width="1.85" opacity="0.94">
+      <path d="M 728 190 L 764 226 L 832 226 L 866 274" />
+      <path d="M 728 190 L 728 294 L 794 360 L 794 468" />
+      <path d="M 728 190 L 708 210 L 708 374" />
+      <path d="M 866 274 L 912 320 L 912 424 L 932 468" />
+      <path d="M 866 274 L 848 292 L 848 368 L 794 422 L 794 468" />
+      <path d="M 866 274 L 808 274 L 708 374" />
+      <path d="M 932 468 L 794 468" />
+      <path d="M 932 468 L 932 544 L 874 602 L 874 650" />
+      <path d="M 794 468 L 748 468 L 732 484 L 708 484" />
+      <path d="M 794 468 L 794 556 L 874 636 L 874 650" />
+      <path d="M 794 468 L 764 498 L 764 538 L 708 594" />
+      <path d="M 874 650 L 814 650 L 758 594 L 708 594" />
+      <path d="M 874 650 L 836 678 L 766 678" />
+      <path d="M 766 678 L 766 644 L 708 594" />
+    </g>
+
+    <g>
+      <rect x="769" y="280" width="34" height="28" rx="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.7" />
+      <rect x="774" y="285" width="24" height="18" rx="1.5" fill="var(--nc-digital, #e4002b)" fill-opacity="0.09" class="nc-dig-sub" stroke-width="1.0" />
+      <circle cx="777" cy="288" r="1.3" class="nc-dig-fill" />
+      <circle cx="786" cy="294" r="2.6" class="nc-dig-fill" />
+      <line x1="775.8" y1="273" x2="775.8" y2="280" class="nc-dig" stroke-width="1.15" />
+      <line x1="775.8" y1="308" x2="775.8" y2="315" class="nc-dig" stroke-width="1.15" />
+      <line x1="762" y1="285.6" x2="769" y2="285.6" class="nc-dig" stroke-width="1.15" />
+      <line x1="803" y1="285.6" x2="810" y2="285.6" class="nc-dig" stroke-width="1.15" />
+      <line x1="782.6" y1="273" x2="782.6" y2="280" class="nc-dig" stroke-width="1.15" />
+      <line x1="782.6" y1="308" x2="782.6" y2="315" class="nc-dig" stroke-width="1.15" />
+      <line x1="762" y1="291.2" x2="769" y2="291.2" class="nc-dig" stroke-width="1.15" />
+      <line x1="803" y1="291.2" x2="810" y2="291.2" class="nc-dig" stroke-width="1.15" />
+      <line x1="789.4" y1="273" x2="789.4" y2="280" class="nc-dig" stroke-width="1.15" />
+      <line x1="789.4" y1="308" x2="789.4" y2="315" class="nc-dig" stroke-width="1.15" />
+      <line x1="762" y1="296.8" x2="769" y2="296.8" class="nc-dig" stroke-width="1.15" />
+      <line x1="803" y1="296.8" x2="810" y2="296.8" class="nc-dig" stroke-width="1.15" />
+      <line x1="796.2" y1="273" x2="796.2" y2="280" class="nc-dig" stroke-width="1.15" />
+      <line x1="796.2" y1="308" x2="796.2" y2="315" class="nc-dig" stroke-width="1.15" />
+      <line x1="762" y1="302.4" x2="769" y2="302.4" class="nc-dig" stroke-width="1.15" />
+      <line x1="803" y1="302.4" x2="810" y2="302.4" class="nc-dig" stroke-width="1.15" />
+      <rect x="843" y="536" width="38" height="32" rx="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.7" />
+      <rect x="848" y="541" width="28" height="22" rx="1.5" fill="var(--nc-digital, #e4002b)" fill-opacity="0.09" class="nc-dig-sub" stroke-width="1.0" />
+      <circle cx="851" cy="544" r="1.3" class="nc-dig-fill" />
+      <circle cx="862" cy="552" r="2.6" class="nc-dig-fill" />
+      <line x1="849.3" y1="529" x2="849.3" y2="536" class="nc-dig" stroke-width="1.15" />
+      <line x1="849.3" y1="568" x2="849.3" y2="575" class="nc-dig" stroke-width="1.15" />
+      <line x1="836" y1="541.3" x2="843" y2="541.3" class="nc-dig" stroke-width="1.15" />
+      <line x1="881" y1="541.3" x2="888" y2="541.3" class="nc-dig" stroke-width="1.15" />
+      <line x1="855.7" y1="529" x2="855.7" y2="536" class="nc-dig" stroke-width="1.15" />
+      <line x1="855.7" y1="568" x2="855.7" y2="575" class="nc-dig" stroke-width="1.15" />
+      <line x1="836" y1="546.7" x2="843" y2="546.7" class="nc-dig" stroke-width="1.15" />
+      <line x1="881" y1="546.7" x2="888" y2="546.7" class="nc-dig" stroke-width="1.15" />
+      <line x1="862" y1="529" x2="862" y2="536" class="nc-dig" stroke-width="1.15" />
+      <line x1="862" y1="568" x2="862" y2="575" class="nc-dig" stroke-width="1.15" />
+      <line x1="836" y1="552" x2="843" y2="552" class="nc-dig" stroke-width="1.15" />
+      <line x1="881" y1="552" x2="888" y2="552" class="nc-dig" stroke-width="1.15" />
+      <line x1="868.3" y1="529" x2="868.3" y2="536" class="nc-dig" stroke-width="1.15" />
+      <line x1="868.3" y1="568" x2="868.3" y2="575" class="nc-dig" stroke-width="1.15" />
+      <line x1="836" y1="557.3" x2="843" y2="557.3" class="nc-dig" stroke-width="1.15" />
+      <line x1="881" y1="557.3" x2="888" y2="557.3" class="nc-dig" stroke-width="1.15" />
+      <line x1="874.7" y1="529" x2="874.7" y2="536" class="nc-dig" stroke-width="1.15" />
+      <line x1="874.7" y1="568" x2="874.7" y2="575" class="nc-dig" stroke-width="1.15" />
+      <line x1="836" y1="562.7" x2="843" y2="562.7" class="nc-dig" stroke-width="1.15" />
+      <line x1="881" y1="562.7" x2="888" y2="562.7" class="nc-dig" stroke-width="1.15" />
+      <rect x="728" y="408" width="28" height="28" rx="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.7" />
+      <rect x="733" y="413" width="18" height="18" rx="1.5" fill="var(--nc-digital, #e4002b)" fill-opacity="0.09" class="nc-dig-sub" stroke-width="1.0" />
+      <circle cx="736" cy="416" r="1.3" class="nc-dig-fill" />
+      <circle cx="742" cy="422" r="2.6" class="nc-dig-fill" />
+      <line x1="733.6" y1="401" x2="733.6" y2="408" class="nc-dig" stroke-width="1.15" />
+      <line x1="733.6" y1="436" x2="733.6" y2="443" class="nc-dig" stroke-width="1.15" />
+      <line x1="721" y1="413.6" x2="728" y2="413.6" class="nc-dig" stroke-width="1.15" />
+      <line x1="756" y1="413.6" x2="763" y2="413.6" class="nc-dig" stroke-width="1.15" />
+      <line x1="739.2" y1="401" x2="739.2" y2="408" class="nc-dig" stroke-width="1.15" />
+      <line x1="739.2" y1="436" x2="739.2" y2="443" class="nc-dig" stroke-width="1.15" />
+      <line x1="721" y1="419.2" x2="728" y2="419.2" class="nc-dig" stroke-width="1.15" />
+      <line x1="756" y1="419.2" x2="763" y2="419.2" class="nc-dig" stroke-width="1.15" />
+      <line x1="744.8" y1="401" x2="744.8" y2="408" class="nc-dig" stroke-width="1.15" />
+      <line x1="744.8" y1="436" x2="744.8" y2="443" class="nc-dig" stroke-width="1.15" />
+      <line x1="721" y1="424.8" x2="728" y2="424.8" class="nc-dig" stroke-width="1.15" />
+      <line x1="756" y1="424.8" x2="763" y2="424.8" class="nc-dig" stroke-width="1.15" />
+      <line x1="750.4" y1="401" x2="750.4" y2="408" class="nc-dig" stroke-width="1.15" />
+      <line x1="750.4" y1="436" x2="750.4" y2="443" class="nc-dig" stroke-width="1.15" />
+      <line x1="721" y1="430.4" x2="728" y2="430.4" class="nc-dig" stroke-width="1.15" />
+      <line x1="756" y1="430.4" x2="763" y2="430.4" class="nc-dig" stroke-width="1.15" />
+      <rect x="678" y="644" width="24" height="24" rx="3" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.7" />
+      <rect x="683" y="649" width="14" height="14" rx="1.5" fill="var(--nc-digital, #e4002b)" fill-opacity="0.09" class="nc-dig-sub" stroke-width="1.0" />
+      <circle cx="686" cy="652" r="1.3" class="nc-dig-fill" />
+      <circle cx="690" cy="656" r="2.6" class="nc-dig-fill" />
+      <line x1="684" y1="637" x2="684" y2="644" class="nc-dig" stroke-width="1.15" />
+      <line x1="684" y1="668" x2="684" y2="675" class="nc-dig" stroke-width="1.15" />
+      <line x1="671" y1="650" x2="678" y2="650" class="nc-dig" stroke-width="1.15" />
+      <line x1="702" y1="650" x2="709" y2="650" class="nc-dig" stroke-width="1.15" />
+      <line x1="690" y1="637" x2="690" y2="644" class="nc-dig" stroke-width="1.15" />
+      <line x1="690" y1="668" x2="690" y2="675" class="nc-dig" stroke-width="1.15" />
+      <line x1="671" y1="656" x2="678" y2="656" class="nc-dig" stroke-width="1.15" />
+      <line x1="702" y1="656" x2="709" y2="656" class="nc-dig" stroke-width="1.15" />
+      <line x1="696" y1="637" x2="696" y2="644" class="nc-dig" stroke-width="1.15" />
+      <line x1="696" y1="668" x2="696" y2="675" class="nc-dig" stroke-width="1.15" />
+      <line x1="671" y1="662" x2="678" y2="662" class="nc-dig" stroke-width="1.15" />
+      <line x1="702" y1="662" x2="709" y2="662" class="nc-dig" stroke-width="1.15" />
+    </g>
+
+    <g>
+      <circle cx="678" cy="256" r="4.6" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="676" cy="704" r="5" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="742" cy="544" r="4.4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="924" cy="586" r="4.2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="734" cy="152" r="4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="828" cy="222" r="4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="814" cy="744" r="4.4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="896" cy="406" r="4.5" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="766" cy="678" r="5.2" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="646" cy="178" r="3.4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="956" cy="440" r="3.6" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+      <circle cx="944" cy="640" r="3.6" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.5" />
+    </g>
+
+    <g>
+      <g>
+        <circle cx="728" cy="190" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="728" cy="190" r="6.2" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="728" cy="190" r="3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="866" cy="274" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="866" cy="274" r="6.2" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="866" cy="274" r="3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="932" cy="468" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="932" cy="468" r="6.2" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="932" cy="468" r="3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="794" cy="468" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="794" cy="468" r="6.2" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="794" cy="468" r="3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="874" cy="650" r="12" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="874" cy="650" r="6.2" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="874" cy="650" r="3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="708" cy="374" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="708" cy="374" r="6.8" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="708" cy="374" r="3.3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="708" cy="484" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="708" cy="484" r="6.8" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="708" cy="484" r="3.3" class="nc-dig-fill" />
+      </g>
+      <g>
+        <circle cx="708" cy="594" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.4" />
+        <circle cx="708" cy="594" r="6.8" fill="none" class="nc-dig-sub" stroke-width="1.15" />
+        <circle cx="708" cy="594" r="3.3" class="nc-dig-fill" />
+      </g>
+    </g>
+  </g>
+
+  <!-- LAYER 5: Central Corpus Callosum Bridge -->
+  <g id="nc-central-bridge" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 600 176 L 607 480 L 600 788 L 593 480 Z" fill="url(#nc-fissure-grad)" opacity="0.78" />
+    <line x1="600" y1="186" x2="600" y2="778" stroke="url(#nc-fissure-grad)" stroke-width="1.7" />
+
+    <g opacity="0.68">
+      <path d="M 556 228 C 574 236, 586 242, 600 244" class="nc-org-sub" stroke-width="1.15" />
+      <path d="M 600 244 L 624 244 L 644 228" class="nc-dig-sub" stroke-width="1.15" />
+      <circle cx="600" cy="244" r="2.7" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.15" />
+      <path d="M 556 274 C 574 282, 586 286, 600 288" class="nc-org-sub" stroke-width="1.15" />
+      <path d="M 600 288 L 624 288 L 644 274" class="nc-dig-sub" stroke-width="1.15" />
+      <circle cx="600" cy="288" r="2.7" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.15" />
+      <path d="M 556 324 C 574 330, 586 334, 600 335" class="nc-org-sub" stroke-width="1.15" />
+      <path d="M 600 335 L 624 335 L 644 324" class="nc-dig-sub" stroke-width="1.15" />
+      <circle cx="600" cy="335" r="2.7" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.15" />
+      <path d="M 556 646 C 574 648, 586 650, 600 650" class="nc-org-sub" stroke-width="1.15" />
+      <path d="M 600 650 L 624 650 L 644 646" class="nc-dig-sub" stroke-width="1.15" />
+      <circle cx="600" cy="650" r="2.7" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.15" />
+      <path d="M 556 694 C 574 692, 586 690, 600 690" class="nc-org-sub" stroke-width="1.15" />
+      <path d="M 600 690 L 624 690 L 644 694" class="nc-dig-sub" stroke-width="1.15" />
+      <circle cx="600" cy="690" r="2.7" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.15" />
+    </g>
+
+    <g>
+      <path d="M 492 374 C 538 394, 568 416, 600 430" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 430 L 642 406 L 708 374" class="nc-dig" stroke-width="2.7" />
+      <path d="M 492 484 C 536 462, 568 446, 600 430" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 430 L 648 454 L 708 484" class="nc-dig" stroke-width="2.7" />
+      <path d="M 492 484 C 538 504, 568 524, 600 540" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 540 L 648 514 L 708 484" class="nc-dig" stroke-width="2.7" />
+      <path d="M 492 594 C 536 572, 568 556, 600 540" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 540 L 648 564 L 708 594" class="nc-dig" stroke-width="2.7" />
+      <path d="M 492 374 C 536 374, 568 374, 600 374" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 374 L 708 374" class="nc-dig" stroke-width="2.7" />
+      <path d="M 492 594 C 536 594, 568 594, 600 594" class="nc-org" stroke-width="2.7" />
+      <path d="M 600 594 L 708 594" class="nc-dig" stroke-width="2.7" />
+      <circle cx="600" cy="374" r="4.6" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.8" />
+      <circle cx="600" cy="430" r="6.4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.1" />
+      <circle cx="600" cy="430" r="2.4" class="nc-dig-fill" />
+      <circle cx="600" cy="540" r="6.4" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.1" />
+      <circle cx="600" cy="540" r="2.4" class="nc-dig-fill" />
+      <circle cx="600" cy="594" r="4.6" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="1.8" />
+    </g>
+
+    <circle cx="492" cy="374" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.5" />
+    <circle cx="492" cy="374" r="5.5" class="nc-org-fill" />
+    <circle cx="708" cy="374" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.5" />
+    <circle cx="708" cy="374" r="3.6" class="nc-dig-fill" />
+    <circle cx="492" cy="484" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.5" />
+    <circle cx="492" cy="484" r="5.5" class="nc-org-fill" />
+    <circle cx="708" cy="484" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.5" />
+    <circle cx="708" cy="484" r="3.6" class="nc-dig-fill" />
+    <circle cx="492" cy="594" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.5" />
+    <circle cx="492" cy="594" r="5.5" class="nc-org-fill" />
+    <circle cx="708" cy="594" r="13" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.5" />
+    <circle cx="708" cy="594" r="3.6" class="nc-dig-fill" />
+  </g>
+
+  <!-- LAYER 6: Signature Bottom Cradle Arc -->
+  <g id="nc-cradle-arc" stroke-linecap="round" stroke-linejoin="round">
+    <g opacity="0.52">
+      <line x1="885.5" y1="890.2" x2="891.6" y2="898.1" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="854.1" y1="908.9" x2="857.1" y2="913.5" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="821.1" y1="925.3" x2="825.8" y2="934.1" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="786.5" y1="939.3" x2="788.7" y2="944.4" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="750.8" y1="951" x2="754" y2="960.5" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="714" y1="960.1" x2="715.3" y2="965.5" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="676.4" y1="966.7" x2="678" y2="976.6" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="638.3" y1="970.7" x2="638.8" y2="976.2" class="nc-dig-sub" stroke-width="1.05" />
+      <line x1="561.7" y1="970.7" x2="561.2" y2="976.2" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="523.6" y1="966.7" x2="522" y2="976.6" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="486" y1="960.1" x2="484.7" y2="965.5" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="449.2" y1="951" x2="446" y2="960.5" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="413.5" y1="939.3" x2="411.3" y2="944.4" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="378.9" y1="925.3" x2="374.2" y2="934.1" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="345.9" y1="908.9" x2="342.9" y2="913.5" class="nc-org-sub" stroke-width="1.05" />
+      <line x1="314.5" y1="890.2" x2="308.4" y2="898.1" class="nc-org-sub" stroke-width="1.05" />
+    </g>
+
+    <path d="M 182 768 A 462 388 0 0 0 600 966" class="nc-org" stroke-width="3.2" />
+    <path d="M 600 966 A 462 388 0 0 0 1018 768" class="nc-dig" stroke-width="3.2" />
+
+    <path d="M 250 774 L 324 842 L 414 892 L 508 910 L 600 910" class="nc-org" stroke-width="2.2" />
+    <path d="M 600 910 L 692 910 L 786 892 L 876 842 L 950 774" class="nc-dig" stroke-width="2.2" />
+
+    <circle cx="182" cy="768" r="11" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.2" />
+    <circle cx="182" cy="768" r="5" class="nc-org-fill" opacity="0.85" />
+    <circle cx="250" cy="774" r="9" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.2" />
+    <circle cx="250" cy="774" r="4" class="nc-org-fill" opacity="0.85" />
+    <circle cx="324" cy="842" r="9.5" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.2" />
+    <circle cx="324" cy="842" r="4.3" class="nc-org-fill" opacity="0.85" />
+    <circle cx="414" cy="892" r="10" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.2" />
+    <circle cx="414" cy="892" r="4.5" class="nc-org-fill" opacity="0.85" />
+    <circle cx="508" cy="910" r="10.5" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.2" />
+    <circle cx="508" cy="910" r="4.7" class="nc-org-fill" opacity="0.85" />
+
+    <circle cx="692" cy="910" r="10.5" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.2" />
+    <circle cx="692" cy="910" r="4.7" class="nc-dig-fill" />
+    <circle cx="786" cy="892" r="10" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.2" />
+    <circle cx="786" cy="892" r="4.5" class="nc-dig-fill" />
+    <circle cx="876" cy="842" r="9.5" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.2" />
+    <circle cx="876" cy="842" r="4.3" class="nc-dig-fill" />
+    <circle cx="950" cy="774" r="9" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.2" />
+    <circle cx="950" cy="774" r="4" class="nc-dig-fill" />
+    <circle cx="1018" cy="768" r="11" fill="var(--nc-canvas, #ffffff)" class="nc-dig" stroke-width="2.2" />
+    <circle cx="1018" cy="768" r="5" class="nc-dig-fill" />
+
+    <circle cx="600" cy="910" r="14" fill="var(--nc-canvas, #ffffff)" class="nc-org" stroke-width="2.4" />
+    <path d="M 600 896 A 14 14 0 0 1 600 924" fill="none" class="nc-dig" stroke-width="2.6" />
+    <circle cx="600" cy="910" r="6" class="nc-dig-fill" />
+    <path d="M 600 904 A 6 6 0 0 0 600 916 Z" class="nc-org-fill" />
+  </g>
+</svg>

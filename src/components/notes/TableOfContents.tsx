@@ -78,6 +78,13 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
             <li key={item.id}>
               <a
                 href={`#${item.id}`}
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(
+                      new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
+                    );
+                  }
+                }}
                 aria-current={isActive ? 'location' : undefined}
                 className={`-ml-px block border-l-2 py-1.5 text-sm leading-snug transition-colors ${
                   item.level === 3 ? 'pl-8' : 'pl-4'
