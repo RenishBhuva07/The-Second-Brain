@@ -7,7 +7,6 @@ import {
   Check,
   Clock,
   Loader2,
-  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { useNotes } from '@/context/NotesContext';
@@ -45,19 +44,19 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
 
   return (
     <div className="rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-7">
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent">
-            <Brain className="h-4 w-4" />
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+            <Brain className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h3 className="font-bold text-ink">Revision Queue</h3>
             <p className="text-xs text-muted">Revision prompts to solidify retention</p>
           </div>
         </div>
 
         {actionableItems.length > 0 && (
-          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+          <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold leading-none tabular-nums text-amber-600 dark:text-amber-400">
             {actionableItems.length} due
           </span>
         )}
@@ -143,11 +142,11 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
                     className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:opacity-50"
                   >
                     {isRevising ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
                     ) : isSuccess ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
                     ) : (
-                      <RotateCcw className="h-3.5 w-3.5 text-accent" />
+                      <Brain className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                     )}
                     <span>{isSuccess ? 'Revised!' : 'Mark as Revised'}</span>
                   </button>

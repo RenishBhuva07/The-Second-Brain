@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { categories } from '@/data/categories';
+import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import type { CategoryReadingProgress } from '@/lib/readingProgress';
 
 interface CategoryMasteryListProps {
@@ -12,17 +13,17 @@ export function CategoryMasteryList({ categoryProgress }: CategoryMasteryListPro
 
   return (
     <div className="rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-7">
-      <div className="flex items-center justify-between mb-5">
-        <div>
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
           <h3 className="font-bold text-ink">Category Mastery</h3>
           <p className="text-xs text-muted">Reading progress across technology domains</p>
         </div>
         <Link
           to="/categories"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-accent hover:underline"
         >
-          All categories
-          <ArrowUpRight className="h-3 w-3" />
+          <span>All categories</span>
+          <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
         </Link>
       </div>
 
@@ -34,10 +35,14 @@ export function CategoryMasteryList({ categoryProgress }: CategoryMasteryListPro
             <Link
               key={item.categorySlug}
               to={`/categories/${item.categorySlug}`}
-              className="group flex flex-col justify-between rounded-2xl border border-line/80 bg-surface p-3.5 transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-soft"
+              className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-line/80 bg-surface p-3.5 transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-soft"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+              {Icon && (
+                <CategoryWatermark icon={Icon} accent={item.accent} variant="compact" />
+              )}
+
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
                   {Icon && (
                     <span
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
@@ -46,23 +51,33 @@ export function CategoryMasteryList({ categoryProgress }: CategoryMasteryListPro
                         color: item.accent,
                       }}
                     >
-                      <Icon className="h-4 w-4" />
+                      <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
                   )}
-                  <span className="truncate text-sm font-semibold text-ink group-hover:text-accent transition-colors">
+                  <span
+                    className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent"
+                    title={item.categoryTitle}
+                  >
                     {item.categoryTitle}
                   </span>
                 </div>
-                <span className="text-xs font-semibold text-ink shrink-0">
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-ink">
                   {item.percent}%
                 </span>
               </div>
 
               {/* Progress bar */}
-              <div className="mt-3">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+              <div className="relative z-10 mt-3">
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
+                  role="progressbar"
+                  aria-label={`${item.categoryTitle} reading progress`}
+                  aria-valuenow={item.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <div
-                    className="h-full rounded-full transition-all duration-500 ease-out"
+                    className="h-full rounded-full transition-[width] duration-500 ease-out"
                     style={{
                       width: `${item.percent}%`,
                       backgroundColor: item.accent,

@@ -205,11 +205,11 @@ export function ResumeHeroCard({
           className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/40 active:scale-95 disabled:opacity-50"
         >
           {revising ? (
-            <Loader2 className="h-4 w-4 animate-spin text-accent" />
+            <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
           ) : revisedSuccess ? (
-            <Check className="h-4 w-4 text-emerald-500" />
+            <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
           ) : (
-            <Brain className="h-4 w-4 text-accent" />
+            <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
           )}
           <span>{revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}</span>
         </button>
