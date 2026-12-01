@@ -56,6 +56,10 @@ export function sanitizeRevisionRecord(item: unknown, fallbackSlug?: string): Re
     typeof candidate.remarks === 'string' && candidate.remarks.trim()
       ? candidate.remarks.trim()
       : undefined;
+  const noteId =
+    typeof candidate.noteId === 'string' && candidate.noteId.trim()
+      ? candidate.noteId.trim()
+      : undefined;
 
   if (!topicSlug) return null;
 
@@ -64,6 +68,7 @@ export function sanitizeRevisionRecord(item: unknown, fallbackSlug?: string): Re
     topicSlug,
     revisedAt,
     ...(remarks ? { remarks } : {}),
+    ...(noteId ? { noteId } : {}),
   };
 }
 

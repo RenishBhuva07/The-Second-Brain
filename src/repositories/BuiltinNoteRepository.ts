@@ -38,4 +38,8 @@ export class BuiltinNoteRepository implements INoteRepository {
   async deleteNote(): Promise<boolean> {
     throw new Error('BuiltinNoteRepository is read-only. Use CompositeNoteRepository to delete notes.');
   }
+
+  async resetNote(): Promise<boolean> {
+    throw new Error('BuiltinNoteRepository is read-only. Use CompositeNoteRepository to reset notes.');
+  }
 }

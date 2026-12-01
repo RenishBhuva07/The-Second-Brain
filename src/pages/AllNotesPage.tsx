@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, FileSearch, Plus, Search } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ArrowUpDown, FileSearch, Plus, Search, Sparkles } from 'lucide-react';
 import { PageHeader, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard, TopicRow } from '@/components/notes/TopicCard';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -58,14 +59,18 @@ export function AllNotesPage() {
         title="All Notes"
         description="Every topic in your knowledge library, searchable and filterable."
         actions={
-          <button
+          <motion.button
             type="button"
             onClick={() => setCreateModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:opacity-90"
+            whileHover={{ scale: 1.04, y: -1 }}
+            whileTap={{ scale: 0.96 }}
+            className="group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-accent via-accent to-accent-2/90 px-4 py-2 text-xs font-semibold text-white shadow-soft ring-1 ring-white/20 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <Plus className="h-4 w-4" />
-            Create Note
-          </button>
+            <div className="pointer-events-none absolute inset-0 rounded-xl shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)]" />
+            <Plus className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
+            <span>Create Note</span>
+            <Sparkles className="h-3 w-3 text-white/80 transition-transform duration-300 group-hover:scale-125" />
+          </motion.button>
         }
       />
 

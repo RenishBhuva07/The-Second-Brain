@@ -225,4 +225,8 @@ export class SupabaseNoteRepository implements INoteRepository {
   async deleteNote(): Promise<boolean> {
     throw new Error('SupabaseNoteRepository is read-only for canonical notes. Use CompositeNoteRepository.');
   }
+
+  async resetNote(): Promise<boolean> {
+    throw new Error('SupabaseNoteRepository is read-only for canonical notes. Use CompositeNoteRepository.');
+  }
 }

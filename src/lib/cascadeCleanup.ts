@@ -98,3 +98,42 @@ export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
 
   return result;
 }
+
+/**
+ * Performs cascade cleanup across remote Supabase personal data tables for a given note slug.
+ * Respects controlled activation and avoids duplicating database-level cascade triggers.
+ */
+export async function cascadeCleanupRemoteStorage(
+  userId: string,
+  slug: string,
+  options?: { isRemoteDbNote?: boolean }
+): Promise<void> {
+  if (!userId || !slug) return;
+  // If the note was deleted directly from public.user_notes in Supabase,
+  // database trigger tr_cascade_user_note_deletion automatically handles cascade cleanup.
+  if (options?.isRemoteDbNote) return;
+
+  try {
+    const {
+      deleteRemoteBookmark,
+      deleteRemoteFavorite,
+      deleteRemoteReadingProgress,
+      deleteRemoteRecentView,
+      clearRemoteTopicStudyReviews,
+      isPersonalDataSyncEnabled,
+    } = await import('./supabase/personalDataService.ts');
+
+    if (!isPersonalDataSyncEnabled()) return;
+
+    await Promise.allSettled([
+      deleteRemoteFavorite(userId, slug),
+      deleteRemoteBookmark(userId, slug),
+      deleteRemoteRecentView(userId, slug),
+      deleteRemoteReadingProgress(userId, slug),
+      clearRemoteTopicStudyReviews(userId, slug),
+    ]);
+  } catch (err) {
+    console.warn('[cascadeCleanupRemoteStorage] Error performing remote cascade cleanup:', err);
+  }
+}
+

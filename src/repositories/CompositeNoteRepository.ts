@@ -5,6 +5,8 @@ import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
 import { LocalNoteRepository } from './LocalNoteRepository.ts';
 import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
+import { SupabasePersonalNoteRepository } from './SupabasePersonalNoteRepository.ts';
+import { isPhase5MigrationCompleted, isRemoteNotePersistenceEnabled } from '../lib/supabase/personalDataService.ts';
 
 const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));
 
@@ -12,13 +14,16 @@ export class CompositeNoteRepository implements INoteRepository {
   private canonicalRepo: INoteRepository;
   private localRepo: LocalNoteRepository;
   private builtinRepo: BuiltinNoteRepository;
+  private remotePersonalRepo?: SupabasePersonalNoteRepository;
 
   constructor(
     canonicalRepo: INoteRepository = new SupabaseNoteRepository(),
-    localRepo: LocalNoteRepository = new LocalNoteRepository()
+    localRepo: LocalNoteRepository = new LocalNoteRepository(),
+    remotePersonalRepo?: SupabasePersonalNoteRepository
   ) {
     this.canonicalRepo = canonicalRepo;
     this.localRepo = localRepo;
+    this.remotePersonalRepo = remotePersonalRepo;
     this.builtinRepo =
       canonicalRepo instanceof BuiltinNoteRepository
         ? canonicalRepo
@@ -37,7 +42,19 @@ export class CompositeNoteRepository implements INoteRepository {
     return this.localRepo;
   }
 
+  getRemotePersonalRepo(): SupabasePersonalNoteRepository | undefined {
+    return this.remotePersonalRepo;
+  }
+
   async getAllNotes(): Promise<Note[]> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      try {
+        return await this.remotePersonalRepo.getAllNotes();
+      } catch (err) {
+        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+      }
+    }
+
     const [canonicalNotes, tombstones, userNotes] = await Promise.all([
       this.canonicalRepo.getAllNotes(),
       this.localRepo.getAllTombstones(),
@@ -87,6 +104,14 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async getNoteBySlug(slug: string): Promise<Note | null> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      try {
+        return await this.remotePersonalRepo.getNoteBySlug(slug);
+      } catch (err) {
+        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+      }
+    }
+
     if (await this.localRepo.isTombstoned(slug)) {
       return null;
     }
@@ -100,6 +125,14 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async getNoteById(id: string): Promise<Note | null> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      try {
+        return await this.remotePersonalRepo.getNoteById(id);
+      } catch (err) {
+        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+      }
+    }
+
     if (await this.localRepo.isTombstoned(id)) {
       return null;
     }
@@ -113,6 +146,20 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async createNote(input: CreateNoteInput): Promise<Note> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const created = await this.remotePersonalRepo.createNote(input);
+      // Transient local mirror for off-line reads
+      try {
+        await this.localRepo.createNote({
+          ...input,
+          slug: created.meta.slug,
+        });
+      } catch {
+        // Non-fatal cache failure
+      }
+      return created;
+    }
+
     const allNotes = await this.getAllNotes();
     const existingSlugs = new Set(allNotes.map((n) => n.meta.slug));
 
@@ -132,6 +179,21 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async updateNote(idOrSlug: string, input: UpdateNoteInput): Promise<Note> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const updated = await this.remotePersonalRepo.updateNote(idOrSlug, input);
+      try {
+        const local = (await this.localRepo.getNoteById(idOrSlug)) || (await this.localRepo.getNoteBySlug(idOrSlug));
+        if (local) {
+          await this.localRepo.updateNote(local.id, input);
+        } else {
+          await this.localRepo.saveOverride(updated);
+        }
+      } catch {
+        // Non-fatal cache failure
+      }
+      return updated;
+    }
+
     // 1. Check if it's already a user note or override in local storage
     const localNote =
       (await this.localRepo.getNoteById(idOrSlug)) ||
@@ -147,7 +209,6 @@ export class CompositeNoteRepository implements INoteRepository {
       (await this.canonicalRepo.getNoteBySlug(idOrSlug));
 
     if (canonicalNote) {
-      // Create a local override
       const overriddenNote: Note = {
         ...canonicalNote,
         meta: {
@@ -158,8 +219,6 @@ export class CompositeNoteRepository implements INoteRepository {
         },
         content: input.content !== undefined ? input.content : canonicalNote.content,
       };
-
-      // If content was updated, save it as an override
       return this.localRepo.saveOverride(overriddenNote);
     }
 
@@ -167,6 +226,19 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async deleteNote(idOrSlug: string): Promise<boolean> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const deleted = await this.remotePersonalRepo.deleteNote(idOrSlug);
+      try {
+        const localNote = (await this.localRepo.getNoteById(idOrSlug)) || (await this.localRepo.getNoteBySlug(idOrSlug));
+        if (localNote) await this.localRepo.deleteNote(localNote.id);
+        const canonical = (await this.canonicalRepo.getNoteById(idOrSlug)) || (await this.canonicalRepo.getNoteBySlug(idOrSlug));
+        if (canonical) await this.localRepo.addTombstone(canonical.id, canonical.meta.slug);
+      } catch {
+        // Non-fatal cache cleanup
+      }
+      return deleted;
+    }
+
     // 1. If it exists in local storage, remove it
     const localNote =
       (await this.localRepo.getNoteById(idOrSlug)) ||
@@ -189,10 +261,41 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async restoreNote(idOrSlug: string): Promise<boolean> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const restored = await this.remotePersonalRepo.restoreNote(idOrSlug);
+      try {
+        const tombstones = await this.localRepo.getAllTombstones();
+        const match = tombstones.find((t) => t.id === idOrSlug || t.slug === idOrSlug);
+        if (match) await this.localRepo.removeTombstone(match.id);
+      } catch {
+        // Non-fatal cache failure
+      }
+      return restored;
+    }
+
     const tombstones = await this.localRepo.getAllTombstones();
     const match = tombstones.find((t) => t.id === idOrSlug || t.slug === idOrSlug);
     if (match) {
       return this.localRepo.removeTombstone(match.id);
+    }
+    return false;
+  }
+
+  async resetNote(idOrSlug: string): Promise<boolean> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const reset = await this.remotePersonalRepo.resetNote(idOrSlug);
+      try {
+        if (typeof this.localRepo.resetNote === 'function') {
+          await this.localRepo.resetNote(idOrSlug);
+        }
+      } catch {
+        // Non-fatal cache failure
+      }
+      return reset;
+    }
+
+    if (typeof this.localRepo.resetNote === 'function') {
+      return this.localRepo.resetNote(idOrSlug);
     }
     return false;
   }

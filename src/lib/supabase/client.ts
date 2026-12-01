@@ -53,6 +53,59 @@ export function isSupabaseConfigured(): boolean {
   }
 }
 
+const REMEMBER_DEVICE_STORAGE_KEY = 'notely_remember_device';
+
+function isRememberDeviceEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(REMEMBER_DEVICE_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Storage adapter ensuring "Remember This Device" controls actual token storage:
+ * - When Remember This Device is true (default): Tokens persist across browser restarts in localStorage.
+ * - When Remember This Device is false: Tokens are isolated to sessionStorage and cleared from localStorage, dropping on browser exit.
+ */
+const dynamicAuthStorage = {
+  getItem: (key: string): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      if (isRememberDeviceEnabled()) {
+        return window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
+      }
+      return window.sessionStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  setItem: (key: string, value: string): void => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (isRememberDeviceEnabled()) {
+        window.localStorage.setItem(key, value);
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, value);
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Storage unavailable
+    }
+  },
+  removeItem: (key: string): void => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
+    } catch {
+      // Storage unavailable
+    }
+  },
+};
+
 let cachedClient: SupabaseClient<Database> | null = null;
 
 /**
@@ -68,6 +121,7 @@ export function getSupabaseClient(): SupabaseClient<Database> {
 
   cachedClient = createClient<Database>(supabaseUrl, supabaseKey, {
     auth: {
+      storage: dynamicAuthStorage,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,

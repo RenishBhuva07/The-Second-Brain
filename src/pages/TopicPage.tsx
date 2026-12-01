@@ -54,13 +54,13 @@ function TopicView({ slug }: { slug: string }) {
   }, [topic.meta.title]);
 
   useEffect(() => {
-    recordView(slug);
-  }, [slug, recordView]);
+    recordView(slug, topic.id);
+  }, [slug, topic.id, recordView]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => saveProgress(slug, progress), 400);
+    const timer = window.setTimeout(() => saveProgress(slug, progress, topic.id), 400);
     return () => window.clearTimeout(timer);
-  }, [slug, progress, saveProgress]);
+  }, [slug, progress, topic.id, saveProgress]);
 
   return (
     <>
@@ -123,7 +123,7 @@ function TopicView({ slug }: { slug: string }) {
 
               <button
                 type="button"
-                onClick={() => toggleFavorite(slug)}
+                onClick={() => toggleFavorite(slug, topic.id)}
                 aria-pressed={favorited}
                 aria-label={favorited ? 'Remove from favorites' : 'Add to favorites'}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
@@ -136,7 +136,7 @@ function TopicView({ slug }: { slug: string }) {
 
               <button
                 type="button"
-                onClick={() => toggleBookmark(slug)}
+                onClick={() => toggleBookmark(slug, topic.id)}
                 aria-pressed={bookmarked}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
                   bookmarked ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
@@ -171,7 +171,7 @@ function TopicView({ slug }: { slug: string }) {
                   topicSlug={slug}
                   topicTitle={topic.meta.title}
                   revisionCount={revisionInfo.revisionCount}
-                  onRevise={markAsRevised}
+                  onRevise={(slug, remarks) => markAsRevised(slug, remarks, topic.id)}
                   onOpenHistory={() => setHistoryModalOpen(true)}
                 />
               </div>

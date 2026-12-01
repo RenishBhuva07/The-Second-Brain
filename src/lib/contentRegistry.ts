@@ -12,15 +12,22 @@ interface TopicModule {
 let topicModules: Record<string, TopicModule> = {};
 let topicSources: Record<string, string | { default: string }> = {};
 
-try {
-  topicModules = import.meta.glob<TopicModule>('/src/content/**/*.mdx', { eager: true });
-  topicSources = import.meta.glob<string | { default: string }>('/src/content/**/*.mdx', {
-    eager: true,
-    query: '?raw',
-    import: 'default',
-  });
-} catch {
-  // Non-Vite / Node test environment fallback
+// Production exclusion: in production, raw MDX notes are not bundled into public static JS chunks.
+// Canonical notes are securely fetched from Supabase post-authentication.
+// All original MDX files in src/content/ are preserved for local development, scripts, and tests.
+const isProd = typeof import.meta !== 'undefined' && import.meta.env?.PROD;
+
+if (!isProd) {
+  try {
+    topicModules = import.meta.glob<TopicModule>('/src/content/**/*.mdx', { eager: true });
+    topicSources = import.meta.glob<string | { default: string }>('/src/content/**/*.mdx', {
+      eager: true,
+      query: '?raw',
+      import: 'default',
+    });
+  } catch {
+    // Non-Vite / Node test environment fallback
+  }
 }
 
 const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));

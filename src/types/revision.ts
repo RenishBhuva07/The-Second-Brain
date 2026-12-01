@@ -3,6 +3,7 @@ export interface RevisionRecord {
   topicSlug: string;
   revisedAt: number; // UTC timestamp ms
   remarks?: string;
+  noteId?: string;
 }
 
 export interface TopicRevisionInfo {

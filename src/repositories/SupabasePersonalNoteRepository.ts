@@ -1,0 +1,907 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase/client.ts';
+import type { Database } from '../types/database.ts';
+import type { CreateNoteInput, Note, NoteMeta, NoteTombstone, TocHeading, UpdateNoteInput } from '../types/content.ts';
+import type { ContentBlock } from '../types/structuredContent.ts';
+import { categories } from '../data/categories.ts';
+import { countCodeExamples, estimateReadingTime, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
+import { generateRandomUUID } from '../lib/uuid.ts';
+import { getCurrentSyncSession } from '../lib/supabase/personalDataService.ts';
+import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
+import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
+import type { INoteRepository } from './INoteRepository.ts';
+
+const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));
+
+export interface SupabasePersonalNoteRepositoryOptions {
+  client?: SupabaseClient<Database>;
+  userId?: string | null;
+  canonicalRepo?: INoteRepository;
+  cacheTtlMs?: number;
+}
+
+type UserNoteRow = Database['public']['Tables']['user_notes']['Row'];
+type UserNoteInsert = Database['public']['Tables']['user_notes']['Insert'];
+type UserNoteUpdate = Database['public']['Tables']['user_notes']['Update'];
+type OverrideRow = Database['public']['Tables']['user_note_overrides']['Row'];
+type OverrideInsert = Database['public']['Tables']['user_note_overrides']['Insert'];
+type OverrideUpdate = Database['public']['Tables']['user_note_overrides']['Update'];
+type TombstoneRow = Database['public']['Tables']['user_note_tombstones']['Row'];
+type TombstoneInsert = Database['public']['Tables']['user_note_tombstones']['Insert'];
+
+/**
+ * Validates whether a database JSONB object is a valid ContentBlock array.
+ */
+function isValidContentBlocks(blocks: unknown): blocks is ContentBlock[] {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.every(
+    (b) => b && typeof b === 'object' && typeof (b as { type?: unknown }).type === 'string'
+  );
+}
+
+/**
+ * Maps a database `user_notes` row to the application `Note` model.
+ */
+function mapUserNoteRowToNote(row: UserNoteRow): Note {
+  const contentBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : undefined;
+
+  const toc: TocHeading[] = Array.isArray(row.toc)
+    ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
+        id: String(h.id || ''),
+        text: String(h.text || ''),
+        level: (h.level === 3 ? 3 : 2) as 2 | 3,
+      }))
+    : [];
+
+  const meta: NoteMeta = {
+    id: row.id,
+    source: 'user',
+    userId: row.user_id,
+    slug: row.slug,
+    title: row.title,
+    category: row.category,
+    subcategory: row.subcategory || undefined,
+    description: row.description || '',
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    readingTime: row.reading_time || 5,
+    createdAt: row.created_at ? row.created_at.split('T')[0] : '',
+    updatedAt: row.client_updated_at
+      ? row.client_updated_at.split('T')[0]
+      : (row.updated_at ? row.updated_at.split('T')[0] : ''),
+    featured: Boolean(row.featured),
+    order: typeof row.order_index === 'number' ? row.order_index : undefined,
+    related: Array.isArray(row.related_slugs) ? row.related_slugs : undefined,
+    isArchived: Boolean(row.is_archived),
+    version: row.version || 1,
+  };
+
+  return {
+    id: row.id,
+    meta,
+    plainText: row.plain_text || '',
+    codeExamples: row.code_examples || 0,
+    toc,
+    contentBlocks,
+    content: row.raw_markdown || row.plain_text || '',
+    Content: undefined,
+  };
+}
+
+/**
+ * Maps a database `user_note_overrides` row to the application `Note` model.
+ * Preserves the canonical note's UUID as the note ID.
+ */
+function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Note {
+  const contentBlocks = isValidContentBlocks(row.content_blocks) && row.content_blocks.length > 0
+    ? row.content_blocks
+    : undefined;
+
+  const toc: TocHeading[] = Array.isArray(row.toc)
+    ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
+        id: String(h.id || ''),
+        text: String(h.text || ''),
+        level: (h.level === 3 ? 3 : 2) as 2 | 3,
+      }))
+    : [];
+
+  const meta: NoteMeta = {
+    id: row.canonical_note_id,
+    source: 'user',
+    userId: row.user_id,
+    slug: row.slug,
+    title: row.title,
+    category: row.category,
+    subcategory: row.subcategory || undefined,
+    description: row.description || '',
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    readingTime: row.reading_time || 5,
+    createdAt: row.created_at ? row.created_at.split('T')[0] : '',
+    updatedAt: row.client_updated_at
+      ? row.client_updated_at.split('T')[0]
+      : (row.updated_at ? row.updated_at.split('T')[0] : ''),
+    featured: Boolean(row.featured),
+    order: typeof row.order_index === 'number' ? row.order_index : undefined,
+    related: Array.isArray(row.related_slugs) ? row.related_slugs : undefined,
+    isArchived: Boolean(row.is_archived),
+    version: row.version || 1,
+  };
+
+  return {
+    id: row.canonical_note_id,
+    meta,
+    plainText: row.plain_text || '',
+    codeExamples: row.code_examples || 0,
+    toc,
+    contentBlocks,
+    content: row.raw_markdown || row.plain_text || '',
+    Content: fallbackNote?.Content,
+  };
+}
+
+/**
+ * Strongly typed Supabase personal note repository.
+ *
+ * Implements:
+ * - Creating, reading, updating, and deleting custom notes in `user_notes`.
+ * - Editing canonical notes through Copy-on-Write in `user_note_overrides`.
+ * - Hiding and restoring canonical notes via `user_note_tombstones`.
+ * - Resetting edited canonical notes to their original content.
+ * - Composing canonical notes, custom notes, overrides, and tombstones into a consistent collection.
+ * - Enforcing read-only invariants on `canonical_notes`.
+ * - Strict session epoch validation to prevent unauthorized or stale mutations.
+ */
+export class SupabasePersonalNoteRepository implements INoteRepository {
+  private client: SupabaseClient<Database>;
+  private canonicalRepo: INoteRepository;
+  private explicitUserId: string | null = null;
+  private cacheTtlMs: number;
+
+  private cachedNotes: Note[] | null = null;
+  private bySlug = new Map<string, Note>();
+  private byId = new Map<string, Note>();
+  private cacheTimestamp = 0;
+  private inFlightPromise: Promise<Note[]> | null = null;
+
+  constructor(options: SupabasePersonalNoteRepositoryOptions = {}) {
+    this.client = options.client || supabase;
+    this.canonicalRepo = options.canonicalRepo || new SupabaseNoteRepository(this.client);
+    this.explicitUserId = options.userId || null;
+    this.cacheTtlMs = options.cacheTtlMs ?? 5 * 60 * 1000;
+  }
+
+  setUserId(userId: string | null): void {
+    if (this.explicitUserId !== userId) {
+      this.explicitUserId = userId;
+      this.invalidateCache();
+    }
+  }
+
+  getUserId(): string | null {
+    if (this.explicitUserId) return this.explicitUserId;
+    return getCurrentSyncSession().userId;
+  }
+
+  private getEffectiveSession(): { epoch: number; userId: string } {
+    const session = getCurrentSyncSession();
+    const effectiveUserId = this.explicitUserId || session.userId;
+    if (!effectiveUserId) {
+      throw new Error('Unauthorized: No active authenticated workspace session.');
+    }
+    return { epoch: session.epoch, userId: effectiveUserId };
+  }
+
+  getCanonicalRepo(): INoteRepository {
+    return this.canonicalRepo;
+  }
+
+  invalidateCache(): void {
+    this.cachedNotes = null;
+    this.bySlug.clear();
+    this.byId.clear();
+    this.cacheTimestamp = 0;
+    this.inFlightPromise = null;
+  }
+
+  private isCacheFresh(): boolean {
+    if (!this.cachedNotes || this.cachedNotes.length === 0) return false;
+    return Date.now() - this.cacheTimestamp < this.cacheTtlMs;
+  }
+
+  private setCache(notes: Note[]): void {
+    this.cachedNotes = [...notes];
+    this.cacheTimestamp = Date.now();
+    this.bySlug.clear();
+    this.byId.clear();
+    for (const note of notes) {
+      this.bySlug.set(note.meta.slug, note);
+      this.byId.set(note.id, note);
+    }
+  }
+
+  /**
+   * Composes canonical notes, user custom notes, overrides, and tombstones
+   * into a unified, consistent, sorted note collection.
+   */
+  async getAllNotes(): Promise<Note[]> {
+    if (this.isCacheFresh()) {
+      return [...(this.cachedNotes || [])];
+    }
+
+    if (this.inFlightPromise) {
+      return this.inFlightPromise;
+    }
+
+    this.inFlightPromise = (async () => {
+      try {
+        const { epoch, userId } = this.getEffectiveSession();
+
+        // Query canonical notes, user notes, overrides, and tombstones in parallel
+        const [canonicalNotes, userNotesRes, overridesRes, tombstonesRes] = await Promise.all([
+          this.canonicalRepo.getAllNotes(),
+          this.client.from('user_notes').select('*').eq('user_id', userId),
+          this.client.from('user_note_overrides').select('*').eq('user_id', userId),
+          this.client.from('user_note_tombstones').select('*').eq('user_id', userId),
+        ]);
+
+        // Stale session response check
+        const currentSession = getCurrentSyncSession();
+        if (currentSession.epoch !== epoch && !this.explicitUserId) {
+          throw new Error('Stale session: authentication state changed during request.');
+        }
+
+        if (userNotesRes.error) {
+          throw new Error(`Failed to query user_notes [${userNotesRes.error.code}]: ${userNotesRes.error.message}`);
+        }
+        if (overridesRes.error) {
+          throw new Error(`Failed to query user_note_overrides [${overridesRes.error.code}]: ${overridesRes.error.message}`);
+        }
+        if (tombstonesRes.error) {
+          throw new Error(`Failed to query user_note_tombstones [${tombstonesRes.error.code}]: ${tombstonesRes.error.message}`);
+        }
+
+        const userNotesRows = (userNotesRes.data || []) as unknown as UserNoteRow[];
+        const overrideRows = (overridesRes.data || []) as unknown as OverrideRow[];
+        const tombstoneRows = (tombstonesRes.data || []) as unknown as TombstoneRow[];
+
+        // Build sets of tombstones
+        const tombstonedIds = new Set(tombstoneRows.map((t) => t.note_id));
+        const tombstonedSlugs = new Set(tombstoneRows.map((t) => t.slug));
+
+        // Build maps of overrides
+        const overridesById = new Map<string, OverrideRow>();
+        const overridesBySlug = new Map<string, OverrideRow>();
+        for (const row of overrideRows) {
+          overridesById.set(row.canonical_note_id, row);
+          overridesBySlug.set(row.slug, row);
+        }
+
+        // Canonical note fallback lookups
+        const canonicalBySlug = new Map(canonicalNotes.map((n) => [n.meta.slug, n]));
+
+        const mergedNotes: Note[] = [];
+
+        // 1. Process canonical notes (filtering tombstones and applying overrides)
+        for (const canonical of canonicalNotes) {
+          if (tombstonedIds.has(canonical.id) || tombstonedSlugs.has(canonical.meta.slug)) {
+            continue; // Note was deleted/hidden by user
+          }
+
+          const overrideRow = overridesById.get(canonical.id) || overridesBySlug.get(canonical.meta.slug);
+          if (overrideRow) {
+            mergedNotes.push(mapOverrideRowToNote(overrideRow, canonical));
+          } else {
+            mergedNotes.push(canonical);
+          }
+        }
+
+        // 2. Append custom user notes
+        for (const userRow of userNotesRows) {
+          if (userRow.is_archived) continue;
+          mergedNotes.push(mapUserNoteRowToNote(userRow));
+        }
+
+        // 3. Sort consistently: category order, order index, title
+        mergedNotes.sort(
+          (a, b) =>
+            (categoryOrder.get(a.meta.category) ?? 0) - (categoryOrder.get(b.meta.category) ?? 0) ||
+            (a.meta.order ?? 0) - (b.meta.order ?? 0) ||
+            a.meta.title.localeCompare(b.meta.title)
+        );
+
+        this.setCache(mergedNotes);
+        return [...mergedNotes];
+      } finally {
+        this.inFlightPromise = null;
+      }
+    })();
+
+    return this.inFlightPromise;
+  }
+
+  async getNoteBySlug(slug: string): Promise<Note | null> {
+    if (this.isCacheFresh() && this.bySlug.has(slug)) {
+      return this.bySlug.get(slug) ?? null;
+    }
+
+    const all = await this.getAllNotes();
+    return all.find((n) => n.meta.slug === slug) ?? null;
+  }
+
+  async getNoteById(id: string): Promise<Note | null> {
+    if (this.isCacheFresh() && this.byId.has(id)) {
+      return this.byId.get(id) ?? null;
+    }
+
+    const all = await this.getAllNotes();
+    return all.find((n) => n.id === id) ?? null;
+  }
+
+  /**
+   * Creates a new user note in `user_notes`.
+   * Enforces slug collision prevention with canonical notes and other custom notes.
+   */
+  async createNote(input: CreateNoteInput): Promise<Note> {
+    const { userId } = this.getEffectiveSession();
+
+    if (!input.title || !input.title.trim()) {
+      throw new Error('Note title is required.');
+    }
+    if (!input.category || !input.category.trim()) {
+      throw new Error('Note category is required.');
+    }
+
+    let slug = input.slug?.trim() || generateSlug(input.title);
+
+    // 1. Slug collision check with canonical notes
+    const canonicalConflict = await this.canonicalRepo.getNoteBySlug(slug);
+    if (canonicalConflict) {
+      throw new Error(`Slug "${slug}" is reserved by a canonical note. Custom notes must have a unique slug.`);
+    }
+
+    // 2. Slug collision check with existing user notes for this user
+    const { data: existingUserNote, error: checkError } = await this.client
+      .from('user_notes')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('slug', slug)
+      .maybeSingle();
+
+    if (checkError) {
+      throw new Error(`Failed to check slug uniqueness: ${checkError.message}`);
+    }
+
+    if (existingUserNote) {
+      if (!input.slug) {
+        // Auto-resolve suffix for generated slug
+        let counter = 1;
+        while (true) {
+          const candidateSlug = `${slug}-${counter}`;
+          const { data: candidateExists } = await this.client
+            .from('user_notes')
+            .select('id')
+            .eq('user_id', userId)
+            .eq('slug', candidateSlug)
+            .maybeSingle();
+
+          if (!candidateExists) {
+            slug = candidateSlug;
+            break;
+          }
+          counter++;
+        }
+      } else {
+        throw new Error(`The slug "${slug}" is already in use by another note.`);
+      }
+    }
+
+    const id = generateRandomUUID();
+    const content = input.content || '';
+    const plainText = toPlainText(content);
+    const codeExamples = countCodeExamples(content);
+    const toc = extractHeadings(content);
+    const readingTime = input.readingTime ?? estimateReadingTime(content);
+    const now = new Date().toISOString();
+
+    const insertRecord: UserNoteInsert = {
+      id,
+      user_id: userId,
+      slug,
+      title: input.title.trim(),
+      category: input.category.trim(),
+      subcategory: input.subcategory?.trim() || null,
+      description: input.description?.trim() || '',
+      tags: input.tags ? [...input.tags] : [],
+      reading_time: readingTime,
+      featured: Boolean(input.featured),
+      order_index: input.order ?? null,
+      related_slugs: input.related ? [...input.related] : [],
+      content_blocks: [],
+      plain_text: plainText,
+      code_examples: codeExamples,
+      toc: toc as any,
+      raw_markdown: content,
+      is_archived: false,
+      version: 1,
+      client_updated_at: now,
+    };
+
+    const { data, error } = await this.client
+      .from('user_notes')
+      .insert(insertRecord)
+      .select('*')
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to create user note [${error.code}]: ${error.message}`);
+    }
+
+    this.invalidateCache();
+    return mapUserNoteRowToNote(data as unknown as UserNoteRow);
+  }
+
+  /**
+   * Updates an existing custom note or performs Copy-on-Write for canonical notes.
+   * Atomically snapshots note revisions and prevents concurrent edit conflicts.
+   */
+  async updateNote(idOrSlug: string, input: UpdateNoteInput): Promise<Note> {
+    const { userId } = this.getEffectiveSession();
+    const now = new Date().toISOString();
+
+    // 0. Attempt atomic update via PostgreSQL RPC save_note_with_revision
+    try {
+      const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_revision', {
+        p_target_id_or_slug: idOrSlug,
+        p_title: input.title ? input.title.trim() : null,
+        p_slug: input.slug ? input.slug.trim() : null,
+        p_category: input.category ? input.category.trim() : null,
+        p_subcategory: input.subcategory ? input.subcategory.trim() : null,
+        p_description: input.description,
+        p_tags: input.tags,
+        p_reading_time: input.readingTime,
+        p_featured: input.featured,
+        p_order_index: input.order,
+        p_related_slugs: input.related,
+        p_raw_markdown: input.content,
+        p_plain_text: input.content !== undefined ? toPlainText(input.content) : undefined,
+        p_code_examples: input.content !== undefined ? countCodeExamples(input.content) : undefined,
+        p_toc: input.content !== undefined ? (extractHeadings(input.content) as any) : undefined,
+        p_is_archived: input.isArchived,
+      });
+
+      if (!rpcError && rpcResult) {
+        this.invalidateCache();
+        const row = rpcResult as any;
+        if (row.canonical_note_id) {
+          const canonical = await this.canonicalRepo.getNoteById(row.canonical_note_id);
+          return mapOverrideRowToNote(row as OverrideRow, canonical);
+        } else {
+          return mapUserNoteRowToNote(row as UserNoteRow);
+        }
+      }
+
+      if (rpcError && rpcError.code !== 'PGRST202' && rpcError.code !== '42883') {
+        throw new Error(`Failed to update note [${rpcError.code}]: ${rpcError.message}`);
+      }
+    } catch (rpcErr: any) {
+      if (rpcErr?.message && !rpcErr.message.includes('PGRST202') && !rpcErr.message.includes('42883')) {
+        throw rpcErr;
+      }
+    }
+
+    // 1. Check if target note is an existing custom note in `user_notes`
+    const { data: userNoteRow, error: userNoteFetchError } = await this.client
+      .from('user_notes')
+      .select('*')
+      .eq('user_id', userId)
+      .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+      .maybeSingle();
+
+    if (userNoteFetchError) {
+      throw new Error(`Error fetching user note [${userNoteFetchError.code}]: ${userNoteFetchError.message}`);
+    }
+
+    if (userNoteRow) {
+      const existing = userNoteRow as unknown as UserNoteRow;
+      const targetSlug = input.slug !== undefined ? input.slug.trim() : existing.slug;
+
+      // Check slug collision if slug changed
+      if (targetSlug !== existing.slug) {
+        const canonicalConflict = await this.canonicalRepo.getNoteBySlug(targetSlug);
+        if (canonicalConflict) {
+          throw new Error(`Slug "${targetSlug}" is reserved by a canonical note.`);
+        }
+        const { data: duplicateUserNote } = await this.client
+          .from('user_notes')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('slug', targetSlug)
+          .maybeSingle();
+        if (duplicateUserNote && duplicateUserNote.id !== existing.id) {
+          throw new Error(`The slug "${targetSlug}" is already in use.`);
+        }
+      }
+
+      const newContent = input.content !== undefined ? input.content : (existing.raw_markdown ?? existing.plain_text ?? '');
+      const contentChanged = input.content !== undefined && input.content !== existing.raw_markdown;
+
+      const plainText = contentChanged ? toPlainText(newContent) : existing.plain_text;
+      const codeExamples = contentChanged ? countCodeExamples(newContent) : existing.code_examples;
+      const toc = contentChanged ? extractHeadings(newContent) : existing.toc;
+      const readingTime = input.readingTime !== undefined
+        ? input.readingTime
+        : (contentChanged ? estimateReadingTime(newContent) : existing.reading_time);
+
+      const updateRecord: UserNoteUpdate = {
+        title: input.title !== undefined ? input.title.trim() : existing.title,
+        slug: targetSlug,
+        category: input.category !== undefined ? input.category.trim() : existing.category,
+        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : existing.subcategory,
+        description: input.description !== undefined ? input.description.trim() : existing.description,
+        tags: input.tags !== undefined ? [...input.tags] : existing.tags,
+        reading_time: readingTime,
+        featured: input.featured !== undefined ? input.featured : existing.featured,
+        order_index: input.order !== undefined ? input.order : existing.order_index,
+        related_slugs: input.related !== undefined ? [...input.related] : existing.related_slugs,
+        raw_markdown: newContent,
+        plain_text: plainText,
+        code_examples: codeExamples,
+        toc: toc as any,
+        is_archived: input.isArchived !== undefined ? input.isArchived : existing.is_archived,
+        version: (existing.version || 1) + 1,
+        client_updated_at: now,
+      };
+
+      const { data: updatedData, error: updateError } = await this.client
+        .from('user_notes')
+        .update(updateRecord)
+        .eq('id', existing.id)
+        .eq('user_id', userId)
+        .select('*')
+        .single();
+
+      if (updateError) {
+        throw new Error(`Failed to update user note [${updateError.code}]: ${updateError.message}`);
+      }
+
+      this.invalidateCache();
+      return mapUserNoteRowToNote(updatedData as unknown as UserNoteRow);
+    }
+
+    // 2. Check if target note has an existing override in `user_note_overrides`
+    const { data: overrideRow, error: overrideFetchError } = await this.client
+      .from('user_note_overrides')
+      .select('*')
+      .eq('user_id', userId)
+      .or(`canonical_note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+      .maybeSingle();
+
+    if (overrideFetchError) {
+      throw new Error(`Error fetching note override [${overrideFetchError.code}]: ${overrideFetchError.message}`);
+    }
+
+    if (overrideRow) {
+      const existingOverride = overrideRow as unknown as OverrideRow;
+      const targetSlug = input.slug !== undefined ? input.slug.trim() : existingOverride.slug;
+      const newContent = input.content !== undefined ? input.content : (existingOverride.raw_markdown ?? existingOverride.plain_text ?? '');
+      const contentChanged = input.content !== undefined && input.content !== existingOverride.raw_markdown;
+
+      const plainText = contentChanged ? toPlainText(newContent) : existingOverride.plain_text;
+      const codeExamples = contentChanged ? countCodeExamples(newContent) : existingOverride.code_examples;
+      const toc = contentChanged ? extractHeadings(newContent) : existingOverride.toc;
+      const readingTime = input.readingTime !== undefined
+        ? input.readingTime
+        : (contentChanged ? estimateReadingTime(newContent) : existingOverride.reading_time);
+
+      const updateRecord: OverrideUpdate = {
+        title: input.title !== undefined ? input.title.trim() : existingOverride.title,
+        slug: targetSlug,
+        category: input.category !== undefined ? input.category.trim() : existingOverride.category,
+        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : existingOverride.subcategory,
+        description: input.description !== undefined ? input.description.trim() : existingOverride.description,
+        tags: input.tags !== undefined ? [...input.tags] : existingOverride.tags,
+        reading_time: readingTime,
+        featured: input.featured !== undefined ? input.featured : existingOverride.featured,
+        order_index: input.order !== undefined ? input.order : existingOverride.order_index,
+        related_slugs: input.related !== undefined ? [...input.related] : existingOverride.related_slugs,
+        raw_markdown: newContent,
+        plain_text: plainText,
+        code_examples: codeExamples,
+        toc: toc as any,
+        is_archived: input.isArchived !== undefined ? input.isArchived : existingOverride.is_archived,
+        version: (existingOverride.version || 1) + 1,
+        client_updated_at: now,
+      };
+
+      const { data: updatedData, error: updateError } = await this.client
+        .from('user_note_overrides')
+        .update(updateRecord)
+        .eq('id', existingOverride.id)
+        .eq('user_id', userId)
+        .select('*')
+        .single();
+
+      if (updateError) {
+        throw new Error(`Failed to update note override [${updateError.code}]: ${updateError.message}`);
+      }
+
+      this.invalidateCache();
+      const canonicalNote = await this.canonicalRepo.getNoteById(existingOverride.canonical_note_id);
+      return mapOverrideRowToNote(updatedData as unknown as OverrideRow, canonicalNote);
+    }
+
+    // 3. Check if target note is a canonical note (Copy-on-Write)
+    const canonicalNote =
+      (await this.canonicalRepo.getNoteById(idOrSlug)) ||
+      (await this.canonicalRepo.getNoteBySlug(idOrSlug));
+
+    if (canonicalNote) {
+      // Canonical notes are strictly read-only: Insert an override into user_note_overrides
+      const newContent = input.content !== undefined ? input.content : (canonicalNote.content ?? canonicalNote.plainText ?? '');
+      const contentChanged = input.content !== undefined && input.content !== canonicalNote.content;
+
+      const plainText = contentChanged ? toPlainText(newContent) : canonicalNote.plainText;
+      const codeExamples = contentChanged ? countCodeExamples(newContent) : canonicalNote.codeExamples;
+      const toc = contentChanged ? extractHeadings(newContent) : canonicalNote.toc;
+      const readingTime = input.readingTime !== undefined
+        ? input.readingTime
+        : (contentChanged ? estimateReadingTime(newContent) : canonicalNote.meta.readingTime);
+
+      const overrideInsert: OverrideInsert = {
+        id: generateRandomUUID(),
+        user_id: userId,
+        canonical_note_id: canonicalNote.id,
+        slug: input.slug !== undefined ? input.slug.trim() : canonicalNote.meta.slug,
+        title: input.title !== undefined ? input.title.trim() : canonicalNote.meta.title,
+        category: input.category !== undefined ? input.category.trim() : canonicalNote.meta.category,
+        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : (canonicalNote.meta.subcategory || null),
+        description: input.description !== undefined ? input.description.trim() : canonicalNote.meta.description,
+        tags: input.tags ? [...input.tags] : canonicalNote.meta.tags,
+        reading_time: readingTime,
+        featured: input.featured !== undefined ? input.featured : Boolean(canonicalNote.meta.featured),
+        order_index: input.order !== undefined ? input.order : (canonicalNote.meta.order ?? null),
+        related_slugs: input.related ? [...input.related] : (canonicalNote.meta.related || []),
+        content_blocks: contentChanged ? [] : ((canonicalNote.contentBlocks as any) || []),
+        plain_text: plainText,
+        code_examples: codeExamples,
+        toc: toc as any,
+        raw_markdown: newContent,
+        is_archived: input.isArchived !== undefined ? input.isArchived : false,
+        version: (canonicalNote.meta.version || 1) + 1,
+        client_updated_at: now,
+      };
+
+      const { data: insertedOverride, error: insertError } = await this.client
+        .from('user_note_overrides')
+        .insert(overrideInsert)
+        .select('*')
+        .single();
+
+      if (insertError) {
+        throw new Error(`Failed to create note override [${insertError.code}]: ${insertError.message}`);
+      }
+
+      // If the canonical note had a tombstone, remove it so the overridden note is visible
+      await this.client
+        .from('user_note_tombstones')
+        .delete()
+        .eq('user_id', userId)
+        .or(`note_id.eq.${canonicalNote.id},slug.eq.${canonicalNote.meta.slug}`);
+
+      this.invalidateCache();
+      return mapOverrideRowToNote(insertedOverride as unknown as OverrideRow, canonicalNote);
+    }
+
+    throw new Error(`Note not found: ${idOrSlug}`);
+  }
+
+  /**
+   * Deletes a note.
+   * For custom notes in `user_notes`: Deletes the row. Remote DB triggers cascade cleanup.
+   * For canonical notes: Creates a tombstone in `user_note_tombstones`. Remote DB triggers cascade cleanup.
+   */
+  async deleteNote(idOrSlug: string): Promise<boolean> {
+    const { userId } = this.getEffectiveSession();
+
+    // 1. Check if it's a custom note in `user_notes`
+    const { data: userNote } = await this.client
+      .from('user_notes')
+      .select('id, slug')
+      .eq('user_id', userId)
+      .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+      .maybeSingle();
+
+    if (userNote) {
+      const { error } = await this.client
+        .from('user_notes')
+        .delete()
+        .eq('user_id', userId)
+        .eq('id', userNote.id);
+
+      if (error) {
+        throw new Error(`Failed to delete user note [${error.code}]: ${error.message}`);
+      }
+
+      this.invalidateCache();
+      return true;
+    }
+
+    // 2. Check if it's a canonical note (or overridden canonical note)
+    const canonicalNote =
+      (await this.canonicalRepo.getNoteById(idOrSlug)) ||
+      (await this.canonicalRepo.getNoteBySlug(idOrSlug));
+
+    if (canonicalNote) {
+      // If an override existed, delete it
+      await this.client
+        .from('user_note_overrides')
+        .delete()
+        .eq('user_id', userId)
+        .or(`canonical_note_id.eq.${canonicalNote.id},slug.eq.${canonicalNote.meta.slug}`);
+
+      // Create a tombstone record
+      const tombstoneRecord: TombstoneInsert = {
+        user_id: userId,
+        note_id: canonicalNote.id,
+        slug: canonicalNote.meta.slug,
+        deleted_at: new Date().toISOString(),
+      };
+
+      const { error } = await this.client
+        .from('user_note_tombstones')
+        .upsert(tombstoneRecord, { onConflict: 'user_id,note_id' });
+
+      if (error) {
+        throw new Error(`Failed to create note tombstone [${error.code}]: ${error.message}`);
+      }
+
+      this.invalidateCache();
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Restores a deleted/hidden canonical note by removing its tombstone from `user_note_tombstones`.
+   */
+  async restoreNote(idOrSlug: string): Promise<boolean> {
+    const { userId } = this.getEffectiveSession();
+
+    const { error } = await this.client
+      .from('user_note_tombstones')
+      .delete()
+      .eq('user_id', userId)
+      .or(`note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`);
+
+    if (error) {
+      throw new Error(`Failed to restore note [${error.code}]: ${error.message}`);
+    }
+
+    this.invalidateCache();
+    return true;
+  }
+
+  /**
+   * Resets an edited canonical note back to its original canonical content by deleting its override.
+   */
+  async resetNote(idOrSlug: string): Promise<boolean> {
+    const { userId } = this.getEffectiveSession();
+
+    const { error } = await this.client
+      .from('user_note_overrides')
+      .delete()
+      .eq('user_id', userId)
+      .or(`canonical_note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`);
+
+    if (error) {
+      throw new Error(`Failed to reset note override [${error.code}]: ${error.message}`);
+    }
+
+    this.invalidateCache();
+    return true;
+  }
+
+  /**
+   * Retrieves all active tombstones for the authenticated user.
+   */
+  async getTombstones(): Promise<NoteTombstone[]> {
+    const { userId } = this.getEffectiveSession();
+    const { data, error } = await this.client
+      .from('user_note_tombstones')
+      .select('*')
+      .eq('user_id', userId);
+
+    if (error) {
+      throw new Error(`Failed to fetch tombstones [${error.code}]: ${error.message}`);
+    }
+
+    return (data || []).map((row) => ({
+      id: row.note_id,
+      slug: row.slug,
+      deletedAt: row.deleted_at ? new Date(row.deleted_at).getTime() : Date.now(),
+    }));
+  }
+
+  /**
+   * Checks whether a given note ID or slug is tombstoned.
+   */
+  async isTombstoned(idOrSlug: string): Promise<boolean> {
+    const { userId } = this.getEffectiveSession();
+    const { data } = await this.client
+      .from('user_note_tombstones')
+      .select('id')
+      .eq('user_id', userId)
+      .or(`note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+      .maybeSingle();
+
+    return Boolean(data);
+  }
+
+  /**
+   * Retrieves all custom user notes created by the authenticated user.
+   */
+  async getUserNotes(): Promise<Note[]> {
+    const { userId } = this.getEffectiveSession();
+    const { data, error } = await this.client
+      .from('user_notes')
+      .select('*')
+      .eq('user_id', userId);
+
+    if (error) {
+      throw new Error(`Failed to fetch user notes [${error.code}]: ${error.message}`);
+    }
+
+    return (data || []).map((row) => mapUserNoteRowToNote(row as unknown as UserNoteRow));
+  }
+
+  /**
+   * Retrieves all overrides created by the authenticated user.
+   */
+  async getOverrides(): Promise<Note[]> {
+    const { userId } = this.getEffectiveSession();
+    const { data, error } = await this.client
+      .from('user_note_overrides')
+      .select('*')
+      .eq('user_id', userId);
+
+    if (error) {
+      throw new Error(`Failed to fetch note overrides [${error.code}]: ${error.message}`);
+    }
+
+    const rows = (data || []) as unknown as OverrideRow[];
+    const mapped: Note[] = [];
+    for (const row of rows) {
+      const canonical = await this.canonicalRepo.getNoteById(row.canonical_note_id);
+      mapped.push(mapOverrideRowToNote(row, canonical));
+    }
+    return mapped;
+  }
+
+  /**
+   * Retrieves content revision history snapshots for a note.
+   */
+  async getNoteRevisions(idOrSlug: string): Promise<any[]> {
+    const { userId } = this.getEffectiveSession();
+    try {
+      const { data, error } = await this.client.rpc('get_note_revision_history', {
+        p_note_id_or_slug: idOrSlug,
+      });
+      if (!error && Array.isArray(data)) return data;
+    } catch {
+      // Fallback to direct query
+    }
+
+    const { data: rows, error: fetchErr } = await this.client
+      .from('note_revisions')
+      .select('*')
+      .eq('user_id', userId)
+      .or(`note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+      .order('version', { ascending: false });
+
+    if (fetchErr) {
+      console.warn('[SupabasePersonalNoteRepository] Failed to fetch note revisions:', fetchErr.message);
+      return [];
+    }
+    return rows || [];
+  }
+}

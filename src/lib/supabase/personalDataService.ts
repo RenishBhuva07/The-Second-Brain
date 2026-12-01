@@ -1,0 +1,1242 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase } from './client.ts';
+import type { Database } from '../../types/database.ts';
+import type { Settings } from '../../context/SettingsContext.tsx';
+import type { RecentView } from '../../context/UserDataContext.tsx';
+import type { RevisionRecord } from '../../types/revision.ts';
+import type { RevisionStore } from '../revisionService.ts';
+import { slugToUUID } from '../uuid.ts';
+
+// Storage keys controlling activation and migration status
+export const MIGRATION_COMPLETED_KEY = 'second-brain.migration.completed';
+export const SYNC_PERSONAL_DATA_STORAGE_KEY = 'second-brain.sync.personal-data-enabled';
+export const SYNC_REMOTE_NOTES_STORAGE_KEY = 'second-brain.sync.remote-notes-enabled';
+export const UNSYNCHRONIZED_OPS_STORAGE_KEY = 'second-brain.sync.unsynchronized-ops';
+
+/**
+ * Checks whether remote persistence of custom notes and canonical overrides is enabled.
+ * Authoritative: enabled by default for authenticated sessions.
+ */
+export function isRemoteNotePersistenceEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const explicitlyDisabled = localStorage.getItem(SYNC_REMOTE_NOTES_STORAGE_KEY) === 'false';
+    if (explicitlyDisabled) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Programmatically enables or disables remote note CRUD persistence.
+ */
+export function setRemoteNotePersistenceEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (enabled) {
+      localStorage.setItem(SYNC_REMOTE_NOTES_STORAGE_KEY, 'true');
+    } else {
+      localStorage.setItem(SYNC_REMOTE_NOTES_STORAGE_KEY, 'false');
+    }
+  } catch {
+    // Storage access unavailable
+  }
+}
+
+/**
+ * Checks whether Phase 5 migration has been successfully completed and verified.
+ * Once completed, Supabase becomes the primary authoritative source of truth.
+ */
+export function isPhase5MigrationCompleted(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(MIGRATION_COMPLETED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Programmatically marks Phase 5 migration status.
+ */
+export function setPhase5MigrationCompleted(completed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (completed) {
+      localStorage.setItem(MIGRATION_COMPLETED_KEY, 'true');
+    } else {
+      localStorage.removeItem(MIGRATION_COMPLETED_KEY);
+    }
+  } catch {
+    // Storage access unavailable
+  }
+}
+
+/**
+ * Checks whether remote synchronization of personal data is actively enabled.
+ * Authoritative: enabled by default for authenticated workspace sessions.
+ */
+export function isPersonalDataSyncEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const explicitlyDisabled = localStorage.getItem(SYNC_PERSONAL_DATA_STORAGE_KEY) === 'false';
+    if (explicitlyDisabled) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Programmatically enables or disables remote personal data synchronization.
+ */
+export function setPersonalDataSyncEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (enabled) {
+      localStorage.setItem(SYNC_PERSONAL_DATA_STORAGE_KEY, 'true');
+    } else {
+      localStorage.setItem(SYNC_PERSONAL_DATA_STORAGE_KEY, 'false');
+    }
+  } catch {
+    // Storage access unavailable
+  }
+}
+
+// ============================================================================
+// SESSION GENERATION & STALE REQUEST INVALIDATION
+// ============================================================================
+
+let currentSessionEpoch = 0;
+let currentSessionUserId: string | null = null;
+
+/**
+ * Sets the active authenticated sync session.
+ * Increments epoch to immediately invalidate any stale in-flight responses.
+ */
+export function setActiveSyncSession(userId: string | null): void {
+  currentSessionEpoch += 1;
+  currentSessionUserId = userId;
+}
+
+/**
+ * Invalidates the current session on lock or sign-out.
+ */
+export function invalidateSyncSession(): void {
+  currentSessionEpoch += 1;
+  currentSessionUserId = null;
+}
+
+/**
+ * Returns current session state for guard checks.
+ */
+export function getCurrentSyncSession(): { epoch: number; userId: string | null } {
+  return { epoch: currentSessionEpoch, userId: currentSessionUserId };
+}
+
+// ============================================================================
+// SYNC STATUS & REACTIVE NOTIFICATIONS
+// ============================================================================
+
+export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'error';
+
+let globalSyncStatus: SyncStatus = 'synced';
+const syncStatusListeners = new Set<(status: SyncStatus) => void>();
+let inFlightCount = 0;
+
+export function getSyncStatus(): SyncStatus {
+  if (globalSyncStatus === 'error') return 'error';
+  if (unsynchronizedQueue.length > 0) return 'pending';
+  if (inFlightCount > 0) return 'syncing';
+  return 'synced';
+}
+
+export function getSyncStatusSnapshot(): SyncStatus {
+  return getSyncStatus();
+}
+
+export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () => void {
+  syncStatusListeners.add(listener);
+  listener(getSyncStatus());
+  return () => {
+    syncStatusListeners.delete(listener);
+  };
+}
+
+function notifySyncStatusChange(): void {
+  const current = getSyncStatus();
+  for (const listener of syncStatusListeners) {
+    try {
+      listener(current);
+    } catch {
+      // Ignore listener error
+    }
+  }
+}
+
+export function beginSyncOperation(): void {
+  inFlightCount += 1;
+  notifySyncStatusChange();
+}
+
+export function endSyncOperation(failed = false, isPermanentError = false): void {
+  inFlightCount = Math.max(0, inFlightCount - 1);
+  if (isPermanentError) {
+    globalSyncStatus = 'error';
+  } else if (!failed && unsynchronizedQueue.length === 0) {
+    globalSyncStatus = 'synced';
+  }
+  notifySyncStatusChange();
+}
+
+// ============================================================================
+// UNSYNCHRONIZED QUEUE & RETRY MECHANISM
+// ============================================================================
+
+export interface UnsynchronizedOp {
+  id: string;
+  key: string;
+  type:
+    | 'favorite_upsert'
+    | 'favorite_delete'
+    | 'bookmark_upsert'
+    | 'bookmark_delete'
+    | 'recent_view_upsert'
+    | 'reading_progress_upsert'
+    | 'study_review_upsert'
+    | 'study_review_delete'
+    | 'settings_upsert';
+  userId: string;
+  payload: any;
+  timestamp: number;
+  retryCount: number;
+}
+
+function getOpKey(type: UnsynchronizedOp['type'], payload: any): string {
+  switch (type) {
+    case 'favorite_upsert':
+    case 'favorite_delete':
+    case 'bookmark_upsert':
+    case 'bookmark_delete':
+    case 'recent_view_upsert':
+    case 'reading_progress_upsert':
+      return `${type}:${payload?.slug}`;
+    case 'study_review_upsert':
+      return `${type}:${payload?.record?.id}`;
+    case 'study_review_delete':
+      return `${type}:${payload?.revisionId}`;
+    case 'settings_upsert':
+      return `${type}:settings`;
+    default:
+      return `${type}:${Date.now()}`;
+  }
+}
+
+function loadUnsynchronizedQueue(): UnsynchronizedOp[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(UNSYNCHRONIZED_OPS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUnsynchronizedQueue(queue: UnsynchronizedOp[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (queue.length === 0) {
+      localStorage.removeItem(UNSYNCHRONIZED_OPS_STORAGE_KEY);
+    } else {
+      localStorage.setItem(UNSYNCHRONIZED_OPS_STORAGE_KEY, JSON.stringify(queue.slice(-50)));
+    }
+  } catch {
+    // Storage unavailable
+  }
+  notifySyncStatusChange();
+}
+
+let unsynchronizedQueue: UnsynchronizedOp[] = loadUnsynchronizedQueue();
+
+export function getUnsynchronizedOpsCount(): number {
+  return unsynchronizedQueue.length;
+}
+
+export function queueFailedOperation(
+  type: UnsynchronizedOp['type'],
+  userId: string,
+  payload: any
+): void {
+  const key = getOpKey(type, payload);
+  // Deduplicate against existing operations for the same target entity
+  const filtered = unsynchronizedQueue.filter((op) => !(op.userId === userId && op.key === key));
+
+  const op: UnsynchronizedOp = {
+    id: `sync_fail_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    key,
+    type,
+    userId,
+    payload,
+    timestamp: Date.now(),
+    retryCount: 0,
+  };
+  filtered.push(op);
+  unsynchronizedQueue = filtered;
+  saveUnsynchronizedQueue(unsynchronizedQueue);
+}
+
+/**
+ * Retries all unsynchronized operations in order with bounded exponential backoff.
+ */
+export async function retryUnsynchronizedOperations(
+  client: SupabaseClient<Database> = supabase
+): Promise<void> {
+  if (unsynchronizedQueue.length === 0) return;
+  if (!currentSessionUserId) return;
+
+  const remaining: UnsynchronizedOp[] = [];
+  beginSyncOperation();
+
+  try {
+    for (const op of [...unsynchronizedQueue]) {
+      if (op.userId !== currentSessionUserId) {
+        remaining.push(op);
+        continue;
+      }
+
+      // Check exponential backoff window: min(30s, 1s * 2^retryCount)
+      // Only delay if retryCount > 0
+      if (op.retryCount > 0) {
+        const backoffMs = Math.min(30000, 1000 * Math.pow(2, op.retryCount));
+        if (Date.now() - op.timestamp < backoffMs) {
+          remaining.push(op);
+          continue;
+        }
+      }
+
+      try {
+        let success = false;
+        switch (op.type) {
+          case 'favorite_upsert':
+            success = await upsertRemoteFavorite(op.userId, op.payload.slug, op.payload.noteId, client);
+            break;
+          case 'favorite_delete':
+            success = await deleteRemoteFavorite(op.userId, op.payload.slug, client);
+            break;
+          case 'bookmark_upsert':
+            success = await upsertRemoteBookmark(op.userId, op.payload.slug, op.payload.noteId, client);
+            break;
+          case 'bookmark_delete':
+            success = await deleteRemoteBookmark(op.userId, op.payload.slug, client);
+            break;
+          case 'recent_view_upsert':
+            success = await upsertRemoteRecentView(op.userId, op.payload.slug, op.payload.viewedAt, op.payload.noteId, client);
+            break;
+          case 'reading_progress_upsert':
+            await executeUpsertReadingProgress(op.userId, op.payload.slug, op.payload.progress, op.payload.noteId, client);
+            success = true;
+            break;
+          case 'study_review_upsert':
+            success = await upsertRemoteStudyReview(op.userId, op.payload.record, client);
+            break;
+          case 'study_review_delete':
+            success = await deleteRemoteStudyReview(op.userId, op.payload.revisionId, client);
+            break;
+          case 'settings_upsert':
+            await executeUpsertUserSettings(op.userId, op.payload.settings, op.payload.sidebarExpandedCategories, client);
+            success = true;
+            break;
+        }
+
+        if (!success) {
+          op.retryCount += 1;
+          op.timestamp = Date.now();
+          if (op.retryCount < 5) remaining.push(op);
+        }
+      } catch {
+        op.retryCount += 1;
+        op.timestamp = Date.now();
+        if (op.retryCount < 5) remaining.push(op);
+      }
+    }
+
+    unsynchronizedQueue = remaining;
+    saveUnsynchronizedQueue(unsynchronizedQueue);
+  } finally {
+    endSyncOperation(remaining.length > 0);
+  }
+}
+
+// Auto-retry on browser online event
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (isPersonalDataSyncEnabled()) {
+      retryUnsynchronizedOperations().catch((err) =>
+        console.warn('[PersonalDataService] Auto-retry on online failed:', err)
+      );
+    }
+  });
+}
+
+// ============================================================================
+// UUID RESOLUTION & VALIDATION
+// ============================================================================
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function toValidUuidOrNull(id?: string | null): string | null {
+  if (!id) return null;
+  return UUID_REGEX.test(id) ? id : null;
+}
+
+export function resolveNoteUuid(slug: string, candidateId?: string | null): string | null {
+  const validCandidate = toValidUuidOrNull(candidateId);
+  if (validCandidate) return validCandidate;
+  if (!slug) return null;
+  try {
+    return slugToUUID(slug);
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// DEBOUNCED QUEUE MANAGERS & FLUSH HANDLERS
+// ============================================================================
+
+interface PendingProgressWrite {
+  userId: string;
+  slug: string;
+  progress: number;
+  noteId?: string | null;
+}
+
+const progressPendingPayloads = new Map<string, PendingProgressWrite>();
+const progressDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const progressInFlight = new Map<string, Promise<void>>();
+
+interface PendingSettingsWrite {
+  userId: string;
+  settings: Settings;
+  sidebarExpandedCategories?: string[];
+}
+
+let settingsPendingPayload: PendingSettingsWrite | null = null;
+let settingsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsInFlight: Promise<void> | null = null;
+
+/**
+ * Safely flushes all pending debounced writes before intentional lock or sign-out.
+ * Ensures recent user changes are not lost when closing the session.
+ */
+export async function flushPendingSyncOperations(
+  client: SupabaseClient<Database> = supabase
+): Promise<void> {
+  const flushPromises: Promise<void>[] = [];
+
+  // 1. Flush pending reading progress
+  for (const [slug, timer] of progressDebounceTimers.entries()) {
+    clearTimeout(timer);
+    const payload = progressPendingPayloads.get(slug);
+    if (payload) {
+      flushPromises.push(
+        executeUpsertReadingProgress(
+          payload.userId,
+          payload.slug,
+          payload.progress,
+          payload.noteId,
+          client
+        )
+      );
+    }
+  }
+  progressDebounceTimers.clear();
+  progressPendingPayloads.clear();
+
+  // Await in-flight progress writes
+  for (const p of progressInFlight.values()) {
+    flushPromises.push(p);
+  }
+  progressInFlight.clear();
+
+  // 2. Flush pending settings
+  if (settingsDebounceTimer && settingsPendingPayload) {
+    clearTimeout(settingsDebounceTimer);
+    settingsDebounceTimer = null;
+    flushPromises.push(
+      executeUpsertUserSettings(
+        settingsPendingPayload.userId,
+        settingsPendingPayload.settings,
+        settingsPendingPayload.sidebarExpandedCategories,
+        client
+      )
+    );
+    settingsPendingPayload = null;
+  }
+
+  if (settingsInFlight) {
+    flushPromises.push(settingsInFlight);
+    settingsInFlight = null;
+  }
+
+  // Await all flush writes with settled error suppression
+  await Promise.allSettled(flushPromises);
+}
+
+/**
+ * Cancels all pending timers without executing them (used only during hard reset).
+ */
+export function cancelPendingSyncOperations(): void {
+  for (const timer of progressDebounceTimers.values()) {
+    clearTimeout(timer);
+  }
+  progressDebounceTimers.clear();
+  progressPendingPayloads.clear();
+  progressInFlight.clear();
+
+  if (settingsDebounceTimer) {
+    clearTimeout(settingsDebounceTimer);
+    settingsDebounceTimer = null;
+  }
+  settingsPendingPayload = null;
+  settingsInFlight = null;
+}
+
+// ============================================================================
+// 1. FAVORITES SYNCHRONIZATION (user_favorites)
+// ============================================================================
+
+export async function fetchRemoteFavorites(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<string[]> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_favorites')
+      .select('slug')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    // Guard against stale response from a prior session
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return [];
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote favorites:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => row.slug);
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_favorites:', err);
+    return [];
+  }
+}
+
+export async function upsertRemoteFavorite(
+  userId: string,
+  slug: string,
+  noteId?: string | null,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const resolvedId = resolveNoteUuid(slug, noteId);
+    const { error } = await client.from('user_favorites').upsert(
+      {
+        user_id: userId,
+        slug,
+        note_id: resolvedId,
+      },
+      { onConflict: 'user_id,slug' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to upsert remote favorite:', error.message);
+      queueFailedOperation('favorite_upsert', userId, { slug, noteId });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving remote favorite:', err);
+    queueFailedOperation('favorite_upsert', userId, { slug, noteId });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function deleteRemoteFavorite(
+  userId: string,
+  slug: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const { error } = await client
+      .from('user_favorites')
+      .delete()
+      .eq('user_id', userId)
+      .eq('slug', slug);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to delete remote favorite:', error.message);
+      queueFailedOperation('favorite_delete', userId, { slug });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error deleting remote favorite:', err);
+    queueFailedOperation('favorite_delete', userId, { slug });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function clearAllRemoteFavorites(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const { error } = await client
+      .from('user_favorites')
+      .delete()
+      .eq('user_id', userId);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to clear remote favorites:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error clearing remote favorites:', err);
+    return false;
+  }
+}
+
+// ============================================================================
+// 2. BOOKMARKS SYNCHRONIZATION (user_bookmarks)
+// ============================================================================
+
+export async function fetchRemoteBookmarks(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<string[]> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_bookmarks')
+      .select('slug')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return [];
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote bookmarks:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => row.slug);
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_bookmarks:', err);
+    return [];
+  }
+}
+
+export async function upsertRemoteBookmark(
+  userId: string,
+  slug: string,
+  noteId?: string | null,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const resolvedId = resolveNoteUuid(slug, noteId);
+    const { error } = await client.from('user_bookmarks').upsert(
+      {
+        user_id: userId,
+        slug,
+        note_id: resolvedId,
+      },
+      { onConflict: 'user_id,slug' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to upsert remote bookmark:', error.message);
+      queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving remote bookmark:', err);
+    queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function deleteRemoteBookmark(
+  userId: string,
+  slug: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const { error } = await client
+      .from('user_bookmarks')
+      .delete()
+      .eq('user_id', userId)
+      .eq('slug', slug);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to delete remote bookmark:', error.message);
+      queueFailedOperation('bookmark_delete', userId, { slug });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error deleting remote bookmark:', err);
+    queueFailedOperation('bookmark_delete', userId, { slug });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+// ============================================================================
+// 3. RECENT VIEWS SYNCHRONIZATION (user_recent_views)
+// ============================================================================
+
+export const MAX_RECENT_VIEWS_LIMIT = 20;
+
+export async function fetchRemoteRecentViews(
+  userId: string,
+  limit: number = MAX_RECENT_VIEWS_LIMIT,
+  client: SupabaseClient<Database> = supabase
+): Promise<RecentView[]> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_recent_views')
+      .select('slug, viewed_at, note_id')
+      .eq('user_id', userId)
+      .order('viewed_at', { ascending: false })
+      .limit(limit);
+
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return [];
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote recent views:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => ({
+      slug: row.slug,
+      viewedAt: new Date(row.viewed_at).getTime(),
+      noteId: row.note_id ?? undefined,
+    }));
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_recent_views:', err);
+    return [];
+  }
+}
+
+export async function upsertRemoteRecentView(
+  userId: string,
+  slug: string,
+  viewedAtMs: number,
+  noteId?: string | null,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const resolvedId = resolveNoteUuid(slug, noteId);
+    const { error } = await client.from('user_recent_views').upsert(
+      {
+        user_id: userId,
+        slug,
+        viewed_at: new Date(viewedAtMs).toISOString(),
+        note_id: resolvedId,
+      },
+      { onConflict: 'user_id,slug' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to upsert remote recent view:', error.message);
+      queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving remote recent view:', err);
+    queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function deleteRemoteRecentView(
+  userId: string,
+  slug: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  beginSyncOperation();
+  try {
+    const { error } = await client
+      .from('user_recent_views')
+      .delete()
+      .eq('user_id', userId)
+      .eq('slug', slug);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to delete remote recent view:', error.message);
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error deleting remote recent view:', err);
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+// ============================================================================
+// 4. READING PROGRESS SYNCHRONIZATION (user_reading_progress)
+// ============================================================================
+
+export async function fetchRemoteReadingProgress(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<Record<string, number>> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_reading_progress')
+      .select('slug, progress')
+      .eq('user_id', userId);
+
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return {};
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote reading progress:', error.message);
+      return {};
+    }
+
+    const result: Record<string, number> = {};
+    for (const row of data || []) {
+      result[row.slug] = Number(row.progress);
+    }
+    return result;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_reading_progress:', err);
+    return {};
+  }
+}
+
+async function executeUpsertReadingProgress(
+  userId: string,
+  slug: string,
+  progress: number,
+  noteId?: string | null,
+  client: SupabaseClient<Database> = supabase
+): Promise<void> {
+  beginSyncOperation();
+  try {
+    const clampedProgress = Math.min(1, Math.max(0, Number(progress.toFixed(4))));
+    const resolvedId = resolveNoteUuid(slug, noteId);
+
+    const { error } = await client.from('user_reading_progress').upsert(
+      {
+        user_id: userId,
+        slug,
+        progress: clampedProgress,
+        updated_at: new Date().toISOString(),
+        note_id: resolvedId,
+      },
+      { onConflict: 'user_id,slug' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to save reading progress:', error.message);
+      queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
+      endSyncOperation(true);
+    } else {
+      endSyncOperation(false);
+    }
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving reading progress:', err);
+    queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
+    endSyncOperation(true);
+  }
+}
+
+export function queueDebouncedReadingProgress(
+  userId: string,
+  slug: string,
+  progress: number,
+  noteId?: string | null,
+  delayMs = 600,
+  client: SupabaseClient<Database> = supabase
+): void {
+  if (!userId || !slug) return;
+
+  progressPendingPayloads.set(slug, { userId, slug, progress, noteId });
+
+  const existingTimer = progressDebounceTimers.get(slug);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+  }
+
+  const timer = setTimeout(async () => {
+    progressDebounceTimers.delete(slug);
+    const payload = progressPendingPayloads.get(slug);
+    progressPendingPayloads.delete(slug);
+
+    if (!payload) return;
+
+    const currentPromise = progressInFlight.get(slug) || Promise.resolve();
+    const nextPromise = currentPromise
+      .then(() => executeUpsertReadingProgress(payload.userId, payload.slug, payload.progress, payload.noteId, client))
+      .finally(() => {
+        if (progressInFlight.get(slug) === nextPromise) {
+          progressInFlight.delete(slug);
+        }
+      });
+
+    progressInFlight.set(slug, nextPromise);
+  }, delayMs);
+
+  progressDebounceTimers.set(slug, timer);
+}
+
+export async function deleteRemoteReadingProgress(
+  userId: string,
+  slug: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !slug) return false;
+  const existingTimer = progressDebounceTimers.get(slug);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    progressDebounceTimers.delete(slug);
+  }
+  progressPendingPayloads.delete(slug);
+
+  try {
+    const { error } = await client
+      .from('user_reading_progress')
+      .delete()
+      .eq('user_id', userId)
+      .eq('slug', slug);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to delete remote reading progress:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error deleting reading progress:', err);
+    return false;
+  }
+}
+
+// ============================================================================
+// 5. STUDY REVISION HISTORY (user_study_reviews)
+// ============================================================================
+
+export async function fetchRemoteStudyReviews(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<RevisionStore> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_study_reviews')
+      .select('id, topic_slug, revised_at, remarks, note_id')
+      .eq('user_id', userId)
+      .order('revised_at', { ascending: false });
+
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return {};
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote study reviews:', error.message);
+      return {};
+    }
+
+    const store: RevisionStore = {};
+
+    for (const row of data || []) {
+      const slug = row.topic_slug;
+      if (!slug) continue;
+
+      const record: RevisionRecord = {
+        id: row.id,
+        topicSlug: slug,
+        revisedAt: new Date(row.revised_at).getTime(),
+        remarks: row.remarks ?? undefined,
+        noteId: row.note_id ?? undefined,
+      };
+
+      if (!store[slug]) {
+        store[slug] = [];
+      }
+      store[slug].push(record);
+    }
+
+    for (const slug of Object.keys(store)) {
+      store[slug].sort((a, b) => b.revisedAt - a.revisedAt);
+    }
+
+    return store;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_study_reviews:', err);
+    return {};
+  }
+}
+
+export async function upsertRemoteStudyReview(
+  userId: string,
+  record: RevisionRecord,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !record || !record.topicSlug) return false;
+  beginSyncOperation();
+  try {
+    const resolvedId = resolveNoteUuid(record.topicSlug, record.noteId);
+    const { error } = await client.from('user_study_reviews').upsert(
+      {
+        id: record.id,
+        user_id: userId,
+        topic_slug: record.topicSlug,
+        revised_at: new Date(record.revisedAt).toISOString(),
+        remarks: record.remarks ?? null,
+        note_id: resolvedId,
+      },
+      { onConflict: 'id' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to upsert remote study review:', error.message);
+      queueFailedOperation('study_review_upsert', userId, { record });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving study review:', err);
+    queueFailedOperation('study_review_upsert', userId, { record });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function deleteRemoteStudyReview(
+  userId: string,
+  revisionId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !revisionId) return false;
+  beginSyncOperation();
+  try {
+    const { error } = await client
+      .from('user_study_reviews')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', revisionId);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to delete remote study review:', error.message);
+      queueFailedOperation('study_review_delete', userId, { revisionId });
+      endSyncOperation(true);
+      return false;
+    }
+    endSyncOperation(false);
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error deleting study review:', err);
+    queueFailedOperation('study_review_delete', userId, { revisionId });
+    endSyncOperation(true);
+    return false;
+  }
+}
+
+export async function clearRemoteTopicStudyReviews(
+  userId: string,
+  topicSlug: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<boolean> {
+  if (!userId || !topicSlug) return false;
+  try {
+    const { error } = await client
+      .from('user_study_reviews')
+      .delete()
+      .eq('user_id', userId)
+      .eq('topic_slug', topicSlug);
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to clear remote topic reviews:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[PersonalDataService] Error clearing topic reviews:', err);
+    return false;
+  }
+}
+
+// ============================================================================
+// 6. APPLICATION SETTINGS & SIDEBAR STATE (user_settings)
+// ============================================================================
+
+export interface RemoteSettingsData {
+  settings: Partial<Settings>;
+  sidebarExpandedCategories: string[];
+}
+
+export async function fetchRemoteUserSettings(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<RemoteSettingsData | null> {
+  const session = getCurrentSyncSession();
+  try {
+    const { data, error } = await client
+      .from('user_settings')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
+      return null;
+    }
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to fetch remote user settings:', error.message);
+      return null;
+    }
+
+    if (!data) return null;
+
+    return {
+      settings: {
+        theme: data.theme,
+        colorScheme: data.color_scheme,
+        fontSize: data.font_size,
+        readingWidth: data.reading_width,
+        codeSize: data.code_size,
+        sidebarCollapsed: data.sidebar_collapsed,
+      },
+      sidebarExpandedCategories: Array.isArray(data.sidebar_expanded_categories)
+        ? data.sidebar_expanded_categories
+        : [],
+    };
+  } catch (err) {
+    console.warn('[PersonalDataService] Error querying user_settings:', err);
+    return null;
+  }
+}
+
+async function executeUpsertUserSettings(
+  userId: string,
+  settings: Settings,
+  sidebarExpandedCategories?: string[],
+  client: SupabaseClient<Database> = supabase
+): Promise<void> {
+  beginSyncOperation();
+  try {
+    const expandedCategories =
+      sidebarExpandedCategories ??
+      settings.sidebarExpandedCategories ??
+      [];
+
+    const { error } = await client.from('user_settings').upsert(
+      {
+        user_id: userId,
+        theme: settings.theme,
+        color_scheme: settings.colorScheme,
+        font_size: settings.fontSize,
+        reading_width: settings.readingWidth,
+        code_size: settings.codeSize,
+        sidebar_collapsed: settings.sidebarCollapsed,
+        sidebar_expanded_categories: expandedCategories,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+
+    if (error) {
+      console.warn('[PersonalDataService] Failed to save user settings:', error.message);
+      queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });
+      endSyncOperation(true);
+    } else {
+      endSyncOperation(false);
+    }
+  } catch (err) {
+    console.warn('[PersonalDataService] Error saving user settings:', err);
+    queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });
+    endSyncOperation(true);
+  }
+}
+
+export function queueDebouncedUserSettings(
+  userId: string,
+  settings: Settings,
+  sidebarExpandedCategories?: string[],
+  delayMs = 500,
+  client: SupabaseClient<Database> = supabase
+): void {
+  if (!userId) return;
+
+  settingsPendingPayload = { userId, settings, sidebarExpandedCategories };
+
+  if (settingsDebounceTimer) {
+    clearTimeout(settingsDebounceTimer);
+  }
+
+  settingsDebounceTimer = setTimeout(async () => {
+    settingsDebounceTimer = null;
+    const payload = settingsPendingPayload;
+    settingsPendingPayload = null;
+
+    if (!payload) return;
+
+    const currentPromise = settingsInFlight || Promise.resolve();
+    const nextPromise = currentPromise
+      .then(() => executeUpsertUserSettings(payload.userId, payload.settings, payload.sidebarExpandedCategories, client))
+      .finally(() => {
+        if (settingsInFlight === nextPromise) {
+          settingsInFlight = null;
+        }
+      });
+    settingsInFlight = nextPromise;
+  }, delayMs);
+}

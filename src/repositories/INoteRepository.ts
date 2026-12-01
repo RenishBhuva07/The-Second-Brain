@@ -35,4 +35,9 @@ export interface INoteRepository {
    * Restores a deleted/hidden built-in note by removing its tombstone.
    */
   restoreNote?(idOrSlug: string): Promise<boolean>;
+
+  /**
+   * Resets an edited canonical note back to its original canonical content by removing its override.
+   */
+  resetNote?(idOrSlug: string): Promise<boolean>;
 }

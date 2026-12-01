@@ -161,6 +161,14 @@ export class LocalNoteRepository implements INoteRepository {
     return this.db.deleteTombstone(id);
   }
 
+  // Reset an override of a canonical note back to its original state
+  async resetNote(idOrSlug: string): Promise<boolean> {
+    const existing =
+      (await this.getNoteById(idOrSlug)) || (await this.getNoteBySlug(idOrSlug));
+    if (!existing) return false;
+    return this.db.deleteUserNote(existing.id);
+  }
+
   // Save an override of a built-in note
   async saveOverride(note: Note): Promise<Note> {
     const stored: StoredUserNote = {
