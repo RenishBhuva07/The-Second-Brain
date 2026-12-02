@@ -843,6 +843,14 @@ export async function executeMigration(
     }
 
     // Step 9: Reading Progress (`user_reading_progress`) - Excluding tombstoned / hidden notes
+    const noteIdBySlug = new Map<string, string>();
+    for (const custom of inspection.customNotes) {
+      noteIdBySlug.set(custom.meta.slug, custom.id);
+    }
+    for (const ov of inspection.overrides) {
+      noteIdBySlug.set(ov.meta.slug, ov.id);
+    }
+
     const validProgressEntries = Object.entries(inspection.readingProgress).filter(
       ([slug]) => !tombstonedSlugs.has(slug)
     );
@@ -855,6 +863,7 @@ export async function executeMigration(
     const remoteProgressBySlug = new Map((existingProgress || []).map((p) => [p.slug, p]));
 
     for (const [slug, progress] of validProgressEntries) {
+      const resolvedId = resolveNoteUuid(slug, noteIdBySlug.get(slug));
       const existing = remoteProgressBySlug.get(slug);
       if (existing) {
         // If progress is equal or remote progress is already further, skip
@@ -864,7 +873,6 @@ export async function executeMigration(
         }
 
         // Update with higher progress
-        const resolvedId = resolveNoteUuid(slug);
         const { error: updateError } = await client
           .from('user_reading_progress')
           .update({ progress, note_id: resolvedId })
@@ -878,7 +886,6 @@ export async function executeMigration(
         continue;
       }
 
-      const resolvedId = resolveNoteUuid(slug);
       const { error: insertError } = await client.from('user_reading_progress').insert({
         user_id: userId,
         slug,

@@ -132,6 +132,7 @@ import {
   upsertRemoteRecentView,
   deleteRemoteRecentView,
   fetchRemoteReadingProgress,
+  fetchRemoteReadingProgressRecords,
   fetchRemoteStudyReviews,
   upsertRemoteStudyReview,
   deleteRemoteStudyReview,
@@ -139,6 +140,8 @@ import {
   fetchRemoteUserSettings,
   cancelPendingSyncOperations,
   flushPendingSyncOperations,
+  flushPendingReadingProgress,
+  getPendingReadingProgressMap,
   queueDebouncedReadingProgress,
   queueDebouncedUserSettings,
   setActiveSyncSession,
@@ -357,4 +360,91 @@ test('10. Safety & Cleanup: cancelPendingSyncOperations cleans all pending timer
   cancelPendingSyncOperations();
   cancelPendingSyncOperations();
   assert.ok(true, 'Cleanup completed cleanly');
+});
+
+test('11. Monotonic Reading Progress: queue, fallback concurrency, custom UUIDs, and slug renames', async () => {
+  setActiveSyncSession(TEST_USER_ID);
+  const client = createMockSupabaseClient() as any;
+  const customNoteUuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  // Queue 0.92 then attempt downgrade to 0.15 before flush — queue preserves 0.92
+  queueDebouncedReadingProgress(TEST_USER_ID, 'custom-dsa-note', 0.92, customNoteUuid, 10000, client);
+  queueDebouncedReadingProgress(TEST_USER_ID, 'custom-dsa-note', 0.15, customNoteUuid, 10000, client);
+  assert.equal(getPendingReadingProgressMap()['custom-dsa-note'], 0.92);
+
+  await flushPendingReadingProgress('custom-dsa-note', client);
+  const recordsAfterFirst = await fetchRemoteReadingProgressRecords(TEST_USER_ID, client);
+  assert.equal(recordsAfterFirst.records.length, 1);
+  assert.equal(recordsAfterFirst.records[0].progress, 0.92);
+  assert.equal(recordsAfterFirst.records[0].noteId, customNoteUuid, 'Must preserve real custom v4 UUID');
+
+  // Concurrent device writes 0.25 after Device A completed 0.92 — fallback never downgrades
+  queueDebouncedReadingProgress(TEST_USER_ID, 'custom-dsa-note', 0.25, customNoteUuid, 10000, client);
+  await flushPendingReadingProgress('custom-dsa-note', client);
+  const afterDowngradeAttempt = await fetchRemoteReadingProgress(TEST_USER_ID, client);
+  assert.equal(afterDowngradeAttempt['custom-dsa-note'], 0.92);
+
+  // Atomic RPC path: simulates upsert_reading_progress RPC enforcing GREATEST and slug-rename migration
+  const rpcClient = {
+    ...client,
+    rpc: async (fn: string, args: { p_slug: string; p_progress: number; p_note_id?: string | null }) => {
+      assert.equal(fn, 'upsert_reading_progress');
+      const rows = client._getTables().user_reading_progress as Array<{
+        user_id: string;
+        slug: string;
+        note_id: string | null;
+        progress: number;
+      }>;
+      const bySlug = rows.find((r) => r.user_id === TEST_USER_ID && r.slug === args.p_slug);
+      if (bySlug) {
+        bySlug.progress = Math.max(bySlug.progress, args.p_progress);
+        bySlug.note_id = args.p_note_id ?? bySlug.note_id;
+        return { data: bySlug, error: null };
+      }
+      const byNoteId = args.p_note_id
+        ? rows.find((r) => r.user_id === TEST_USER_ID && r.note_id === args.p_note_id)
+        : undefined;
+      if (byNoteId) {
+        byNoteId.slug = args.p_slug;
+        byNoteId.progress = Math.max(byNoteId.progress, args.p_progress);
+        return { data: byNoteId, error: null };
+      }
+      const created = {
+        user_id: TEST_USER_ID,
+        slug: args.p_slug,
+        note_id: args.p_note_id ?? null,
+        progress: args.p_progress,
+      };
+      rows.push(created);
+      return { data: created, error: null };
+    },
+  };
+
+  // Rename slug from 'custom-dsa-note' -> 'custom-dsa-renamed' with same custom UUID
+  queueDebouncedReadingProgress(TEST_USER_ID, 'custom-dsa-renamed', 0.3, customNoteUuid, 10000, rpcClient);
+  await flushPendingReadingProgress('custom-dsa-renamed', rpcClient);
+
+  const afterRename = await fetchRemoteReadingProgressRecords(TEST_USER_ID, rpcClient);
+  assert.equal(afterRename.records.length, 1, 'Slug rename must not create duplicate progress row');
+  assert.equal(afterRename.records[0].slug, 'custom-dsa-renamed');
+  assert.equal(afterRename.records[0].noteId, customNoteUuid);
+  assert.equal(afterRename.records[0].progress, 0.92, 'GREATEST preserves 0.92 across slug rename');
+
+  // Empty remote table resolves cleanly with failed: false
+  const emptyClient = createMockSupabaseClient() as any;
+  const emptyRes = await fetchRemoteReadingProgressRecords(TEST_USER_ID, emptyClient);
+  assert.equal(emptyRes.failed, false);
+  assert.deepEqual(emptyRes.records, []);
+
+  // Failed remote query resolves cleanly with failed: true and errorMessage
+  const failingClient = {
+    from: () => ({
+      select: () => ({
+        eq: async () => ({ data: null, error: { message: 'Connection timeout' } }),
+      }),
+    }),
+  } as any;
+  const failRes = await fetchRemoteReadingProgressRecords(TEST_USER_ID, failingClient);
+  assert.equal(failRes.failed, true);
+  assert.equal(failRes.errorMessage, 'Connection timeout');
 });

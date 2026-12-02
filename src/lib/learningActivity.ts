@@ -6,6 +6,12 @@ import {
   type LocalDateKey,
 } from './dateUtils.ts';
 import { slugToUUID } from './uuid.ts';
+import {
+  READING_IDLE_TIMEOUT_MS,
+  READING_PROGRESS_THRESHOLDS,
+  SHORT_NOTE_MIN_DWELL_MS,
+  SHORT_NOTE_OVERFLOW_PX,
+} from './readingProgress.ts';
 
 export type ActivityIntensityLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -32,12 +38,12 @@ export const ACTIVITY_INTENSITY_THRESHOLDS = {
  */
 export const MEANINGFUL_READING_CONFIG = {
   minDwellMsScrollable: 20_000,
-  minDwellMsShortNote: 15_000,
+  minDwellMsShortNote: SHORT_NOTE_MIN_DWELL_MS,
   minScrollDelta: 0.12,
   minAbsoluteProgress: 0.2,
-  idleTimeoutMs: 45_000,
-  completionThreshold: 0.9,
-  shortNoteOverflowPx: 80,
+  idleTimeoutMs: READING_IDLE_TIMEOUT_MS,
+  completionThreshold: READING_PROGRESS_THRESHOLDS.completedMin,
+  shortNoteOverflowPx: SHORT_NOTE_OVERFLOW_PX,
 } as const;
 
 export type LearningActivityEventType = 'reading_session' | 'note_completed';

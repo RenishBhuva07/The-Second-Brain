@@ -20,6 +20,7 @@ import { TableOfContents } from '../src/components/notes/TableOfContents.tsx';
 import { buildTopicTocItems, resolveActiveHeadingId } from '../src/lib/toc.ts';
 import { extractHeadings } from '../src/lib/noteUtils.ts';
 import { CategoryMasteryList } from '../src/components/dashboard/CategoryMasteryList.tsx';
+import { CategoryHero } from '../src/components/categories/CategoryHero.tsx';
 import { MasteryHud } from '../src/components/dashboard/MasteryHud.tsx';
 import { RevisionOverview } from '../src/components/revision/RevisionOverview.tsx';
 import { CategoriesPage } from '../src/pages/CategoriesPage.tsx';
@@ -603,6 +604,16 @@ test('14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
     };
     resetReadingProgressCache();
     storage.set('second-brain.reading-progress', JSON.stringify(progressMap));
+    // Populate ALL 8 JS topics into recent views to prove CategoryHero no longer inflates to 100%
+    storage.set(
+      'second-brain.user-data',
+      JSON.stringify({
+        bookmarks: [],
+        recent: sampleNotes
+          .filter((n) => n.meta.category === 'javascript')
+          .map((n, idx) => ({ slug: n.meta.slug, viewedAt: 1000 + idx })),
+      })
+    );
 
     const categoryProgress = categories.map((cat) =>
       getCategoryReadingProgress(cat, sampleNotes, progressMap)
@@ -642,8 +653,10 @@ test('14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
     assert.ok(masteryHtml.includes('whitespace-nowrap'), 'All categories link must prevent wrapping');
     assert.ok(masteryHtml.includes('shrink-0'), 'All categories link must prevent flex shrinking');
     assert.ok(masteryHtml.includes('title="Data Structures &amp; Algorithms"'), 'Long category title must expose tooltip');
-    assert.ok(masteryHtml.includes('25%'), 'Category Mastery must show 25% for 2 of 8 completed');
-    assert.ok(masteryHtml.includes('2 of 8 completed'), 'Category Mastery must show 2 of 8 completed');
+    assert.ok(masteryHtml.includes('Category Progress'), 'Dashboard card must be renamed to Category Progress');
+    assert.ok(!masteryHtml.includes('Category Mastery'), 'Dashboard card must no longer display Category Mastery');
+    assert.ok(masteryHtml.includes('25%'), 'Category Progress must show 25% for 2 of 8 completed');
+    assert.ok(masteryHtml.includes('2 of 8 completed'), 'Category Progress must show 2 of 8 completed');
     assert.ok(masteryHtml.includes('h-[76px] w-[76px]'), 'Category Mastery cards must render compact watermark');
     assert.ok(masteryHtml.includes('inset-y-0 -right-2'), 'Category Mastery watermark must be center-right positioned');
     assert.ok(masteryHtml.includes('h-4 w-4'), 'Category Mastery cards must preserve foreground icon');
@@ -676,6 +689,80 @@ test('14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
     assert.ok(browseHtml.includes('opacity-[0.13] dark:opacity-[0.16]'), 'Watermark must use refined light/dark opacity');
     assert.ok(browseHtml.includes('h-6 w-6'), 'Browse Categories cards must preserve foreground icon');
     assert.ok(browseHtml.includes('pointer-events-none') && browseHtml.includes('aria-hidden="true"'));
+
+    const jsCategoryObj = getCategory('javascript')!;
+    const jsNotes = sampleNotes.filter((n) => n.meta.category === 'javascript');
+    const heroHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          NotesContext.Provider,
+          { value: mockNotesCtx },
+          React.createElement(
+            UserDataProvider,
+            null,
+            React.createElement(
+              FavoritesProvider,
+              null,
+              React.createElement(CategoryHero, {
+                category: jsCategoryObj,
+                topics: jsNotes,
+                selectedSubcategory: 'all',
+                onSelectSubcategory: () => {},
+              })
+            )
+          )
+        )
+      )
+    );
+
+    assert.ok(heroHtml.includes('>25%<'), 'CategoryHero must show identical 25% completion even when all 8 topics are in recent views');
+    assert.ok(heroHtml.includes('2 of 8 topics completed'), 'CategoryHero must display "2 of 8 topics completed"');
+    assert.ok(heroHtml.includes('1 in progress'), 'CategoryHero should show unobtrusive in-progress count');
+    assert.ok(!heroHtml.includes('Explored '), 'CategoryHero must not display legacy "Explored X of Y" metric');
+    assert.ok(!heroHtml.includes('>100%<'), 'CategoryHero must not report 100% when only 2 of 8 notes are completed');
+
+    const loadingMasteryHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CategoryMasteryList, { categoryProgress, isLoading: true })
+      )
+    );
+    assert.ok(loadingMasteryHtml.includes('Syncing'), 'Loading state must avoid showing misleading 0%');
+
+    const errorNoCacheHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CategoryMasteryList, {
+          categoryProgress,
+          isLoading: false,
+          syncError: 'Network error',
+          hasFallback: false,
+          onRetrySync: () => {},
+        })
+      )
+    );
+    assert.ok(errorNoCacheHtml.includes('Sync unavailable'), 'Sync failure without cache must not fabricate 0%');
+    assert.ok(errorNoCacheHtml.includes('Retry'), 'Sync failure must expose Retry action');
+
+    const errorWithFallbackHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CategoryMasteryList, {
+          categoryProgress,
+          isLoading: false,
+          syncError: 'Network error',
+          hasFallback: true,
+          onRetrySync: () => {},
+        })
+      )
+    );
+    assert.ok(errorWithFallbackHtml.includes('25%'), 'Sync failure with cache must preserve last synced progress');
+    assert.ok(errorWithFallbackHtml.includes('Showing last synced progress'), 'Must indicate cached fallback');
   } finally {
     resetReadingProgressCache();
     if (prevWindow === undefined) {

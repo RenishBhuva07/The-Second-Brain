@@ -15,6 +15,8 @@ import {
 import type { Category, Topic } from '@/types/content';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
+import { classifyReadingProgressState } from '@/lib/readingProgress';
 import {
   buildCategoryTaxonomy,
   computeCategoryMetrics,
@@ -38,8 +40,17 @@ export function CategoryHero({
   selectedSubcategory,
   onSelectSubcategory,
 }: CategoryHeroProps) {
-  const { recent, isBookmarked } = useUserData();
+  const {
+    isBookmarked,
+    readingProgress,
+    isProgressLoading,
+    progressSyncError,
+    hasProgressFallback,
+    retryProgressSync,
+  } = useUserData();
+  const showUnavailableError = Boolean(progressSyncError && !hasProgressFallback);
   const { isFavorited } = useFavorites();
+  const categoryProgressList = useCategoryReadingProgress();
 
   const taxonomy = useMemo(
     () => providedTaxonomy ?? buildCategoryTaxonomy(category, topics),
@@ -49,10 +60,15 @@ export function CategoryHero({
   const activeTopics = taxonomy.allTopics;
   const stats = useMemo(() => computeCategoryMetrics(activeTopics), [activeTopics]);
 
-  // Calculate viewed / explored topics
-  const viewedCount = useMemo(() => {
-    return activeTopics.filter((t) => recent.some((r) => r.slug === t.meta.slug)).length;
-  }, [activeTopics, recent]);
+  const categoryProgress = useMemo(
+    () => categoryProgressList.find((item) => item.categorySlug === category.slug),
+    [categoryProgressList, category.slug]
+  );
+
+  const totalTopicsCount = categoryProgress?.totalTopics ?? activeTopics.length;
+  const completedCount = categoryProgress?.completedTopics ?? 0;
+  const inProgressCount = categoryProgress?.inProgressTopics ?? 0;
+  const progressPercent = categoryProgress?.percent ?? 0;
 
   // Calculate bookmarked topics in this category
   const bookmarkedCount = useMemo(() => {
@@ -64,15 +80,18 @@ export function CategoryHero({
     return activeTopics.filter((t) => isFavorited(t.meta.slug)).length;
   }, [activeTopics, isFavorited]);
 
-  const progressPercent =
-    activeTopics.length > 0 ? Math.round((viewedCount / activeTopics.length) * 100) : 0;
-
-  // Next topic to read: first unviewed topic, or first topic
+  // Next topic to read: first in-progress topic, else first not-started topic, else first topic
   const nextTopic = useMemo(() => {
     if (activeTopics.length === 0) return undefined;
-    const unviewed = activeTopics.find((t) => !recent.some((r) => r.slug === t.meta.slug));
-    return unviewed ?? activeTopics[0];
-  }, [activeTopics, recent]);
+    const inProgress = activeTopics.find(
+      (t) => classifyReadingProgressState(readingProgress[t.meta.slug]) === 'in_progress'
+    );
+    if (inProgress) return inProgress;
+    const notStarted = activeTopics.find(
+      (t) => classifyReadingProgressState(readingProgress[t.meta.slug]) === 'not_started'
+    );
+    return notStarted ?? activeTopics[0];
+  }, [activeTopics, readingProgress]);
 
   // Random topic for shuffle
   const randomTopic = useMemo(() => {
@@ -160,24 +179,69 @@ export function CategoryHero({
             </div>
 
             {/* Learning Progress Bar */}
-            {activeTopics.length > 0 && (
+            {totalTopicsCount > 0 && (
               <div className="mt-5 max-w-md">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-muted flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" style={{ color: category.accent }} />
-                    Explored {viewedCount} of {activeTopics.length} topics
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="text-muted flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" style={{ color: category.accent }} />
+                    {isProgressLoading ? (
+                      <span>Syncing reading progress…</span>
+                    ) : showUnavailableError ? (
+                      <span className="text-rose-500 dark:text-rose-400">
+                        Unable to sync reading progress
+                      </span>
+                    ) : (
+                      <span>
+                        {completedCount} of {totalTopicsCount}{' '}
+                        {totalTopicsCount === 1 ? 'topic' : 'topics'} completed
+                        {inProgressCount > 0 ? ` · ${inProgressCount} in progress` : ''}
+                      </span>
+                    )}
                   </span>
-                  <span className="font-semibold text-ink">{progressPercent}%</span>
+                  {showUnavailableError ? (
+                    <button
+                      type="button"
+                      onClick={() => void retryProgressSync()}
+                      className="font-semibold text-accent hover:underline"
+                    >
+                      Retry
+                    </button>
+                  ) : (
+                    <span className="font-semibold text-ink tabular-nums">
+                      {isProgressLoading ? '—' : `${progressPercent}%`}
+                    </span>
+                  )}
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                <div
+                  className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-surface-2"
+                  role="progressbar"
+                  aria-label={`${category.title} reading progress`}
+                  aria-valuenow={isProgressLoading || showUnavailableError ? 0 : progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <motion.div
                     initial={{ width: 0 }}
-                    animate={{ width: `${progressPercent}%` }}
+                    animate={{
+                      width: `${isProgressLoading || showUnavailableError ? 0 : progressPercent}%`,
+                    }}
                     transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                    className="h-full rounded-full"
+                    className={`h-full rounded-full ${isProgressLoading ? 'animate-pulse opacity-40' : ''}`}
                     style={{ backgroundColor: category.accent }}
                   />
                 </div>
+                {progressSyncError && hasProgressFallback && (
+                  <p className="mt-1 flex items-center justify-between text-[11px] text-muted">
+                    <span>Showing last synced progress</span>
+                    <button
+                      type="button"
+                      onClick={() => void retryProgressSync()}
+                      className="font-medium text-accent hover:underline"
+                    >
+                      Retry sync
+                    </button>
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -233,7 +297,11 @@ export function CategoryHero({
                     className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:opacity-90 active:scale-98"
                     style={{ backgroundColor: category.accent }}
                   >
-                    <span>{viewedCount === 0 ? 'Start Learning' : 'Continue Reading'}</span>
+                    <span>
+                      {completedCount === 0 && inProgressCount === 0
+                        ? 'Start Learning'
+                        : 'Continue Reading'}
+                    </span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 )}

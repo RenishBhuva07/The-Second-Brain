@@ -385,15 +385,31 @@ export function queueFailedOperation(
   payload: any
 ): void {
   const key = getOpKey(type, payload);
-  // Deduplicate against existing operations for the same target entity
+  // Deduplicate against existing operations for the same target entity,
+  // preserving monotonic progress high-water mark for reading_progress_upsert.
+  const existingOp = unsynchronizedQueue.find((op) => op.userId === userId && op.key === key);
   const filtered = unsynchronizedQueue.filter((op) => !(op.userId === userId && op.key === key));
+
+  let effectivePayload = payload;
+  if (
+    type === 'reading_progress_upsert' &&
+    existingOp?.payload &&
+    typeof existingOp.payload.progress === 'number' &&
+    typeof payload?.progress === 'number'
+  ) {
+    effectivePayload = {
+      ...payload,
+      progress: Math.max(existingOp.payload.progress, payload.progress),
+      noteId: payload.noteId ?? existingOp.payload.noteId ?? null,
+    };
+  }
 
   const op: UnsynchronizedOp = {
     id: `sync_fail_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     key,
     type,
     userId,
-    payload,
+    payload: effectivePayload,
     timestamp: Date.now(),
     retryCount: 0,
   };
@@ -567,7 +583,7 @@ export async function flushPendingSyncOperations(
           payload.progress,
           payload.noteId,
           client
-        )
+        ).then(() => undefined)
       );
     }
   }
@@ -965,40 +981,70 @@ export async function deleteRemoteRecentView(
 // 4. READING PROGRESS SYNCHRONIZATION (user_reading_progress)
 // ============================================================================
 
-export async function fetchRemoteReadingProgress(
+export interface RemoteReadingProgressRecord {
+  slug: string;
+  noteId: string | null;
+  progress: number;
+  updatedAt?: string;
+}
+
+export interface FetchRemoteReadingProgressResult {
+  records: RemoteReadingProgressRecord[];
+  failed: boolean;
+  stale?: boolean;
+  errorMessage?: string;
+}
+
+export async function fetchRemoteReadingProgressRecords(
   userId: string,
   client: SupabaseClient<Database> = supabase
-): Promise<Record<string, number>> {
+): Promise<FetchRemoteReadingProgressResult> {
   const session = getCurrentSyncSession();
   beginSyncOperation();
   try {
     const { data, error } = await client
       .from('user_reading_progress')
-      .select('slug, progress')
+      .select('slug, note_id, progress, updated_at')
       .eq('user_id', userId);
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
       endSyncOperation(false, false, null, false);
-      return {};
+      return { records: [], failed: true, stale: true };
     }
 
     if (error) {
       console.warn('[PersonalDataService] Failed to fetch remote reading progress:', error.message);
       endSyncOperation(true, false, error.message);
-      return {};
+      return { records: [], failed: true, errorMessage: error.message };
     }
 
-    const result: Record<string, number> = {};
-    for (const row of data || []) {
-      result[row.slug] = Number(row.progress);
-    }
+    const records: RemoteReadingProgressRecord[] = (data || []).map((row) => ({
+      slug: row.slug,
+      noteId: row.note_id ?? null,
+      progress: Number(row.progress),
+      updatedAt: row.updated_at,
+    }));
     endSyncOperation(false);
-    return result;
+    return { records, failed: false };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch reading progress';
     console.warn('[PersonalDataService] Error querying user_reading_progress:', err);
-    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch reading progress');
-    return {};
+    endSyncOperation(true, false, message);
+    return { records: [], failed: true, errorMessage: message };
   }
+}
+
+export async function fetchRemoteReadingProgress(
+  userId: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<Record<string, number>> {
+  const { records } = await fetchRemoteReadingProgressRecords(userId, client);
+  const result: Record<string, number> = {};
+  for (const row of records) {
+    const existing = result[row.slug] ?? 0;
+    result[row.slug] = Math.max(existing, Number.isFinite(row.progress) ? row.progress : 0);
+  }
+  return result;
 }
 
 async function executeUpsertReadingProgress(
@@ -1007,34 +1053,131 @@ async function executeUpsertReadingProgress(
   progress: number,
   noteId?: string | null,
   client: SupabaseClient<Database> = supabase
-): Promise<void> {
+): Promise<number | null> {
   beginSyncOperation();
   try {
     const clampedProgress = Math.min(1, Math.max(0, Number(progress.toFixed(4))));
-    const resolvedId = resolveNoteUuid(slug, noteId);
+    const validNoteId = toValidUuidOrNull(noteId);
+    const resolvedId = resolveNoteUuid(slug, validNoteId);
+
+    // 1. Prefer atomic database-level monotonic RPC (GREATEST + slug-rename safe)
+    if (typeof (client as unknown as { rpc?: unknown }).rpc === 'function') {
+      try {
+        const { data: rpcData, error: rpcError } = await client.rpc('upsert_reading_progress', {
+          p_slug: slug,
+          p_progress: clampedProgress,
+          p_note_id: resolvedId,
+        });
+
+        if (!rpcError && rpcData && typeof rpcData === 'object') {
+          const persisted = Number((rpcData as { progress?: unknown }).progress ?? clampedProgress);
+          endSyncOperation(false);
+          return Number.isFinite(persisted) ? persisted : clampedProgress;
+        }
+
+        if (
+          rpcError &&
+          rpcError.code !== 'PGRST202' &&
+          rpcError.code !== '42883' &&
+          !rpcError.message?.includes('upsert_reading_progress')
+        ) {
+          console.warn('[PersonalDataService] Failed to save reading progress via RPC:', rpcError.message);
+          queueFailedOperation('reading_progress_upsert', userId, { slug, progress: clampedProgress, noteId: resolvedId });
+          endSyncOperation(true, false, rpcError.message);
+          return null;
+        }
+      } catch (rpcErr: unknown) {
+        const msg = rpcErr instanceof Error ? rpcErr.message : String(rpcErr ?? '');
+        if (!msg.includes('PGRST202') && !msg.includes('42883') && !msg.includes('upsert_reading_progress')) {
+          console.warn('[PersonalDataService] RPC reading progress error:', rpcErr);
+          queueFailedOperation('reading_progress_upsert', userId, { slug, progress: clampedProgress, noteId: resolvedId });
+          endSyncOperation(true, false, msg || 'Failed to save reading progress');
+          return null;
+        }
+      }
+    }
+
+    // 2. Safe monotonic fallback (reads existing row first so concurrent devices never regress progress)
+    const { data: existingBySlug } = await client
+      .from('user_reading_progress')
+      .select('slug, note_id, progress')
+      .eq('user_id', userId)
+      .eq('slug', slug)
+      .maybeSingle();
+
+    let existingRow = existingBySlug as { slug: string; note_id: string | null; progress: number } | null;
+
+    if (!existingRow && validNoteId) {
+      const { data: existingByNoteId } = await client
+        .from('user_reading_progress')
+        .select('slug, note_id, progress')
+        .eq('user_id', userId)
+        .eq('note_id', validNoteId)
+        .maybeSingle();
+
+      existingRow = (existingByNoteId as { slug: string; note_id: string | null; progress: number } | null) ?? null;
+    }
+
+    const existingProgress = existingRow ? Number(existingRow.progress) || 0 : 0;
+    const monotonicProgress = Math.max(existingProgress, clampedProgress);
+
+    // If note was renamed (matched by note_id at old slug), update slug in place without duplicating
+    if (existingRow && existingRow.slug !== slug && validNoteId) {
+      const { error: renameErr } = await client
+        .from('user_reading_progress')
+        .update({
+          slug,
+          progress: monotonicProgress,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId)
+        .eq('slug', existingRow.slug);
+
+      if (renameErr) {
+        console.warn('[PersonalDataService] Failed to migrate renamed reading progress:', renameErr.message);
+        queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
+        endSyncOperation(true, false, renameErr.message);
+        return null;
+      }
+      endSyncOperation(false);
+      return monotonicProgress;
+    }
+
+    // Skip unnecessary remote write if existing row already has >= progress and valid note_id
+    if (
+      existingRow &&
+      existingProgress >= clampedProgress &&
+      (!resolvedId || existingRow.note_id === resolvedId)
+    ) {
+      endSyncOperation(false);
+      return existingProgress;
+    }
 
     const { error } = await client.from('user_reading_progress').upsert(
       {
         user_id: userId,
         slug,
-        progress: clampedProgress,
+        progress: monotonicProgress,
         updated_at: new Date().toISOString(),
-        note_id: resolvedId,
+        note_id: resolvedId ?? existingRow?.note_id ?? null,
       },
       { onConflict: 'user_id,slug' }
     );
 
     if (error) {
       console.warn('[PersonalDataService] Failed to save reading progress:', error.message);
-      queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
+      queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
       endSyncOperation(true, false, error.message);
+      return null;
     } else {
       endSyncOperation(false);
+      return monotonicProgress;
     }
   } catch (err) {
     console.warn('[PersonalDataService] Error saving reading progress:', err);
     queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save reading progress');
+    return null;
   }
 }
 
@@ -1048,7 +1191,19 @@ export function queueDebouncedReadingProgress(
 ): void {
   if (!userId || !slug) return;
 
-  progressPendingPayloads.set(slug, { userId, slug, progress, noteId });
+  const clamped = Math.min(1, Math.max(0, Number(progress.toFixed(4))));
+  const existingPending = progressPendingPayloads.get(slug);
+  const nextProgress = existingPending
+    ? Math.max(existingPending.progress, clamped)
+    : clamped;
+  const nextNoteId = noteId ?? existingPending?.noteId;
+
+  progressPendingPayloads.set(slug, {
+    userId,
+    slug,
+    progress: nextProgress,
+    noteId: nextNoteId,
+  });
   notifySyncStatusChange();
 
   const existingTimer = progressDebounceTimers.get(slug);
@@ -1065,7 +1220,15 @@ export function queueDebouncedReadingProgress(
 
     const currentPromise = progressInFlight.get(slug) || Promise.resolve();
     const nextPromise = currentPromise
-      .then(() => executeUpsertReadingProgress(payload.userId, payload.slug, payload.progress, payload.noteId, client))
+      .then(() =>
+        executeUpsertReadingProgress(
+          payload.userId,
+          payload.slug,
+          payload.progress,
+          payload.noteId,
+          client
+        ).then(() => undefined)
+      )
       .finally(() => {
         if (progressInFlight.get(slug) === nextPromise) {
           progressInFlight.delete(slug);
@@ -1076,6 +1239,67 @@ export function queueDebouncedReadingProgress(
   }, delayMs);
 
   progressDebounceTimers.set(slug, timer);
+}
+
+/**
+ * Immediately flushes pending debounced reading progress writes (e.g. on note switch,
+ * route navigation, page visibility hidden, or pagehide) so progress is never silently lost.
+ */
+export async function flushPendingReadingProgress(
+  slug?: string,
+  client: SupabaseClient<Database> = supabase
+): Promise<void> {
+  const flushPromises: Promise<void>[] = [];
+  const targetSlugs = slug ? [slug] : Array.from(progressDebounceTimers.keys());
+
+  for (const targetSlug of targetSlugs) {
+    const timer = progressDebounceTimers.get(targetSlug);
+    if (timer) {
+      clearTimeout(timer);
+      progressDebounceTimers.delete(targetSlug);
+    }
+    const payload = progressPendingPayloads.get(targetSlug);
+    progressPendingPayloads.delete(targetSlug);
+    if (payload) {
+      const currentPromise = progressInFlight.get(targetSlug) || Promise.resolve();
+      const nextPromise = currentPromise
+        .then(() =>
+          executeUpsertReadingProgress(
+            payload.userId,
+            payload.slug,
+            payload.progress,
+            payload.noteId,
+            client
+          ).then(() => undefined)
+        )
+        .finally(() => {
+          if (progressInFlight.get(targetSlug) === nextPromise) {
+            progressInFlight.delete(targetSlug);
+          }
+        });
+      progressInFlight.set(targetSlug, nextPromise);
+      flushPromises.push(nextPromise);
+    }
+  }
+
+  if (slug) {
+    const inFlight = progressInFlight.get(slug);
+    if (inFlight) flushPromises.push(inFlight);
+  } else {
+    for (const p of progressInFlight.values()) {
+      flushPromises.push(p);
+    }
+  }
+
+  await Promise.allSettled(flushPromises);
+}
+
+export function getPendingReadingProgressMap(): Record<string, number> {
+  const pending: Record<string, number> = {};
+  for (const [slug, payload] of progressPendingPayloads.entries()) {
+    pending[slug] = Math.max(pending[slug] ?? 0, payload.progress);
+  }
+  return pending;
 }
 
 export async function deleteRemoteReadingProgress(

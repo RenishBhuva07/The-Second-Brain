@@ -12,7 +12,7 @@ import {
   useTableOfContents,
 } from '@/components/notes/TableOfContents';
 import { buildTopicTocItems } from '@/lib/toc';
-import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgress';
+import { ReadingProgressBar, useReadingProgressState } from '@/hooks/useReadingProgress';
 import { useReadingActivityTracker } from '@/hooks/useReadingActivityTracker';
 import { getCategory } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
@@ -25,7 +25,7 @@ import { formatDate } from '@/lib/format';
 import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
 import { RibbonStripBadge } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -43,17 +43,39 @@ function TopicView({ slug }: { slug: string }) {
   const { getNoteBySlug, getAdjacentNotes, getBacklinks } = useNotes();
   const topic = getNoteBySlug(slug)!;
   const backlinks = getBacklinks(topic.id);
-  const { isBookmarked, toggleBookmark, recordView, saveProgress, getProgress, isSyncing: isUserDataSyncing } = useUserData();
+  const {
+    isBookmarked,
+    toggleBookmark,
+    recordView,
+    saveProgress,
+    getProgress,
+    flushPendingProgress,
+    isSyncing: isUserDataSyncing,
+    isProgressLoading,
+  } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
-  const progress = useReadingProgress();
+  const noteContentRef = useRef<HTMLDivElement>(null);
+  const {
+    progress,
+    persistableProgress,
+    isShortNote,
+  } = useReadingProgressState({
+    contentRef: noteContentRef,
+    plainText: topic.plainText,
+    readingTime: topic.meta.readingTime,
+    enabled: !isProgressLoading,
+  });
+
+  const persistedProgress = getProgress(slug);
 
   useReadingActivityTracker({
     noteId: topic.id,
     slug,
     noteTitle: topic.meta.title,
     progress,
-    persistedProgress: getProgress(slug),
+    persistedProgress,
+    isShortNote,
     isUserDataSyncing,
   });
   const category = getCategory(topic.meta.category);
@@ -128,10 +150,58 @@ function TopicView({ slug }: { slug: string }) {
     recordView(slug, topic.id);
   }, [slug, topic.id, recordView]);
 
+  const latestPendingSaveRef = useRef<{ slug: string; noteId: string; progress: number } | null>(
+    null
+  );
+
   useEffect(() => {
-    const timer = window.setTimeout(() => saveProgress(slug, progress, topic.id), 400);
-    return () => window.clearTimeout(timer);
-  }, [slug, progress, topic.id, saveProgress]);
+    if (persistableProgress === null || persistableProgress <= persistedProgress) {
+      latestPendingSaveRef.current = null;
+      return;
+    }
+
+    latestPendingSaveRef.current = {
+      slug,
+      noteId: topic.id,
+      progress: persistableProgress,
+    };
+
+    const timer = window.setTimeout(() => {
+      const pending = latestPendingSaveRef.current;
+      if (pending && pending.slug === slug) {
+        saveProgress(pending.slug, pending.progress, pending.noteId);
+        latestPendingSaveRef.current = null;
+      }
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [slug, topic.id, persistableProgress, persistedProgress, saveProgress]);
+
+  // Flush any unsaved progress immediately when switching notes, unmounting, or hiding the tab
+  useEffect(() => {
+    const flushCurrent = () => {
+      const pending = latestPendingSaveRef.current;
+      if (pending && pending.slug === slug) {
+        saveProgress(pending.slug, pending.progress, pending.noteId);
+        latestPendingSaveRef.current = null;
+      }
+      void flushPendingProgress(slug);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushCurrent();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushCurrent();
+    };
+  }, [slug, saveProgress, flushPendingProgress]);
 
   return (
     <>
@@ -258,7 +328,11 @@ function TopicView({ slug }: { slug: string }) {
             </div>
           </header>
 
-          <div className="flow-root [&>.brain-prose>*:last-child]:mb-0 [&_.brain-prose>.brain-prose>*:last-child]:mb-0">
+          <div
+            ref={noteContentRef}
+            data-testid="note-content-body"
+            className="flow-root [&>.brain-prose>*:last-child]:mb-0 [&_.brain-prose>.brain-prose>*:last-child]:mb-0"
+          >
             <NoteBody note={topic} revealTabId={revealTabId} />
           </div>
 

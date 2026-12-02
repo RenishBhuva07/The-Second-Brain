@@ -97,7 +97,17 @@ function todayLabel(): string {
 export function DashboardPage() {
   const navigate = useNavigate();
   const { notes, getNoteBySlug } = useNotes();
-  const { bookmarks, recent, isBookmarked, toggleBookmark, readingProgress } = useUserData();
+  const {
+    bookmarks,
+    recent,
+    isBookmarked,
+    toggleBookmark,
+    readingProgress,
+    isProgressLoading,
+    progressSyncError,
+    hasProgressFallback,
+    retryProgressSync,
+  } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const { overviewStats, dueRevisions, retentionMetrics, markAsRevised } = useRevision();
   const { openSearch } = useSearch();
@@ -274,6 +284,10 @@ export function DashboardPage() {
         retentionMetrics={retentionMetrics}
         totalBookmarks={bookmarks.length}
         totalRevisions={overviewStats.totalRevisions}
+        isProgressLoading={isProgressLoading}
+        progressSyncError={progressSyncError}
+        hasProgressFallback={hasProgressFallback}
+        onRetryProgressSync={() => void retryProgressSync()}
       />
 
       {/* Phase 1: Today's Focus */}
@@ -397,8 +411,14 @@ export function DashboardPage() {
           {/* 1. Daily Spaced Repetition Queue */}
           <RetentionQueue dueItems={dueRevisions} onMarkRevised={markAsRevised} />
 
-          {/* 2. Category Mastery Progress */}
-          <CategoryMasteryList categoryProgress={categoryProgress} />
+          {/* 2. Category Progress */}
+          <CategoryMasteryList
+            categoryProgress={categoryProgress}
+            isLoading={isProgressLoading}
+            syncError={progressSyncError}
+            hasFallback={hasProgressFallback}
+            onRetrySync={() => void retryProgressSync()}
+          />
 
           {/* 3. Pinned / Bookmarked Quick Access */}
           {pinned.length > 0 && (

@@ -5,12 +5,20 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
+import { useUserData } from '@/context/UserDataContext';
 import { countActiveSubcategoriesByCategory } from '@/lib/classification';
 import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
 
 export function CategoriesPage() {
   const { notes } = useNotes();
+  const {
+    isProgressLoading,
+    progressSyncError,
+    hasProgressFallback,
+    retryProgressSync,
+  } = useUserData();
   const categoryProgress = useCategoryReadingProgress();
+  const showUnavailableError = Boolean(!isProgressLoading && progressSyncError && !hasProgressFallback);
 
   const progressBySlug = useMemo(
     () => new Map(categoryProgress.map((item) => [item.categorySlug, item])),
@@ -32,6 +40,17 @@ export function CategoriesPage() {
         eyebrow="Browse"
         title="Categories"
         description="Your knowledge library is organized by technology. Pick a category to see its topics."
+        actions={
+          progressSyncError ? (
+            <button
+              type="button"
+              onClick={() => void retryProgressSync()}
+              className="rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-accent shadow-soft transition hover:border-accent/40"
+            >
+              {hasProgressFallback ? 'Offline progress · Retry sync' : 'Sync failed · Retry'}
+            </button>
+          ) : undefined
+        }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {categories.map((category) => {
@@ -89,26 +108,34 @@ export function CategoriesPage() {
                 <div className="mt-3.5 border-t border-line/70 pt-3.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-medium text-muted">Reading progress</span>
-                    <span className="font-semibold tabular-nums text-ink">{percent}%</span>
+                    <span className="font-semibold tabular-nums text-ink">
+                      {isProgressLoading || showUnavailableError ? '—' : `${percent}%`}
+                    </span>
                   </div>
                   <div
                     className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
                     role="progressbar"
                     aria-label={`${category.title} reading progress`}
-                    aria-valuenow={percent}
+                    aria-valuenow={isProgressLoading || showUnavailableError ? 0 : percent}
                     aria-valuemin={0}
                     aria-valuemax={100}
                   >
                     <div
-                      className="h-full rounded-full transition-[width] duration-500 ease-out"
+                      className={`h-full rounded-full transition-[width] duration-500 ease-out ${
+                        isProgressLoading ? 'animate-pulse opacity-40' : ''
+                      }`}
                       style={{
-                        width: `${percent}%`,
+                        width: `${isProgressLoading || showUnavailableError ? 0 : percent}%`,
                         backgroundColor: category.accent,
                       }}
                     />
                   </div>
                   <p className="mt-1.5 text-[11px] text-muted">
-                    {completedTopics} of {totalTopics} {totalTopics === 1 ? 'topic' : 'topics'} completed
+                    {isProgressLoading
+                      ? 'Syncing reading progress…'
+                      : showUnavailableError
+                        ? 'Unable to sync progress'
+                        : `${completedTopics} of ${totalTopics} ${totalTopics === 1 ? 'topic' : 'topics'} completed`}
                   </p>
                 </div>
               </div>

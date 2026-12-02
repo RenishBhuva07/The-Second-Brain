@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatRelativeTime } from '@/lib/format';
+import { isReadingCompleted } from '@/lib/readingProgress';
 import { useFavorites } from '@/context/FavoritesContext';
 import type { Topic } from '@/types/content';
 
@@ -79,6 +80,7 @@ export function ResumeHeroCard({
   }
 
   const category = getCategory(topic.meta.category);
+  const completed = isReadingCompleted(progress);
   const percent = Math.round(progress * 100);
   const estimatedMinLeft = Math.max(1, Math.round(topic.meta.readingTime * (1 - progress)));
 
@@ -174,7 +176,7 @@ export function ResumeHeroCard({
           </span>
           <span className="flex items-center gap-1">
             <Clock className="h-3.5 w-3.5 text-muted" />
-            {percent >= 90 ? 'Finished reading' : `~${estimatedMinLeft} min remaining`}
+            {completed ? 'Finished reading' : `~${estimatedMinLeft} min remaining`}
           </span>
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
@@ -194,7 +196,7 @@ export function ResumeHeroCard({
           to={`/notes/${topic.meta.slug}`}
           className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-canvas shadow-soft transition hover:opacity-90 active:scale-95"
         >
-          <span>{percent >= 90 ? 'Read again' : 'Resume reading'}</span>
+          <span>{completed ? 'Read again' : 'Resume reading'}</span>
           <ArrowRight className="h-4 w-4" />
         </Link>
 

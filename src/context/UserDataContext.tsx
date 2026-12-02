@@ -9,26 +9,39 @@ import {
   type ReactNode,
 } from 'react';
 import { readStorage, writeStorage } from '@/lib/storage';
-import { getReadingProgress, saveReadingProgress as persistReadingProgress } from '@/lib/readingProgress';
+import {
+  clampReadingProgress,
+  getReadingProgress,
+  getReadingProgressStorageKey,
+  hasReadingProgressCache,
+  mergeMonotonicProgress,
+  mergeProgressMaps,
+  removeReadingProgress,
+  saveReadingProgress as persistReadingProgress,
+  syncReadingProgressCache,
+} from '@/lib/readingProgress';
 import { AuthContext } from './AuthContext';
+import { NotesContext } from './NotesContext';
 import {
   cancelPendingSyncOperations,
   deleteRemoteBookmark,
   deleteRemoteReadingProgress,
   deleteRemoteRecentView,
   fetchRemoteBookmarks,
-  fetchRemoteReadingProgress,
+  fetchRemoteReadingProgressRecords,
   fetchRemoteRecentViews,
-  isPersonalDataSyncEnabled,
-  isPhase5MigrationCompleted,
+  flushPendingReadingProgress,
+  getPendingReadingProgressMap,
   MAX_RECENT_VIEWS_LIMIT,
   queueDebouncedReadingProgress,
   upsertRemoteBookmark,
   upsertRemoteRecentView,
+  type RemoteReadingProgressRecord,
 } from '@/lib/supabase/personalDataService';
 
 const STORAGE_KEY = 'second-brain.user-data';
 const MAX_RECENT = MAX_RECENT_VIEWS_LIMIT;
+const FOCUS_REFRESH_THROTTLE_MS = 30_000;
 
 export interface RecentView {
   slug: string;
@@ -48,8 +61,14 @@ export interface UserDataContextValue extends UserData {
   recordView: (slug: string, noteId?: string | null) => void;
   saveProgress: (slug: string, progress: number, noteId?: string | null) => void;
   getProgress: (slug: string) => number;
+  flushPendingProgress: (slug?: string) => Promise<void>;
+  retryProgressSync: () => Promise<void>;
   removeTopicUserData: (slug: string) => void;
   isSyncing?: boolean;
+  isProgressLoading: boolean;
+  isHydrated: boolean;
+  progressSyncError: string | null;
+  hasProgressFallback: boolean;
 }
 
 const UserDataContext = createContext<UserDataContextValue | null>(null);
@@ -70,21 +89,64 @@ function loadUserData(): UserData {
 }
 
 export function UserDataProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<UserData>(loadUserData);
-  const [readingProgress, setReadingProgress] = useState<Record<string, number>>(getReadingProgress);
+  const auth = useContext(AuthContext);
+  const notesCtx = useContext(NotesContext);
+  const hasAuthProvider = auth !== null;
+  const isAuthenticated = auth?.isAuthenticated ?? false;
+  const userId = auth?.user?.id ?? null;
+
+  const [data, setData] = useState<UserData>(() =>
+    isAuthenticated ? { bookmarks: [], recent: [] } : loadUserData()
+  );
+  const [readingProgress, setReadingProgress] = useState<Record<string, number>>(() =>
+    isAuthenticated && userId ? {} : getReadingProgress(userId)
+  );
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isHydrated, setIsHydrated] = useState<boolean>(() => !hasAuthProvider);
+  const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState<boolean>(
+    () => !hasAuthProvider
+  );
+  const [progressSyncError, setProgressSyncError] = useState<string | null>(null);
+  const [hasProgressFallback, setHasProgressFallback] = useState<boolean>(
+    () => !hasAuthProvider || hasReadingProgressCache(userId)
+  );
+
   const hasHydratedRef = useRef(false);
+  const notesCtxRef = useRef(notesCtx);
+  notesCtxRef.current = notesCtx;
+  const readingProgressRef = useRef<Record<string, number>>(readingProgress);
+  const remoteRecordsRef = useRef<RemoteReadingProgressRecord[] | null>(null);
+  const sessionPendingProgressRef = useRef<Map<string, number>>(new Map());
+  const noteIdToSlugRef = useRef<Map<string, string>>(new Map());
   const deletedBookmarksRef = useRef<Set<string>>(new Set());
   const deletedRecentRef = useRef<Set<string>>(new Set());
+  const lastFocusRefreshAtRef = useRef<number>(0);
 
-  const auth = useContext(AuthContext);
-  const isAuthenticated = auth?.isAuthenticated ?? false;
-  const userId = auth?.user?.id;
+  const applyReadingProgress = useCallback((nextMap: Record<string, number>) => {
+    readingProgressRef.current = nextMap;
+    setReadingProgress(nextMap);
+  }, []);
 
-  // Synchronize across browser tabs
+  const resolveRecordsToSlugMap = useCallback(
+    (records: RemoteReadingProgressRecord[]): Record<string, number> => {
+      const mapped: Record<string, number> = {};
+      const currentNotesCtx = notesCtxRef.current;
+      for (const row of records) {
+        const resolvedNote = row.noteId ? currentNotesCtx?.getNoteById(row.noteId) : undefined;
+        const targetSlug = resolvedNote?.meta.slug ?? row.slug;
+        if (!targetSlug) continue;
+        mapped[targetSlug] = mergeMonotonicProgress(mapped[targetSlug], row.progress);
+      }
+      return mapped;
+    },
+    []
+  );
+
+  // Keep user-scoped storage synchronized across browser tabs when unauthenticated or same-user cached
   useEffect(() => {
+    const expectedProgressKey = getReadingProgressStorageKey(userId);
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) {
+      if (event.key === STORAGE_KEY && !isAuthenticated) {
         if (!event.newValue) {
           setData({ bookmarks: [], recent: [] });
         } else {
@@ -108,55 +170,300 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
             // Ignore malformed JSON from other sources
           }
         }
+      } else if (event.key === expectedProgressKey) {
+        if (!event.newValue) {
+          if (!isAuthenticated) {
+            applyReadingProgress({});
+          }
+        } else {
+          try {
+            const parsed = JSON.parse(event.newValue) as Record<string, number>;
+            if (parsed && typeof parsed === 'object') {
+              applyReadingProgress(
+                mergeProgressMaps(readingProgressRef.current, parsed)
+              );
+            }
+          } catch {
+            // Ignore malformed JSON
+          }
+        }
       }
     };
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  }, [isAuthenticated, userId, applyReadingProgress]);
 
-  // Handle remote hydration when authenticated
+  // Handle remote hydration when authenticated or reset when locked/signed out.
+  // IMPORTANT: Depends only on authentication identity primitives (`isAuthenticated`, `userId`, `hasAuthProvider`)
+  // so NotesContext/AuthContext reference updates never cancel an in-flight hydration!
   useEffect(() => {
     if (!isAuthenticated || !userId) {
-      if (!isAuthenticated) {
-        hasHydratedRef.current = false;
-        cancelPendingSyncOperations();
+      hasHydratedRef.current = false;
+      remoteRecordsRef.current = null;
+      sessionPendingProgressRef.current.clear();
+      cancelPendingSyncOperations();
+
+      if (!hasAuthProvider) {
+        // Standalone/test local mode without AuthProvider
+        setData(loadUserData());
+        applyReadingProgress(getReadingProgress(null));
+        setIsHydrated(true);
+        setHasCompletedInitialLoad(true);
+        setProgressSyncError(null);
+        setHasProgressFallback(true);
+      } else {
+        // Locked or signed-out state
+        setData({ bookmarks: [], recent: [] });
+        applyReadingProgress({});
+        setIsHydrated(false);
+        setHasCompletedInitialLoad(false);
+        setProgressSyncError(null);
+        setHasProgressFallback(false);
       }
+      setIsSyncing(false);
       return;
     }
 
     if (hasHydratedRef.current) return;
     hasHydratedRef.current = true;
 
-    let isMounted = true;
+    let isCancelled = false;
+    const cachedExists = hasReadingProgressCache(userId);
+    const cachedMap = cachedExists ? getReadingProgress(userId) : {};
+
+    // Preserve last synchronized user-scoped cache during initial load if available
+    if (cachedExists && Object.keys(readingProgressRef.current).length === 0) {
+      applyReadingProgress(cachedMap);
+    }
+    setHasProgressFallback(cachedExists);
+    setHasCompletedInitialLoad(false);
+    setIsHydrated(false);
+    setProgressSyncError(null);
     setIsSyncing(true);
 
     Promise.all([
       fetchRemoteBookmarks(userId),
       fetchRemoteRecentViews(userId, MAX_RECENT),
-      fetchRemoteReadingProgress(userId),
+      fetchRemoteReadingProgressRecords(userId),
     ])
-      .then(([remoteBookmarks, remoteRecent, remoteProgress]) => {
-        if (!isMounted) return;
+      .then(([remoteBookmarks, remoteRecent, remoteProgressResult]) => {
+        if (isCancelled) return;
 
-        // Authoritative source: remote data is the authoritative truth
         setData({
           bookmarks: remoteBookmarks,
           recent: remoteRecent,
         });
-        setReadingProgress(remoteProgress);
+
+        const sessionPendingObj: Record<string, number> = {};
+        for (const [slug, val] of sessionPendingProgressRef.current.entries()) {
+          sessionPendingObj[slug] = Math.max(sessionPendingObj[slug] ?? 0, val);
+        }
+        const queuedPending = getPendingReadingProgressMap();
+
+        if (!remoteProgressResult.failed) {
+          // Authoritative source: Supabase wins (including empty `[]`); preserve only in-session pending writes
+          remoteRecordsRef.current = remoteProgressResult.records;
+          const remoteMap = resolveRecordsToSlugMap(remoteProgressResult.records);
+          const mergedWithInSession = mergeProgressMaps(
+            mergeProgressMaps(remoteMap, sessionPendingObj),
+            queuedPending
+          );
+          syncReadingProgressCache(mergedWithInSession, userId);
+          applyReadingProgress(mergedWithInSession);
+          sessionPendingProgressRef.current.clear();
+          lastFocusRefreshAtRef.current = Date.now();
+          setHasProgressFallback(true);
+          setProgressSyncError(null);
+          setIsHydrated(true);
+          setHasCompletedInitialLoad(true);
+        } else if (!remoteProgressResult.stale) {
+          // Network/Supabase failure: preserve user-scoped cache if available, expose retryable error
+          const fallbackCached = hasReadingProgressCache(userId) ? getReadingProgress(userId) : {};
+          const mergedFallback = mergeProgressMaps(
+            mergeProgressMaps(fallbackCached, sessionPendingObj),
+            queuedPending
+          );
+          if (Object.keys(mergedFallback).length > 0 || hasReadingProgressCache(userId)) {
+            applyReadingProgress(mergedFallback);
+            setHasProgressFallback(true);
+          } else {
+            setHasProgressFallback(false);
+          }
+          setProgressSyncError(
+            remoteProgressResult.errorMessage || 'Unable to synchronize reading progress.'
+          );
+          setIsHydrated(false);
+          setHasCompletedInitialLoad(true);
+        }
       })
       .catch((err) => {
-        console.warn('[UserDataContext] Notice: Remote user data hydration skipped:', err);
+        console.warn('[UserDataContext] Remote user data hydration failed:', err);
+        if (isCancelled) return;
+        const fallbackExists = hasReadingProgressCache(userId);
+        if (fallbackExists) {
+          applyReadingProgress(getReadingProgress(userId));
+        }
+        setHasProgressFallback(fallbackExists);
+        setProgressSyncError(
+          err instanceof Error ? err.message : 'Unable to synchronize reading progress.'
+        );
+        setIsHydrated(false);
+        setHasCompletedInitialLoad(true);
       })
       .finally(() => {
-        if (isMounted) setIsSyncing(false);
+        if (!isCancelled) {
+          setIsSyncing(false);
+        } else {
+          // If unmounted or user switched mid-flight, allow next mount/run to hydrate cleanly
+          hasHydratedRef.current = false;
+        }
       });
 
     return () => {
-      isMounted = false;
+      isCancelled = true;
     };
-  }, [isAuthenticated, userId]);
+  }, [isAuthenticated, userId, hasAuthProvider, applyReadingProgress, resolveRecordsToSlugMap]);
+
+  // Background refresh / explicit retry without wiping valid progress or showing loading skeletons
+  const refreshRemoteReadingProgress = useCallback(async () => {
+    if (!isAuthenticated || !userId) return;
+
+    try {
+      const res = await fetchRemoteReadingProgressRecords(userId);
+      if (res.failed) {
+        if (!res.stale) {
+          setProgressSyncError(res.errorMessage || 'Unable to synchronize reading progress.');
+        }
+        return;
+      }
+
+      remoteRecordsRef.current = res.records;
+      const remoteMap = resolveRecordsToSlugMap(res.records);
+      const queued = getPendingReadingProgressMap();
+      const merged = mergeProgressMaps(remoteMap, queued);
+      syncReadingProgressCache(merged, userId);
+      applyReadingProgress(merged);
+      lastFocusRefreshAtRef.current = Date.now();
+      setHasProgressFallback(true);
+      setProgressSyncError(null);
+      setIsHydrated(true);
+      setHasCompletedInitialLoad(true);
+    } catch (err) {
+      setProgressSyncError(
+        err instanceof Error ? err.message : 'Unable to synchronize reading progress.'
+      );
+    }
+  }, [isAuthenticated, userId, resolveRecordsToSlugMap, applyReadingProgress]);
+
+  const retryProgressSync = useCallback(async () => {
+    if (!isAuthenticated || !userId) return;
+    setIsSyncing(true);
+    setProgressSyncError(null);
+    try {
+      await refreshRemoteReadingProgress();
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [isAuthenticated, userId, refreshRemoteReadingProgress]);
+
+  // Reconcile note slug renames AND late-loaded NotesContext UUID mappings without extra fetches
+  useEffect(() => {
+    const activeNotes = notesCtx?.notes;
+    if (!activeNotes || activeNotes.length === 0) return;
+
+    const currentById = new Map<string, string>();
+    const renamedEntries: Array<{ noteId: string; oldSlug: string; newSlug: string }> = [];
+
+    for (const note of activeNotes) {
+      currentById.set(note.id, note.meta.slug);
+      const previousSlug = noteIdToSlugRef.current.get(note.id);
+      if (previousSlug && previousSlug !== note.meta.slug) {
+        renamedEntries.push({
+          noteId: note.id,
+          oldSlug: previousSlug,
+          newSlug: note.meta.slug,
+        });
+      }
+    }
+
+    noteIdToSlugRef.current = currentById;
+
+    const nextProgress = { ...readingProgressRef.current };
+    let progressChanged = false;
+
+    // Reconcile any remote records whose note_id maps to a renamed slug in newly loaded notes
+    if (remoteRecordsRef.current && remoteRecordsRef.current.length > 0) {
+      for (const row of remoteRecordsRef.current) {
+        if (!row.noteId) continue;
+        const currentSlug = currentById.get(row.noteId);
+        if (currentSlug && currentSlug !== row.slug) {
+          const val = mergeMonotonicProgress(nextProgress[currentSlug], row.progress);
+          if (nextProgress[currentSlug] !== val) {
+            nextProgress[currentSlug] = val;
+            progressChanged = true;
+          }
+        }
+      }
+    }
+
+    for (const { noteId, oldSlug, newSlug } of renamedEntries) {
+      if (oldSlug in nextProgress) {
+        const val = mergeMonotonicProgress(nextProgress[newSlug], nextProgress[oldSlug]);
+        delete nextProgress[oldSlug];
+        nextProgress[newSlug] = val;
+        progressChanged = true;
+
+        removeReadingProgress(oldSlug, userId);
+        persistReadingProgress(newSlug, val, userId);
+
+        if (isAuthenticated && userId) {
+          queueDebouncedReadingProgress(userId, newSlug, val, noteId, 100);
+        }
+      }
+    }
+
+    if (progressChanged) {
+      if (isAuthenticated && userId) {
+        syncReadingProgressCache(nextProgress, userId);
+      }
+      applyReadingProgress(nextProgress);
+    }
+  }, [notesCtx?.notes, isAuthenticated, userId, applyReadingProgress]);
+
+  // Flush pending progress on tab hide / page unload, and refresh cross-device progress on focus
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingReadingProgress();
+      } else if (
+        document.visibilityState === 'visible' &&
+        isAuthenticated &&
+        userId &&
+        hasHydratedRef.current
+      ) {
+        const now = Date.now();
+        if (now - lastFocusRefreshAtRef.current >= FOCUS_REFRESH_THROTTLE_MS) {
+          lastFocusRefreshAtRef.current = now;
+          void refreshRemoteReadingProgress();
+        }
+      }
+    };
+
+    const handlePageHide = () => {
+      void flushPendingReadingProgress();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isAuthenticated, userId, refreshRemoteReadingProgress]);
 
   const isBookmarked = useCallback(
     (slug: string) => data.bookmarks.includes(slug),
@@ -167,6 +474,7 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
     (slug: string, noteId?: string | null) => {
       const willBeBookmarked = !data.bookmarks.includes(slug);
       const previousData = { ...data };
+      const resolvedNoteId = noteId ?? notesCtxRef.current?.getNoteBySlug(slug)?.id ?? null;
 
       if (willBeBookmarked) {
         deletedBookmarksRef.current.delete(slug);
@@ -174,17 +482,21 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
         deletedBookmarksRef.current.add(slug);
       }
 
-      setData((previous) => ({
-        ...previous,
+      const nextData: UserData = {
+        ...data,
         bookmarks: willBeBookmarked
-          ? [slug, ...previous.bookmarks.filter((b) => b !== slug)]
-          : previous.bookmarks.filter((bookmark) => bookmark !== slug),
-      }));
+          ? [slug, ...data.bookmarks.filter((b) => b !== slug)]
+          : data.bookmarks.filter((bookmark) => bookmark !== slug),
+      };
+      setData(nextData);
+      if (!isAuthenticated) {
+        writeStorage(STORAGE_KEY, nextData);
+      }
 
       // Optimistic remote write with rollback tracking
       if (isAuthenticated && userId) {
         const action = willBeBookmarked
-          ? upsertRemoteBookmark(userId, slug, noteId)
+          ? upsertRemoteBookmark(userId, slug, resolvedNoteId)
           : deleteRemoteBookmark(userId, slug);
 
         action.catch((err) => {
@@ -199,19 +511,26 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
   const recordView = useCallback(
     (slug: string, noteId?: string | null) => {
       const now = Date.now();
+      const resolvedNoteId = noteId ?? notesCtxRef.current?.getNoteBySlug(slug)?.id ?? null;
       deletedRecentRef.current.delete(slug);
 
-      setData((previous) => ({
-        ...previous,
-        recent: [
-          { slug, viewedAt: now, ...(noteId ? { noteId } : {}) },
-          ...previous.recent.filter((entry) => entry.slug !== slug),
-        ].slice(0, MAX_RECENT),
-      }));
+      setData((previous) => {
+        const next: UserData = {
+          ...previous,
+          recent: [
+            { slug, viewedAt: now, ...(resolvedNoteId ? { noteId: resolvedNoteId } : {}) },
+            ...previous.recent.filter((entry) => entry.slug !== slug),
+          ].slice(0, MAX_RECENT),
+        };
+        if (!isAuthenticated) {
+          writeStorage(STORAGE_KEY, next);
+        }
+        return next;
+      });
 
       // Optimistic remote write
       if (isAuthenticated && userId) {
-        upsertRemoteRecentView(userId, slug, now, noteId);
+        void upsertRemoteRecentView(userId, slug, now, resolvedNoteId);
       }
     },
     [isAuthenticated, userId]
@@ -219,18 +538,38 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
 
   const saveProgress = useCallback(
     (slug: string, progress: number, noteId?: string | null) => {
-      const clamped = Math.min(1, Math.max(0, progress));
-      setReadingProgress((prev) => ({
-        ...prev,
-        [slug]: clamped,
-      }));
+      if (!slug) return;
+      const incoming = clampReadingProgress(progress);
+      const existing = readingProgressRef.current[slug] ?? 0;
 
-      // Debounced remote write (600ms per slug)
+      // Monotonic high-water mark: never reduce previously achieved reading progress
+      // and skip unnecessary writes when progress has not increased.
+      if (incoming <= existing) {
+        return;
+      }
+
+      const nextValue = mergeMonotonicProgress(existing, incoming);
+      const resolvedNoteId = noteId ?? notesCtxRef.current?.getNoteBySlug(slug)?.id ?? null;
+
+      if (isAuthenticated && !isHydrated) {
+        const prevPending = sessionPendingProgressRef.current.get(slug) ?? 0;
+        sessionPendingProgressRef.current.set(slug, Math.max(prevPending, nextValue));
+      }
+
+      const nextMap = {
+        ...readingProgressRef.current,
+        [slug]: nextValue,
+      };
+      applyReadingProgress(nextMap);
+      persistReadingProgress(slug, nextValue, userId);
+      setHasProgressFallback(true);
+
+      // Debounced remote write (600ms per slug, flushed on route/note switch or visibility hide)
       if (isAuthenticated && userId) {
-        queueDebouncedReadingProgress(userId, slug, clamped, noteId);
+        queueDebouncedReadingProgress(userId, slug, nextValue, resolvedNoteId);
       }
     },
-    [isAuthenticated, userId]
+    [isAuthenticated, isHydrated, userId, applyReadingProgress]
   );
 
   const getProgress = useCallback(
@@ -238,32 +577,45 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
     [readingProgress]
   );
 
+  const flushPendingProgress = useCallback(async (slug?: string) => {
+    await flushPendingReadingProgress(slug);
+  }, []);
+
   const removeTopicUserData = useCallback(
     (slug: string) => {
       deletedBookmarksRef.current.add(slug);
       deletedRecentRef.current.add(slug);
+      sessionPendingProgressRef.current.delete(slug);
 
-      setData((previous) => ({
-        bookmarks: previous.bookmarks.filter((bookmark) => bookmark !== slug),
-        recent: previous.recent.filter((entry) => entry.slug !== slug),
-      }));
-
-      setReadingProgress((prev) => {
-        if (!(slug in prev)) return prev;
-        const rest = { ...prev };
-        delete rest[slug];
-        return rest;
+      setData((previous) => {
+        const next: UserData = {
+          bookmarks: previous.bookmarks.filter((bookmark) => bookmark !== slug),
+          recent: previous.recent.filter((entry) => entry.slug !== slug),
+        };
+        if (!isAuthenticated) {
+          writeStorage(STORAGE_KEY, next);
+        }
+        return next;
       });
+
+      if (slug in readingProgressRef.current) {
+        const rest = { ...readingProgressRef.current };
+        delete rest[slug];
+        applyReadingProgress(rest);
+      }
+      removeReadingProgress(slug, userId);
 
       // Optimistic remote deletes
       if (isAuthenticated && userId) {
-        deleteRemoteBookmark(userId, slug);
-        deleteRemoteRecentView(userId, slug);
-        deleteRemoteReadingProgress(userId, slug);
+        void deleteRemoteBookmark(userId, slug);
+        void deleteRemoteRecentView(userId, slug);
+        void deleteRemoteReadingProgress(userId, slug);
       }
     },
-    [isAuthenticated, userId]
+    [isAuthenticated, userId, applyReadingProgress]
   );
+
+  const isProgressLoading = Boolean(isAuthenticated && userId && !hasCompletedInitialLoad);
 
   const value = useMemo<UserDataContextValue>(
     () => ({
@@ -274,8 +626,14 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
       recordView,
       saveProgress,
       getProgress,
+      flushPendingProgress,
+      retryProgressSync,
       removeTopicUserData,
       isSyncing,
+      isProgressLoading,
+      isHydrated,
+      progressSyncError,
+      hasProgressFallback,
     }),
     [
       data,
@@ -285,8 +643,14 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
       recordView,
       saveProgress,
       getProgress,
+      flushPendingProgress,
+      retryProgressSync,
       removeTopicUserData,
       isSyncing,
+      isProgressLoading,
+      isHydrated,
+      progressSyncError,
+      hasProgressFallback,
     ]
   );
 

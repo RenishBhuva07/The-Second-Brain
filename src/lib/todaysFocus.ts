@@ -7,11 +7,15 @@ import {
 } from './revisionService.ts';
 import { buildBacklinksIndex, extractTargetNoteIdsFromNote } from './neuralLinks.ts';
 import { diffLocalDays, toLocalDateKey, type LocalDateKey } from './dateUtils.ts';
+import {
+  READING_PROGRESS_THRESHOLDS,
+  classifyReadingProgressState,
+} from './readingProgress.ts';
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-export const READING_UNREAD_MAX_PROGRESS = 0.05;
-export const READING_COMPLETED_MIN_PROGRESS = 0.9;
+export const READING_UNREAD_MAX_PROGRESS = READING_PROGRESS_THRESHOLDS.notStartedMax;
+export const READING_COMPLETED_MIN_PROGRESS = READING_PROGRESS_THRESHOLDS.completedMin;
 export const DEFAULT_TODAYS_FOCUS_LIMIT = 4;
 
 export type NoteReadingState = 'unread' | 'in_progress' | 'completed';
@@ -76,10 +80,8 @@ export interface TodaysFocusPlan {
  * from `readingProgress.ts` (`<= 0.05` unread, `> 0.05 && < 0.9` in_progress, `>= 0.9` completed).
  */
 export function classifyReadingState(progress: number): NoteReadingState {
-  const safe = Number.isFinite(progress) ? progress : 0;
-  if (safe >= READING_COMPLETED_MIN_PROGRESS) return 'completed';
-  if (safe > READING_UNREAD_MAX_PROGRESS) return 'in_progress';
-  return 'unread';
+  const state = classifyReadingProgressState(progress);
+  return state === 'not_started' ? 'unread' : state;
 }
 
 function getDueRevisionForNote(params: {

@@ -789,6 +789,14 @@ export interface Database {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      upsert_reading_progress: {
+        Args: {
+          p_slug: string;
+          p_progress: number;
+          p_note_id?: string | null;
+        };
+        Returns: Json;
+      };
     };
   };
 }

@@ -9,6 +9,10 @@ interface MasteryHudProps {
   retentionMetrics: RetentionMetrics;
   totalBookmarks: number;
   totalRevisions: number;
+  isProgressLoading?: boolean;
+  progressSyncError?: string | null;
+  hasProgressFallback?: boolean;
+  onRetryProgressSync?: () => void;
 }
 
 export function MasteryHud({
@@ -16,9 +20,14 @@ export function MasteryHud({
   retentionMetrics,
   totalBookmarks,
   totalRevisions,
+  isProgressLoading = false,
+  progressSyncError = null,
+  hasProgressFallback = true,
+  onRetryProgressSync,
 }: MasteryHudProps) {
   const { overallPercent, completedTopics, totalTopics } = readingStats;
   const { retentionHealthScore, streakDays, masteredCount } = retentionMetrics;
+  const showUnavailableError = Boolean(!isProgressLoading && progressSyncError && !hasProgressFallback);
 
   return (
     <section aria-label="Learning momentum and library stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -31,19 +40,38 @@ export function MasteryHud({
             <Library className="h-4 w-4 text-accent transition-transform group-hover:scale-110" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <p className="text-3xl font-bold tracking-tight text-ink">{overallPercent}%</p>
+            <p className="text-3xl font-bold tracking-tight text-ink">
+              {isProgressLoading || showUnavailableError ? '—' : `${overallPercent}%`}
+            </p>
             <span className="text-xs font-medium text-muted">read</span>
           </div>
           {/* Progress bar */}
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div
-              className="h-full rounded-full bg-accent transition-all duration-500 ease-out"
-              style={{ width: `${overallPercent}%` }}
+              className={`h-full rounded-full bg-accent transition-all duration-500 ease-out ${
+                isProgressLoading ? 'animate-pulse opacity-40' : ''
+              }`}
+              style={{ width: `${isProgressLoading || showUnavailableError ? 0 : overallPercent}%` }}
             />
           </div>
-          <p className="mt-2 text-xs text-muted">
-            {completedTopics} of {totalTopics} notes completed
-          </p>
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
+            <span>
+              {isProgressLoading
+                ? 'Syncing reading progress…'
+                : showUnavailableError
+                  ? 'Unable to sync progress'
+                  : `${completedTopics} of ${totalTopics} notes completed`}
+            </span>
+            {progressSyncError && onRetryProgressSync && (
+              <button
+                type="button"
+                onClick={onRetryProgressSync}
+                className="shrink-0 font-semibold text-accent hover:underline"
+              >
+                Retry
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

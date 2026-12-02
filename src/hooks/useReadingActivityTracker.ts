@@ -9,6 +9,7 @@ export interface UseReadingActivityTrackerParams {
   noteTitle: string;
   progress: number;
   persistedProgress: number;
+  isShortNote?: boolean;
   isUserDataSyncing?: boolean;
 }
 
@@ -22,6 +23,7 @@ export function useReadingActivityTracker({
   noteTitle,
   progress,
   persistedProgress,
+  isShortNote: providedIsShortNote,
   isUserDataSyncing = false,
 }: UseReadingActivityTrackerParams): void {
   const auth = useContext(AuthContext);
@@ -44,6 +46,8 @@ export function useReadingActivityTracker({
   );
   const latestProgressRef = useRef(progress);
   latestProgressRef.current = progress;
+  const isShortNoteOverrideRef = useRef(providedIsShortNote);
+  isShortNoteOverrideRef.current = providedIsShortNote;
 
   // Reset per-note session state whenever note changes
   useEffect(() => {
@@ -108,7 +112,10 @@ export function useReadingActivityTracker({
 
       const overflowPx =
         document.documentElement.scrollHeight - window.innerHeight;
-      const isShortNote = overflowPx <= MEANINGFUL_READING_CONFIG.shortNoteOverflowPx;
+      const isShortNote =
+        isShortNoteOverrideRef.current !== undefined
+          ? isShortNoteOverrideRef.current
+          : overflowPx <= MEANINGFUL_READING_CONFIG.shortNoteOverflowPx;
 
       const baseline = initialProgressRef.current ?? 0;
       const progressDelta = maxProgressRef.current - baseline;
