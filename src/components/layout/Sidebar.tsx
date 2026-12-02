@@ -149,6 +149,7 @@ function SidebarContent({
       map.set(category.slug, []);
     }
     for (const note of notes) {
+      if (note.meta.isArchived) continue;
       const list = map.get(note.meta.category);
       if (list) {
         list.push(note as Topic);

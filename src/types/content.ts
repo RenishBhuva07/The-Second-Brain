@@ -65,7 +65,7 @@ export interface CreateNoteInput {
   title: string;
   slug?: string;
   category: string;
-  subcategory?: string;
+  subcategory?: string | null;
   description: string;
   content: string;
   tags?: string[];
@@ -80,7 +80,7 @@ export interface UpdateNoteInput {
   title?: string;
   slug?: string;
   category?: string;
-  subcategory?: string;
+  subcategory?: string | null;
   description?: string;
   content?: string;
   tags?: string[];

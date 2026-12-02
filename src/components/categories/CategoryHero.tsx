@@ -15,12 +15,17 @@ import {
 import type { Category, Topic } from '@/types/content';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
-import { getCategoryStats } from '@/lib/contentRegistry';
+import {
+  buildCategoryTaxonomy,
+  computeCategoryMetrics,
+  type CategoryTaxonomy,
+} from '@/lib/classification';
 import { CategoryVisualDispatcher } from './visuals/CategoryVisualDispatcher';
 
 interface CategoryHeroProps {
   category: Category;
   topics: Topic[];
+  taxonomy?: CategoryTaxonomy;
   selectedSubcategory: string;
   onSelectSubcategory: (subcategory: string) => void;
 }
@@ -28,44 +33,52 @@ interface CategoryHeroProps {
 export function CategoryHero({
   category,
   topics,
+  taxonomy: providedTaxonomy,
   selectedSubcategory,
   onSelectSubcategory,
 }: CategoryHeroProps) {
   const { recent, isBookmarked } = useUserData();
   const { isFavorited } = useFavorites();
 
-  const stats = useMemo(() => getCategoryStats(category.slug), [category.slug]);
+  const taxonomy = useMemo(
+    () => providedTaxonomy ?? buildCategoryTaxonomy(category, topics),
+    [providedTaxonomy, category, topics]
+  );
+
+  const activeTopics = taxonomy.allTopics;
+  const stats = useMemo(() => computeCategoryMetrics(activeTopics), [activeTopics]);
 
   // Calculate viewed / explored topics
   const viewedCount = useMemo(() => {
-    return topics.filter((t) => recent.some((r) => r.slug === t.meta.slug)).length;
-  }, [topics, recent]);
+    return activeTopics.filter((t) => recent.some((r) => r.slug === t.meta.slug)).length;
+  }, [activeTopics, recent]);
 
   // Calculate bookmarked topics in this category
   const bookmarkedCount = useMemo(() => {
-    return topics.filter((t) => isBookmarked(t.meta.slug)).length;
-  }, [topics, isBookmarked]);
+    return activeTopics.filter((t) => isBookmarked(t.meta.slug)).length;
+  }, [activeTopics, isBookmarked]);
 
   // Calculate favorited topics in this category
   const favoritedCount = useMemo(() => {
-    return topics.filter((t) => isFavorited(t.meta.slug)).length;
-  }, [topics, isFavorited]);
+    return activeTopics.filter((t) => isFavorited(t.meta.slug)).length;
+  }, [activeTopics, isFavorited]);
 
-  const progressPercent = topics.length > 0 ? Math.round((viewedCount / topics.length) * 100) : 0;
+  const progressPercent =
+    activeTopics.length > 0 ? Math.round((viewedCount / activeTopics.length) * 100) : 0;
 
   // Next topic to read: first unviewed topic, or first topic
   const nextTopic = useMemo(() => {
-    if (topics.length === 0) return undefined;
-    const unviewed = topics.find((t) => !recent.some((r) => r.slug === t.meta.slug));
-    return unviewed ?? topics[0];
-  }, [topics, recent]);
+    if (activeTopics.length === 0) return undefined;
+    const unviewed = activeTopics.find((t) => !recent.some((r) => r.slug === t.meta.slug));
+    return unviewed ?? activeTopics[0];
+  }, [activeTopics, recent]);
 
   // Random topic for shuffle
   const randomTopic = useMemo(() => {
-    if (topics.length === 0) return undefined;
-    const randomIndex = Math.floor(Math.random() * topics.length);
-    return topics[randomIndex];
-  }, [topics]);
+    if (activeTopics.length === 0) return undefined;
+    const randomIndex = Math.floor(Math.random() * activeTopics.length);
+    return activeTopics[randomIndex];
+  }, [activeTopics]);
 
   return (
     <header className="relative mb-12 overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-soft transition-all duration-300 sm:p-8">
@@ -112,7 +125,7 @@ export function CategoryHero({
             <div className="mt-5 flex flex-wrap items-center gap-2.5 text-xs text-muted">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 font-medium text-ink">
                 <BookOpen className="h-3.5 w-3.5" style={{ color: category.accent }} />
-                {topics.length} {topics.length === 1 ? 'topic' : 'topics'}
+                {activeTopics.length} {activeTopics.length === 1 ? 'topic' : 'topics'}
               </span>
 
               {stats.totalReadingTime > 0 && (
@@ -145,12 +158,12 @@ export function CategoryHero({
             </div>
 
             {/* Learning Progress Bar */}
-            {topics.length > 0 && (
+            {activeTopics.length > 0 && (
               <div className="mt-5 max-w-md">
                 <div className="flex items-center justify-between text-xs font-mono">
                   <span className="text-muted flex items-center gap-1">
                     <CheckCircle2 className="h-3.5 w-3.5" style={{ color: category.accent }} />
-                    Explored {viewedCount} of {topics.length} topics
+                    Explored {viewedCount} of {activeTopics.length} topics
                   </span>
                   <span className="font-semibold text-ink">{progressPercent}%</span>
                 </div>
@@ -185,16 +198,15 @@ export function CategoryHero({
                     : 'border border-line bg-surface hover:bg-surface-2 text-muted hover:text-ink'
                 }`}
               >
-                All ({topics.length})
+                All ({taxonomy.totalCount})
               </button>
-              {category.subcategories.map((sub) => {
-                const subCount = topics.filter((t) => t.meta.subcategory === sub).length;
-                const isSelected = selectedSubcategory === sub;
+              {taxonomy.focusAreas.map((area) => {
+                const isSelected = selectedSubcategory === area.key;
                 return (
                   <button
-                    key={sub}
+                    key={area.key}
                     type="button"
-                    onClick={() => onSelectSubcategory(sub)}
+                    onClick={() => onSelectSubcategory(area.key)}
                     className={`rounded-lg px-3 py-1 font-mono text-xs font-medium transition ${
                       isSelected
                         ? 'text-white shadow-xs font-semibold'
@@ -204,14 +216,14 @@ export function CategoryHero({
                       backgroundColor: isSelected ? category.accent : undefined,
                     }}
                   >
-                    {sub} {subCount > 0 && `(${subCount})`}
+                    {area.label} ({area.count})
                   </button>
                 );
               })}
             </div>
 
             {/* Quick Action CTAs */}
-            {topics.length > 0 && (
+            {activeTopics.length > 0 && (
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 {nextTopic && (
                   <Link

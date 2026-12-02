@@ -2,6 +2,7 @@ import { categories } from '../data/categories.ts';
 import { countCodeExamples, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
 import { normalizePracticeProblems } from '../lib/neuralChallenges.ts';
+import { resolveSubcategoryPatch } from '../lib/classification.ts';
 import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -82,8 +83,10 @@ export class CompositeNoteRepository implements INoteRepository {
       const override = userNotesById.get(canonical.id) || userNotesBySlug.get(canonical.meta.slug);
       if (override) {
         // Canonical note has been customized by the user
-        mergedNotes.push(override);
         consumedUserNoteIds.add(override.id);
+        if (!override.meta.isArchived) {
+          mergedNotes.push(override);
+        }
       } else {
         mergedNotes.push(canonical);
       }
@@ -91,7 +94,7 @@ export class CompositeNoteRepository implements INoteRepository {
 
     // Append newly created user notes (that aren't overrides of canonical notes)
     for (const userNote of userNotes) {
-      if (!consumedUserNoteIds.has(userNote.id)) {
+      if (!consumedUserNoteIds.has(userNote.id) && !userNote.meta.isArchived) {
         mergedNotes.push(userNote);
       }
     }
@@ -213,7 +216,8 @@ export class CompositeNoteRepository implements INoteRepository {
     if (canonicalNote) {
       const nextContent = input.content !== undefined ? input.content : canonicalNote.content;
       const contentChanged = input.content !== undefined;
-      const { practiceProblems: inputProblems, ...metaPatch } = input;
+      const { practiceProblems: inputProblems, subcategory: inputSubcategory, ...metaPatch } = input;
+      const nextSubcategory = resolveSubcategoryPatch(canonicalNote.meta.subcategory, inputSubcategory);
       const nextPracticeProblems =
         inputProblems !== undefined
           ? normalizePracticeProblems(inputProblems)
@@ -223,6 +227,7 @@ export class CompositeNoteRepository implements INoteRepository {
         meta: {
           ...canonicalNote.meta,
           ...metaPatch,
+          subcategory: nextSubcategory,
           source: 'user',
           updatedAt: new Date().toISOString().split('T')[0],
         },

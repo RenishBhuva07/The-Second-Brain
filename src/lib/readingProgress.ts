@@ -103,7 +103,9 @@ export function getCategoryReadingProgress(
   topics: Topic[],
   progressMap: Record<string, number> = getReadingProgress()
 ): CategoryReadingProgress {
-  const categoryTopics = topics.filter((t) => t.meta.category === category.slug);
+  const categoryTopics = topics.filter(
+    (t) => !t.meta.isArchived && t.meta.category === category.slug
+  );
   const totalTopics = categoryTopics.length;
   let completedTopics = 0;
   let inProgressTopics = 0;

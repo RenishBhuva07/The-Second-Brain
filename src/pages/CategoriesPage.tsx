@@ -4,14 +4,22 @@ import { ArrowRight, FolderTree, Layers } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { categories } from '@/data/categories';
+import { useNotes } from '@/context/NotesContext';
+import { countActiveSubcategoriesByCategory } from '@/lib/classification';
 import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
 
 export function CategoriesPage() {
+  const { notes } = useNotes();
   const categoryProgress = useCategoryReadingProgress();
 
   const progressBySlug = useMemo(
     () => new Map(categoryProgress.map((item) => [item.categorySlug, item])),
     [categoryProgress]
+  );
+
+  const subcategoryCountsBySlug = useMemo(
+    () => countActiveSubcategoriesByCategory(notes, categories),
+    [notes]
   );
 
   useEffect(() => {
@@ -31,6 +39,7 @@ export function CategoriesPage() {
           const totalTopics = progress?.totalTopics ?? 0;
           const completedTopics = progress?.completedTopics ?? 0;
           const percent = progress?.percent ?? 0;
+          const activeSubcategoryCount = subcategoryCountsBySlug.get(category.slug) ?? 0;
 
           return (
             <Link
@@ -65,11 +74,14 @@ export function CategoriesPage() {
                   <span>
                     {totalTopics} {totalTopics === 1 ? 'topic' : 'topics'}
                   </span>
-                  {category.subcategories.length > 0 && (
+                  {activeSubcategoryCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
                       <FolderTree className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{category.subcategories.length} subcategories</span>
+                      <span>
+                        {activeSubcategoryCount}{' '}
+                        {activeSubcategoryCount === 1 ? 'subcategory' : 'subcategories'}
+                      </span>
                     </>
                   )}
                 </p>

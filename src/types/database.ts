@@ -741,6 +741,7 @@ export interface Database {
           p_toc?: Json;
           p_remarks?: string | null;
           p_is_archived?: boolean;
+          p_clear_subcategory?: boolean;
         };
         Returns: Json;
       };

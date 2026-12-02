@@ -13,6 +13,7 @@ import {
   stripNeuralChallengesBlocks,
 } from '../lib/neuralChallenges.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
+import { normalizeSubcategory, resolveDbSubcategoryPatch } from '../lib/classification.ts';
 import {
   beginSyncOperation,
   endSyncOperation,
@@ -146,7 +147,7 @@ function mapUserNoteRowToNote(row: UserNoteRow): Note {
     slug: row.slug,
     title: row.title,
     category: row.category,
-    subcategory: row.subcategory || undefined,
+    subcategory: normalizeSubcategory(row.subcategory),
     description: row.description || '',
     tags: Array.isArray(row.tags) ? row.tags : [],
     readingTime: row.reading_time || 5,
@@ -217,7 +218,7 @@ function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Not
     slug: row.slug,
     title: row.title,
     category: row.category,
-    subcategory: row.subcategory || undefined,
+    subcategory: normalizeSubcategory(row.subcategory),
     description: row.description || '',
     tags: Array.isArray(row.tags) ? row.tags : [],
     readingTime: row.reading_time || 5,
@@ -403,6 +404,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
           const overrideRow = overridesById.get(canonical.id) || overridesBySlug.get(canonical.meta.slug);
           if (overrideRow) {
+            if (overrideRow.is_archived) continue;
             mergedNotes.push(mapOverrideRowToNote(overrideRow, canonical));
           } else {
             mergedNotes.push(canonical);
@@ -531,7 +533,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       slug,
       title: input.title.trim(),
       category: input.category.trim(),
-      subcategory: input.subcategory?.trim() || null,
+      subcategory: normalizeSubcategory(input.subcategory) ?? null,
       description: input.description?.trim() || '',
       tags: input.tags ? [...input.tags] : [],
       reading_time: readingTime,
@@ -570,6 +572,12 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     const { userId } = this.getEffectiveSession();
     const now = new Date().toISOString();
 
+    const normalizedPatchSubcategory =
+      input.subcategory !== undefined ? normalizeSubcategory(input.subcategory) : undefined;
+    const clearSubcategory =
+      input.subcategory !== undefined && normalizedPatchSubcategory === undefined;
+    const rpcSubcategory = clearSubcategory ? null : (normalizedPatchSubcategory ?? null);
+
     // 0. Attempt atomic update via PostgreSQL RPC save_note_with_revision
     try {
       const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_revision', {
@@ -577,7 +585,8 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         p_title: input.title ? input.title.trim() : null,
         p_slug: input.slug ? input.slug.trim() : null,
         p_category: input.category ? input.category.trim() : null,
-        p_subcategory: input.subcategory ? input.subcategory.trim() : null,
+        p_subcategory: rpcSubcategory,
+        p_clear_subcategory: clearSubcategory,
         p_description: input.description,
         p_tags: input.tags,
         p_reading_time: input.readingTime,
@@ -753,7 +762,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         title: input.title !== undefined ? input.title.trim() : existing.title,
         slug: targetSlug,
         category: input.category !== undefined ? input.category.trim() : existing.category,
-        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : existing.subcategory,
+        subcategory: resolveDbSubcategoryPatch(existing.subcategory, input.subcategory),
         description: input.description !== undefined ? input.description.trim() : existing.description,
         tags: input.tags !== undefined ? [...input.tags] : existing.tags,
         reading_time: readingTime,
@@ -830,7 +839,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         title: input.title !== undefined ? input.title.trim() : existingOverride.title,
         slug: targetSlug,
         category: input.category !== undefined ? input.category.trim() : existingOverride.category,
-        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : existingOverride.subcategory,
+        subcategory: resolveDbSubcategoryPatch(existingOverride.subcategory, input.subcategory),
         description: input.description !== undefined ? input.description.trim() : existingOverride.description,
         tags: input.tags !== undefined ? [...input.tags] : existingOverride.tags,
         reading_time: readingTime,
@@ -888,7 +897,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         slug: input.slug !== undefined ? input.slug.trim() : canonicalNote.meta.slug,
         title: input.title !== undefined ? input.title.trim() : canonicalNote.meta.title,
         category: input.category !== undefined ? input.category.trim() : canonicalNote.meta.category,
-        subcategory: input.subcategory !== undefined ? input.subcategory.trim() : (canonicalNote.meta.subcategory || null),
+        subcategory: resolveDbSubcategoryPatch(canonicalNote.meta.subcategory, input.subcategory),
         description: input.description !== undefined ? input.description.trim() : canonicalNote.meta.description,
         tags: input.tags ? [...input.tags] : canonicalNote.meta.tags,
         reading_time: readingTime,

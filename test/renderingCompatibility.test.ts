@@ -23,6 +23,10 @@ import { CategoryMasteryList } from '../src/components/dashboard/CategoryMastery
 import { MasteryHud } from '../src/components/dashboard/MasteryHud.tsx';
 import { RevisionOverview } from '../src/components/revision/RevisionOverview.tsx';
 import { CategoriesPage } from '../src/pages/CategoriesPage.tsx';
+import { CategoryDetailPage } from '../src/pages/CategoryDetailPage.tsx';
+import { SubcategoryCombobox } from '../src/components/notes/SubcategoryCombobox.tsx';
+import { getCategory } from '../src/data/categories.ts';
+import { getSubcategorySuggestions } from '../src/lib/classification.ts';
 import { BookmarksPage } from '../src/pages/BookmarksPage.tsx';
 import { FavoritesPage } from '../src/pages/FavoritesPage.tsx';
 import { AllNotesPage } from '../src/pages/AllNotesPage.tsx';
@@ -1956,4 +1960,211 @@ test('18. TOC heading ID collision safety, active indicator, and bottom-of-page 
     }),
     'definition'
   );
+});
+
+test('23. Classification UI: CategoryDetailPage, CategoryHero live stats, CategoriesPage active counts, and SubcategoryCombobox render accurately', () => {
+  const storage = new Map<string, string>();
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+      clear: () => {
+        storage.clear();
+      },
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const sampleDsaNotes: Note[] = [
+      {
+        id: 'dsa-1',
+        meta: {
+          id: 'dsa-1',
+          slug: 'time-complexity',
+          title: 'Time Complexity',
+          category: 'dsa',
+          subcategory: 'Complexity Analysis',
+          description: 'Big O',
+          tags: ['DSA'],
+          readingTime: 11,
+          createdAt: '2026-12-01',
+          updatedAt: '2026-12-01',
+          source: 'builtin',
+        },
+        plainText: 'Time complexity',
+        codeExamples: 4,
+        toc: [],
+      },
+      {
+        id: 'dsa-2',
+        meta: {
+          id: 'dsa-2',
+          slug: 'custom-fenwick',
+          title: 'Fenwick Trees',
+          category: 'dsa',
+          subcategory: 'Fenwick Trees',
+          description: 'BIT',
+          tags: ['DSA'],
+          readingTime: 13,
+          createdAt: '2026-12-01',
+          updatedAt: '2026-12-01',
+          source: 'user',
+        },
+        plainText: 'Fenwick tree',
+        codeExamples: 3,
+        toc: [],
+      },
+      {
+        id: 'dsa-3',
+        meta: {
+          id: 'dsa-3',
+          slug: 'unclassified-dsa',
+          title: 'Algorithm Intuition',
+          category: 'dsa',
+          description: 'General problem solving',
+          tags: ['DSA'],
+          readingTime: 7,
+          createdAt: '2026-12-01',
+          updatedAt: '2026-12-01',
+          source: 'user',
+        },
+        plainText: 'Intuition',
+        codeExamples: 2,
+        toc: [],
+      },
+      {
+        id: 'dsa-archived',
+        meta: {
+          id: 'dsa-archived',
+          slug: 'archived-dsa',
+          title: 'Archived DSA',
+          category: 'dsa',
+          subcategory: 'Graphs',
+          description: 'Hidden',
+          tags: ['DSA'],
+          readingTime: 99,
+          createdAt: '2026-12-01',
+          updatedAt: '2026-12-01',
+          source: 'user',
+          isArchived: true,
+        },
+        plainText: 'Hidden',
+        codeExamples: 50,
+        toc: [],
+      },
+    ];
+
+    const mockNotesCtx: NotesContextValue = {
+      notes: sampleDsaNotes,
+      loading: false,
+      getNoteBySlug: (slug) => sampleDsaNotes.find((n) => n.meta.slug === slug),
+      getNoteById: (id) => sampleDsaNotes.find((n) => n.id === id),
+      getNotesForCategory: (catSlug) =>
+        sampleDsaNotes.filter((n) => !n.meta.isArchived && n.meta.category === catSlug),
+      getAdjacentNotes: () => ({}),
+      getBacklinks: () => [],
+      createNote: async () => {
+        throw new Error('Not implemented');
+      },
+      updateNote: async () => {
+        throw new Error('Not implemented');
+      },
+      deleteNote: async () => false,
+      restoreNote: async () => false,
+      resetNote: async () => false,
+      refreshNotes: async () => {},
+      repository: {} as NotesContextValue['repository'],
+    };
+
+    const detailHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/categories/dsa'] },
+        React.createElement(
+          NotesContext.Provider,
+          { value: mockNotesCtx },
+          React.createElement(
+            UserDataProvider,
+            null,
+            React.createElement(
+              FavoritesProvider,
+              null,
+              React.createElement(
+                RevisionProvider,
+                null,
+                React.createElement(
+                  Routes,
+                  null,
+                  React.createElement(Route, {
+                    path: '/categories/:slug',
+                    element: React.createElement(CategoryDetailPage),
+                  })
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+
+    // Dynamic focus areas + counts + Uncategorized, hiding empty curated areas & archived notes
+    assert.ok(detailHtml.includes('All (3)'), 'All chip must show active note count 3');
+    assert.ok(detailHtml.includes('Complexity Analysis (1)'), 'Curated active subtopic must show count');
+    assert.ok(detailHtml.includes('Fenwick Trees (1)'), 'Custom dynamic subtopic must appear as focus area chip');
+    assert.ok(detailHtml.includes('Uncategorized (1)'), 'Uncategorized chip must appear when uncategorized notes exist');
+    assert.ok(!detailHtml.includes('Arrays and Strings'), 'Empty curated subcategory must stay hidden on category page');
+    assert.ok(!detailHtml.includes('Graphs'), 'Archived note subcategory must not appear');
+
+    // Live metrics (11+13+7 = 31 min read; 4+3+2 = 9 code examples) instead of static registry
+    assert.ok(detailHtml.includes('~31 min read'), 'Reading time must be computed from live notes');
+    assert.ok(detailHtml.includes('9 code examples'), 'Code examples must be computed from live notes');
+
+    // CategoriesPage displays live active named subcategory count (2 for DSA: Complexity Analysis + Fenwick Trees)
+    const categoriesHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          NotesContext.Provider,
+          { value: mockNotesCtx },
+          React.createElement(
+            UserDataProvider,
+            null,
+            React.createElement(CategoriesPage)
+          )
+        )
+      )
+    );
+    assert.ok(categoriesHtml.includes('2 subcategories'), 'CategoriesPage must show active named subcategory count');
+
+    // SubcategoryCombobox renders accessible combobox + near-match advisory suggestions
+    const dsaCategory = getCategory('dsa')!;
+    const suggestions = getSubcategorySuggestions(dsaCategory, sampleDsaNotes);
+    const comboboxHtml = renderToStaticMarkup(
+      React.createElement(SubcategoryCombobox, {
+        categoryTitle: 'Data Structures & Algorithms',
+        value: 'Complexity',
+        onChange: () => {},
+        suggestions,
+      })
+    );
+    assert.ok(comboboxHtml.includes('role="combobox"'));
+    assert.ok(comboboxHtml.includes('Similar existing:'));
+    assert.ok(comboboxHtml.includes('Complexity Analysis'));
+  } finally {
+    resetReadingProgressCache();
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
 });

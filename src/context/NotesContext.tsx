@@ -21,6 +21,7 @@ import { toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
 import { buildBacklinksIndex } from '../lib/neuralLinks.ts';
 import { normalizePracticeProblems } from '../lib/neuralChallenges.ts';
+import { resolveSubcategoryPatch } from '../lib/classification.ts';
 import { AuthContext } from './AuthContext.tsx';
 
 export interface NotesContextValue {
@@ -130,7 +131,7 @@ export function NotesProvider({
 
   const getNotesForCategory = useCallback(
     (categorySlug: string): Note[] => {
-      return notes.filter((n) => n.meta.category === categorySlug);
+      return notes.filter((n) => !n.meta.isArchived && n.meta.category === categorySlug);
     },
     [notes]
   );
@@ -176,18 +177,20 @@ export function NotesProvider({
       const previousNotes = [...notes];
 
       // Optimistic update
-      const { practiceProblems: inputProblems, ...metaPatch } = input;
+      const { practiceProblems: inputProblems, subcategory: inputSubcategory, ...metaPatch } = input;
       const optimisticNotes = notes.map((n) => {
         if (n.id === idOrSlug || n.meta.slug === idOrSlug) {
           const nextProblems =
             inputProblems !== undefined
               ? normalizePracticeProblems(inputProblems)
               : n.practiceProblems;
+          const nextSubcategory = resolveSubcategoryPatch(n.meta.subcategory, inputSubcategory);
           return {
             ...n,
             meta: {
               ...n.meta,
               ...metaPatch,
+              subcategory: nextSubcategory,
               updatedAt: new Date().toISOString().split('T')[0],
             },
             content: input.content !== undefined ? input.content : n.content,

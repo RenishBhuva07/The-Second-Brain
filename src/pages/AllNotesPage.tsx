@@ -39,18 +39,20 @@ export function AllNotesPage() {
     document.title = 'All Notes · The Second Brain';
   }, []);
 
+  const activeNotes = useMemo(() => notes.filter((n) => !n.meta.isArchived), [notes]);
+
   const filtered = useMemo(() => {
     const trimmed = query.trim();
-    const baseList = trimmed ? searchTopics(trimmed, notes) : notes;
+    const baseList = trimmed ? searchTopics(trimmed, activeNotes) : activeNotes;
     const matches = baseList.filter((topic) => {
       return category === 'all' || topic.meta.category === category;
     });
-    return matches.sort((a, b) =>
+    return [...matches].sort((a, b) =>
       sort === 'alpha'
         ? a.meta.title.localeCompare(b.meta.title)
         : b.meta.createdAt.localeCompare(a.meta.createdAt),
     );
-  }, [query, category, sort, notes]);
+  }, [query, category, sort, activeNotes]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -108,7 +110,7 @@ export function AllNotesPage() {
       </div>
 
       <p className="mb-6 text-sm text-muted" aria-live="polite">
-        {filtered.length} of {notes.length} {notes.length === 1 ? 'topic' : 'topics'}
+        {filtered.length} of {activeNotes.length} {activeNotes.length === 1 ? 'topic' : 'topics'}
       </p>
 
       {filtered.length === 0 ? (

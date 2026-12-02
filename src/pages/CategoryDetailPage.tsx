@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, Layers } from 'lucide-react';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
@@ -8,15 +8,21 @@ import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
+import { buildCategoryTaxonomy, getRelatedCategories } from '@/lib/classification';
 import type { Topic } from '@/types/content';
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { getNotesForCategory } = useNotes();
+  const { notes, getNotesForCategory } = useNotes();
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const category = slug ? getCategory(slug) : undefined;
+
+  // Reset stale subtopic filter when navigating between categories
+  useEffect(() => {
+    setSelectedSubcategory('all');
+  }, [slug]);
 
   useEffect(() => {
     if (category) {
@@ -24,27 +30,32 @@ export function CategoryDetailPage() {
     }
   }, [category]);
 
-  if (!category) return <Navigate to="/404" replace />;
-
-  const topics = getNotesForCategory(category.slug);
-  const grouped = category.subcategories
-    .map((subcategory) => ({ subcategory, items: topics.filter((topic) => topic.meta.subcategory === subcategory) }))
-    .filter((group) => group.items.length > 0);
-  const ungrouped = topics.filter(
-    (topic) => !topic.meta.subcategory || !category.subcategories.includes(topic.meta.subcategory),
+  const topics = useMemo(
+    () => (category ? getNotesForCategory(category.slug) : []),
+    [category, getNotesForCategory]
   );
 
-  const displayedGroups = selectedSubcategory === 'all'
-    ? grouped
-    : grouped.filter((group) => group.subcategory === selectedSubcategory);
+  const taxonomy = useMemo(
+    () => (category ? buildCategoryTaxonomy(category, topics) : null),
+    [category, topics]
+  );
 
-  const showUngrouped = selectedSubcategory === 'all' && ungrouped.length > 0;
+  const relatedCategories = useMemo(
+    () => (category ? getRelatedCategories(category, categories, notes) : []),
+    [category, notes]
+  );
 
-  const related = categories
-    .filter((item) => item.slug !== category.slug)
-    .filter((item) => item.subcategories.some((subcategory) => category.subcategories.includes(subcategory)))
-    .slice(0, 3);
-  const relatedFallback = categories.filter((item) => item.slug !== category.slug).slice(0, 3);
+  if (!category || !taxonomy) return <Navigate to="/404" replace />;
+
+  const effectiveSelectedSubcategory =
+    selectedSubcategory === 'all' || taxonomy.byKey.has(selectedSubcategory)
+      ? selectedSubcategory
+      : 'all';
+
+  const displayedGroups =
+    effectiveSelectedSubcategory === 'all'
+      ? taxonomy.focusAreas
+      : [taxonomy.byKey.get(effectiveSelectedSubcategory)!];
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -52,29 +63,30 @@ export function CategoryDetailPage() {
 
       <CategoryHero
         category={category}
-        topics={topics}
-        selectedSubcategory={selectedSubcategory}
+        topics={taxonomy.allTopics}
+        taxonomy={taxonomy}
+        selectedSubcategory={effectiveSelectedSubcategory}
         onSelectSubcategory={setSelectedSubcategory}
       />
 
-      {topics.length === 0 ? (
+      {taxonomy.totalCount === 0 ? (
         <EmptyState
           icon={Layers}
           title="No topics here yet"
-          description="Notes for this category have not been added. New notes can be dropped into the content folder and they will appear here automatically."
+          description="Notes for this category have not been added. Create a new note or switch categories to browse your library."
         />
-      ) : displayedGroups.length === 0 && !showUngrouped ? (
+      ) : displayedGroups.length === 0 ? (
         <EmptyState
           icon={Layers}
-          title={`No topics in "${selectedSubcategory}"`}
+          title="No matching topics"
           description="Try selecting a different subtopic above or click 'All' to browse all topics."
         />
       ) : (
         <>
           {displayedGroups.map((group) => (
             <TopicGroup
-              key={group.subcategory}
-              title={group.subcategory}
+              key={group.key}
+              title={group.label}
               topics={group.items}
               isBookmarked={isBookmarked}
               onToggleBookmark={toggleBookmark}
@@ -82,16 +94,6 @@ export function CategoryDetailPage() {
               onToggleFavorite={toggleFavorite}
             />
           ))}
-          {showUngrouped && (
-            <TopicGroup
-              title={grouped.length > 0 ? 'More topics' : 'Topics'}
-              topics={ungrouped}
-              isBookmarked={isBookmarked}
-              onToggleBookmark={toggleBookmark}
-              isFavorited={isFavorited}
-              onToggleFavorite={toggleFavorite}
-            />
-          )}
         </>
       )}
 
@@ -100,7 +102,7 @@ export function CategoryDetailPage() {
           Related categories
         </h2>
         <div className="grid gap-4 sm:grid-cols-3">
-          {(related.length > 0 ? related : relatedFallback).map((item) => (
+          {relatedCategories.map((item) => (
             <Link
               key={item.slug}
               to={`/categories/${item.slug}`}

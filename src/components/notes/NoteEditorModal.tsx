@@ -29,6 +29,13 @@ import { NoteLinkSelectorModal } from '@/components/notes/NoteLinkSelectorModal'
 import { NeuralTabsModal, type ConfigurableTabItem } from '@/components/notes/NeuralTabsModal';
 import { NeuralChallengesEditor } from '@/components/notes/NeuralChallengesEditor';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
+import { SubcategoryCombobox } from '@/components/notes/SubcategoryCombobox';
+import {
+  getSubcategoryKey,
+  getSubcategorySuggestions,
+  normalizeSubcategory,
+  resolveSubcategoryLabel,
+} from '@/lib/classification';
 import { estimateReadingTime, generateSlug, stripMdxMeta, toPlainText, countCodeExamples, extractHeadings } from '@/lib/noteUtils';
 import { structuredBlocksToMarkdown } from '@/lib/mdxConverter';
 import {
@@ -273,6 +280,7 @@ function NoteEditorModalContent({
   const [description, setDescription] = useState(noteToEdit?.meta.description || '');
   const [category, setCategory] = useState(noteToEdit?.meta.category || categories[0]?.slug || 'javascript');
   const [subcategory, setSubcategory] = useState(noteToEdit?.meta.subcategory || '');
+  const [subcategoryNotice, setSubcategoryNotice] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState(noteToEdit?.meta.tags.join(', ') || '');
   const [content, setContent] = useState(() => getInitialEditableContent(noteToEdit));
   const [challengeDrafts, setChallengeDrafts] = useState<NeuralChallengeDraft[]>(() =>
@@ -341,6 +349,7 @@ function NoteEditorModalContent({
       return (
         title.trim() !== '' ||
         description.trim() !== '' ||
+        subcategory.trim() !== '' ||
         tagsInput.trim() !== '' ||
         content.trim() !== initialData.content.trim() ||
         challengesDirty
@@ -525,7 +534,7 @@ function NoteEditorModalContent({
       title: title || 'Untitled Note',
       description: description || 'No description provided.',
       category,
-      subcategory: subcategory || undefined,
+      subcategory: normalizeSubcategory(subcategory),
       tags: tagsList.length > 0 ? tagsList : ['Note'],
       readingTime,
       createdAt: noteToEdit?.meta.createdAt || new Date().toISOString().split('T')[0],
@@ -574,10 +583,39 @@ function NoteEditorModalContent({
     return items;
   }, [challengeDrafts]);
 
-  // Available subcategories for current category
+  // Available subcategories for current category (curated + active user subcategories)
   const activeCategoryObj = useMemo(() => {
     return categories.find((c) => c.slug === category);
   }, [category]);
+
+  const subcategorySuggestions = useMemo(
+    () => getSubcategorySuggestions(activeCategoryObj, notes),
+    [activeCategoryObj, notes]
+  );
+
+  const handleCategoryChange = (nextCategorySlug: string) => {
+    setCategory(nextCategorySlug);
+    const cleanCurrent = normalizeSubcategory(subcategory);
+    if (!cleanCurrent) {
+      setSubcategoryNotice(null);
+      return;
+    }
+
+    const nextCategoryObj = categories.find((c) => c.slug === nextCategorySlug);
+    const nextSuggestions = getSubcategorySuggestions(nextCategoryObj, notes);
+    const currentKey = getSubcategoryKey(cleanCurrent);
+    const matching = nextSuggestions.find((s) => s.key === currentKey);
+
+    if (matching) {
+      setSubcategory(matching.label);
+      setSubcategoryNotice(null);
+    } else {
+      setSubcategory('');
+      setSubcategoryNotice(
+        `Cleared "${cleanCurrent}" because it does not belong to ${nextCategoryObj?.title ?? nextCategorySlug}. Select or create a subtopic below.`
+      );
+    }
+  };
 
   // Submit handler
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -619,6 +657,7 @@ function NoteEditorModalContent({
 
     setIsSubmitting(true);
     const finalReadingTime = estimateReadingTime(content);
+    const resolvedSubcategory = resolveSubcategoryLabel(activeCategoryObj, subcategory, notes);
     try {
       if (isEditMode && noteToEdit) {
         const updated = await updateNote(noteToEdit.id, {
@@ -626,7 +665,7 @@ function NoteEditorModalContent({
           slug: cleanSlug,
           description: description.trim(),
           category,
-          subcategory: subcategory.trim() || undefined,
+          subcategory: resolvedSubcategory ?? null,
           tags: tagsList,
           content,
           readingTime: finalReadingTime,
@@ -642,7 +681,7 @@ function NoteEditorModalContent({
           slug: cleanSlug,
           description: description.trim(),
           category,
-          subcategory: subcategory.trim() || undefined,
+          subcategory: resolvedSubcategory,
           tags: tagsList,
           content,
           readingTime: finalReadingTime,
@@ -829,7 +868,7 @@ function NoteEditorModalContent({
                   <div className="relative">
                     <select
                       value={category}
-                      onChange={(e) => setCategory(e.target.value)}
+                      onChange={(e) => handleCategoryChange(e.target.value)}
                       className="w-full appearance-none rounded-lg border border-line bg-surface px-3 py-1.5 pr-8 text-xs text-ink outline-none transition focus:border-accent"
                     >
                       {categories.map((cat) => (
@@ -844,22 +883,14 @@ function NoteEditorModalContent({
 
                 {/* Subcategory */}
                 <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Subcategory
-                  </label>
-                  <input
-                    type="text"
-                    list="subcategories-list"
+                  <SubcategoryCombobox
+                    categoryTitle={activeCategoryObj?.title ?? category}
                     value={subcategory}
-                    onChange={(e) => setSubcategory(e.target.value)}
-                    placeholder="e.g. Fundamentals, Rendering..."
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
+                    onChange={setSubcategory}
+                    suggestions={subcategorySuggestions}
+                    notice={subcategoryNotice}
+                    onDismissNotice={() => setSubcategoryNotice(null)}
                   />
-                  <datalist id="subcategories-list">
-                    {activeCategoryObj?.subcategories?.map((sub) => (
-                      <option key={sub} value={sub} />
-                    ))}
-                  </datalist>
                 </div>
 
                 {/* Tags */}

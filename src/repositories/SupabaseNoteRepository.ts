@@ -7,6 +7,7 @@ import {
   extractPracticeProblemsFromBlocks,
   stripNeuralChallengesBlocks,
 } from '../lib/neuralChallenges.ts';
+import { normalizeSubcategory } from '../lib/classification.ts';
 import { categories } from '../data/categories.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -52,7 +53,7 @@ function mapRowToNote(row: CanonicalRow, fallbackNote?: Note | null): Note {
     slug: row.slug,
     title: row.title,
     category: row.category,
-    subcategory: row.subcategory || undefined,
+    subcategory: normalizeSubcategory(row.subcategory),
     description: row.description || '',
     tags: Array.isArray(row.tags) ? row.tags : [],
     readingTime: row.reading_time || 5,

@@ -8,6 +8,7 @@ import {
   normalizePracticeProblems,
   stripNeuralChallengesBlocks,
 } from '../lib/neuralChallenges.ts';
+import { normalizeSubcategory, resolveSubcategoryPatch } from '../lib/classification.ts';
 import type { INoteRepository } from './INoteRepository.ts';
 
 function storedToNote(stored: StoredUserNote): Note {
@@ -70,7 +71,7 @@ export class LocalNoteRepository implements INoteRepository {
       slug,
       title: input.title.trim(),
       category: input.category.trim(),
-      subcategory: input.subcategory?.trim() || undefined,
+      subcategory: normalizeSubcategory(input.subcategory),
       description: input.description?.trim() || '',
       tags: input.tags ? [...input.tags] : [],
       readingTime,
@@ -130,7 +131,7 @@ export class LocalNoteRepository implements INoteRepository {
       title: input.title !== undefined ? input.title.trim() : existing.meta.title,
       slug: input.slug !== undefined ? input.slug.trim() : existing.meta.slug,
       category: input.category !== undefined ? input.category.trim() : existing.meta.category,
-      subcategory: input.subcategory !== undefined ? input.subcategory.trim() : existing.meta.subcategory,
+      subcategory: resolveSubcategoryPatch(existing.meta.subcategory, input.subcategory),
       description: input.description !== undefined ? input.description.trim() : existing.meta.description,
       tags: input.tags !== undefined ? [...input.tags] : existing.meta.tags,
       readingTime,
@@ -212,6 +213,7 @@ export class LocalNoteRepository implements INoteRepository {
       id: note.id,
       meta: {
         ...note.meta,
+        subcategory: normalizeSubcategory(note.meta.subcategory),
         source: 'user',
       },
       content,

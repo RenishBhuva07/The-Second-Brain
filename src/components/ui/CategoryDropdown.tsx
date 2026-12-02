@@ -31,17 +31,18 @@ export function CategoryDropdown({
   const [canScrollDown, setCanScrollDown] = useState(false);
 
   // Calculate note counts per category
-  const topicCounts = useMemo(() => {
-    if (!topics) return null;
+  const { topicCounts, totalTopicsCount } = useMemo(() => {
+    if (!topics) return { topicCounts: null, totalTopicsCount: null };
     const counts = new Map<string, number>();
+    let total = 0;
     for (const topic of topics) {
+      if (topic.meta.isArchived) continue;
+      total += 1;
       const cat = topic.meta.category;
       counts.set(cat, (counts.get(cat) ?? 0) + 1);
     }
-    return counts;
+    return { topicCounts: counts, totalTopicsCount: total };
   }, [topics]);
-
-  const totalTopicsCount = topics ? topics.length : null;
 
   // Options list: "all" + all category items
   const options = useMemo(() => {
