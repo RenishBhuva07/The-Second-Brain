@@ -21,6 +21,7 @@ import {
   type CategoryTaxonomy,
 } from '@/lib/classification';
 import { CategoryVisualDispatcher } from './visuals/CategoryVisualDispatcher';
+import { CategoryArtwork } from './artwork/CategoryArtwork';
 
 interface CategoryHeroProps {
   category: Category;
@@ -93,6 +94,7 @@ export function CategoryHero({
         style={{ backgroundColor: category.accent }}
         aria-hidden="true"
       />
+      <CategoryArtwork category={category.slug} variant="hero" accent={category.accent} />
 
       <div className="relative z-10 grid gap-8 lg:grid-cols-12 lg:items-stretch">
         {/* Left Column: Editorial & Telemetry (7 columns) */}

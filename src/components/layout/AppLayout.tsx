@@ -43,6 +43,7 @@ export function AppLayout() {
       <Sidebar drawerOpen={drawerOpen} onCloseDrawer={() => setDrawerOpen(false)} />
       <div className={`min-h-screen transition-[padding] duration-300 ease-out ${collapsed ? 'lg:pl-[76px]' : 'lg:pl-[264px]'}`}>
         <div id="dashboard-background-slot" aria-hidden="true" />
+        <div id="category-background-slot" aria-hidden="true" />
         <MobileTopBar onOpenMenu={() => setDrawerOpen(true)} />
         <main key={pathname} className="relative z-10 animate-fade-up px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
           <Outlet />

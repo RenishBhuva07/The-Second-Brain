@@ -24,6 +24,11 @@ import { MasteryHud } from '../src/components/dashboard/MasteryHud.tsx';
 import { RevisionOverview } from '../src/components/revision/RevisionOverview.tsx';
 import { CategoriesPage } from '../src/pages/CategoriesPage.tsx';
 import { CategoryDetailPage } from '../src/pages/CategoryDetailPage.tsx';
+import { CategoryArtwork } from '../src/components/categories/artwork/CategoryArtwork.tsx';
+import {
+  CATEGORY_ARTWORK_REGISTRY,
+  resolveCategoryArtwork,
+} from '../src/components/categories/artwork/artworkRegistry.ts';
 import { SubcategoryCombobox } from '../src/components/notes/SubcategoryCombobox.tsx';
 import { getCategory } from '../src/data/categories.ts';
 import { getSubcategorySuggestions } from '../src/lib/classification.ts';
@@ -2167,4 +2172,167 @@ test('23. Classification UI: CategoryDetailPage, CategoryHero live stats, Catego
       (globalThis as unknown as { window: unknown }).window = prevWindow;
     }
   }
+});
+
+test('24. Neural Blueprint Category Artwork: all 8 domains render distinct page and hero layers with theme tokens and unique SVG IDs', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const cssSource = fs.readFileSync(path.resolve(__dirname, '../src/index.css'), 'utf8');
+
+  assert.ok(cssSource.includes('--nb-page-opacity:'), 'CSS defines page artwork opacity token');
+  assert.ok(cssSource.includes('--nb-hero-opacity:'), 'CSS defines hero artwork opacity token');
+  assert.ok(cssSource.includes('.nb-artwork-stage-page'), 'CSS defines page gradient mask stage');
+  assert.ok(cssSource.includes('.nb-artwork-stage-hero'), 'CSS defines hero gradient mask stage');
+
+  // Every configured category must have a dedicated registered pure-art sculpture (no <text> labels)
+  const expectedSignatureBySlug: Record<string, string> = {
+    javascript: 'id="js-core-',
+    react: 'id="react-nuc-',
+    'react-native': 'id="rn-top-',
+    nodejs: 'id="node-hex-',
+    dsa: 'id="dsa-canopy-',
+    'system-design': 'id="sd-hub-',
+    typescript: 'id="ts-frame-',
+    'web-development': 'id="web-plane-',
+  };
+
+  const renderedSignatures = new Set<string>();
+
+  for (const cat of categories) {
+    assert.ok(CATEGORY_ARTWORK_REGISTRY[cat.slug], `Category ${cat.slug} must be registered`);
+    const resolved = resolveCategoryArtwork(cat.slug);
+    assert.equal(resolved.isFallback, false, `Category ${cat.slug} must not fall back`);
+    assert.equal(resolved.accent, cat.accent, `Category ${cat.slug} must use its accent color`);
+
+    const pageHtml = renderToStaticMarkup(
+      React.createElement(
+        SettingsContext.Provider,
+        {
+          value: {
+            settings: { ...DEFAULT_SETTINGS, sidebarCollapsed: false },
+            resolvedTheme: 'light',
+            updateSettings: () => {},
+            isSyncing: false,
+          },
+        },
+        React.createElement(CategoryArtwork, { category: cat.slug, variant: 'page' })
+      )
+    );
+
+    const heroHtml = renderToStaticMarkup(
+      React.createElement(CategoryArtwork, { category: cat.slug, variant: 'hero' })
+    );
+
+    assert.ok(pageHtml.includes(`data-testid="category-artwork-page-${cat.slug}"`));
+    assert.ok(pageHtml.includes('pointer-events-none'));
+    assert.ok(pageHtml.includes('aria-hidden="true"'));
+    assert.ok(pageHtml.includes('fixed inset-x-0 top-14 bottom-0 z-0'));
+    assert.ok(pageHtml.includes('lg:left-[264px]'));
+    assert.ok(pageHtml.includes('nb-artwork-stage-page'));
+    assert.ok(pageHtml.includes('viewBox="0 0 1200 800"'));
+    assert.ok(pageHtml.includes('preserveAspectRatio="xMaxYMid slice"'));
+    assert.equal(pageHtml.includes('<text'), false, `Page sculpture for ${cat.slug} must contain no educational text labels`);
+
+    assert.ok(heroHtml.includes(`data-testid="category-artwork-hero-${cat.slug}"`));
+    assert.ok(heroHtml.includes('pointer-events-none absolute inset-0 z-0'));
+    assert.ok(heroHtml.includes('rounded-[inherit]'));
+    assert.ok(heroHtml.includes('nb-artwork-stage-hero'));
+    assert.ok(heroHtml.includes('viewBox="80 95 1120 610"'));
+    assert.equal(heroHtml.includes('<text'), false, `Hero sculpture for ${cat.slug} must contain no educational text labels`);
+
+    const signature = expectedSignatureBySlug[cat.slug];
+    assert.ok(signature, `Expected signature defined for ${cat.slug}`);
+    assert.ok(pageHtml.includes(signature), `Page blueprint for ${cat.slug} includes domain sculpture clip`);
+    assert.ok(heroHtml.includes(signature), `Hero blueprint for ${cat.slug} includes domain sculpture clip`);
+    renderedSignatures.add(signature);
+  }
+
+  assert.equal(renderedSignatures.size, 8, 'All 8 domains must have distinct artwork compositions');
+
+  // Collapsed sidebar offsets page background cleanly
+  const collapsedPageHtml = renderToStaticMarkup(
+    React.createElement(
+      SettingsContext.Provider,
+      {
+        value: {
+          settings: { ...DEFAULT_SETTINGS, sidebarCollapsed: true },
+          resolvedTheme: 'dark',
+          updateSettings: () => {},
+          isSyncing: false,
+        },
+      },
+      React.createElement(CategoryArtwork, { category: 'dsa', variant: 'page' })
+    )
+  );
+  assert.ok(collapsedPageHtml.includes('lg:left-[76px]'));
+
+  // Unknown category safely falls back
+  const fallbackResolved = resolveCategoryArtwork('quantum-computing');
+  assert.equal(fallbackResolved.isFallback, true);
+  const fallbackHtml = renderToStaticMarkup(
+    React.createElement(CategoryArtwork, { category: 'quantum-computing', variant: 'hero' })
+  );
+  assert.ok(fallbackHtml.includes('data-testid="category-artwork-hero-quantum-computing"'));
+  assert.ok(fallbackHtml.includes('<svg'));
+
+  // CategoryDetailPage renders both page and hero layers with distinct SVG <defs> IDs
+  const emptyNotesCtx: NotesContextValue = {
+    notes: [],
+    loading: false,
+    getNoteBySlug: () => undefined,
+    getNoteById: () => undefined,
+    getNotesForCategory: () => [],
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+    createNote: async () => {
+      throw new Error('Not implemented');
+    },
+    updateNote: async () => {
+      throw new Error('Not implemented');
+    },
+    deleteNote: async () => false,
+    restoreNote: async () => false,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const pageRenderHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      { initialEntries: ['/categories/dsa'] },
+      React.createElement(
+        NotesContext.Provider,
+        { value: emptyNotesCtx },
+        React.createElement(
+          UserDataProvider,
+          null,
+          React.createElement(
+            FavoritesProvider,
+            null,
+            React.createElement(
+              RevisionProvider,
+              null,
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, {
+                  path: '/categories/:slug',
+                  element: React.createElement(CategoryDetailPage),
+                })
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+
+  assert.ok(pageRenderHtml.includes('data-testid="category-artwork-page-dsa"'));
+  assert.ok(pageRenderHtml.includes('data-testid="category-artwork-hero-dsa"'));
+  assert.ok(pageRenderHtml.includes('relative z-10 mx-auto max-w-6xl'));
+  assert.equal(pageRenderHtml.includes('data-testid="neural-consciousness-background"'), false);
+
+  const dotsIdMatches = [...pageRenderHtml.matchAll(/id="(nb-dots-[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(dotsIdMatches.length, 2, 'Page and hero layers must each emit a <pattern> ID');
+  assert.notEqual(dotsIdMatches[0], dotsIdMatches[1], 'Page and hero SVG <defs> IDs must be unique');
 });

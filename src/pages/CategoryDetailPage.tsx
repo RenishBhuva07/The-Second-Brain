@@ -8,6 +8,7 @@ import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
+import { CategoryArtwork } from '@/components/categories/artwork/CategoryArtwork';
 import { buildCategoryTaxonomy, getRelatedCategories } from '@/lib/classification';
 import type { Topic } from '@/types/content';
 
@@ -58,8 +59,10 @@ export function CategoryDetailPage() {
       : [taxonomy.byKey.get(effectiveSelectedSubcategory)!];
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <Breadcrumbs items={[{ label: 'Categories', to: '/categories' }, { label: category.title }]} />
+    <>
+      <CategoryArtwork category={category.slug} variant="page" />
+      <div className="relative z-10 mx-auto max-w-6xl">
+        <Breadcrumbs items={[{ label: 'Categories', to: '/categories' }, { label: category.title }]} />
 
       <CategoryHero
         category={category}
@@ -120,7 +123,8 @@ export function CategoryDetailPage() {
           ))}
         </div>
       </section>
-    </div>
+      </div>
+    </>
   );
 }
 

@@ -56,6 +56,11 @@
   --nc-digital-2: rgb(118 96 226);
   --nc-opacity: 0.16;
   --nc-atmosphere: radial-gradient(circle at 72% 48%, rgb(var(--color-accent) / 0.055) 0%, rgb(var(--color-accent-2) / 0.025) 42%, transparent 74%);
+  /* Neural Blueprint category artwork tokens (Classic Light) */
+  --nb-page-opacity: 0.135;
+  --nb-page-opacity-mobile: 0.095;
+  --nb-hero-opacity: 0.18;
+  --nb-hero-opacity-mobile: 0.13;
   color-scheme: light;
 }
 
@@ -81,6 +86,11 @@
   --nc-digital-2: rgb(var(--color-accent-2));
   --nc-opacity: 0.20;
   --nc-atmosphere: radial-gradient(circle at 72% 48%, rgb(var(--color-accent) / 0.095) 0%, rgb(var(--color-accent-2) / 0.04) 44%, transparent 74%);
+  /* Neural Blueprint category artwork tokens (Classic Dark) */
+  --nb-page-opacity: 0.17;
+  --nb-page-opacity-mobile: 0.12;
+  --nb-hero-opacity: 0.22;
+  --nb-hero-opacity-mobile: 0.16;
   color-scheme: dark;
 }
 
@@ -107,6 +117,11 @@
   --nc-digital-2: rgb(74 134 172);
   --nc-opacity: 0.165;
   --nc-atmosphere: radial-gradient(circle at 72% 48%, rgb(var(--color-accent) / 0.05) 0%, rgb(var(--color-accent-2) / 0.055) 44%, transparent 74%);
+  /* Neural Blueprint category artwork tokens (Arctic Light) */
+  --nb-page-opacity: 0.14;
+  --nb-page-opacity-mobile: 0.10;
+  --nb-hero-opacity: 0.185;
+  --nb-hero-opacity-mobile: 0.135;
   color-scheme: light;
 }
 
@@ -132,6 +147,11 @@
   --nc-digital-2: rgb(var(--color-accent-2));
   --nc-opacity: 0.205;
   --nc-atmosphere: radial-gradient(circle at 72% 48%, rgb(var(--color-accent) / 0.09) 0%, rgb(var(--color-accent-2) / 0.055) 44%, transparent 74%);
+  /* Neural Blueprint category artwork tokens (Arctic Dark) */
+  --nb-page-opacity: 0.175;
+  --nb-page-opacity-mobile: 0.125;
+  --nb-hero-opacity: 0.225;
+  --nb-hero-opacity-mobile: 0.165;
   color-scheme: dark;
 }
 
@@ -480,6 +500,58 @@
 
     .nc-outer-atmosphere {
       opacity: 1;
+    }
+  }
+
+  .nb-artwork-stage-page {
+    opacity: var(--nb-page-opacity-mobile, 0.095);
+    transition: opacity 250ms ease;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgb(0 0 0 / 0.14) 18%,
+      rgb(0 0 0 / 0.56) 44%,
+      rgb(0 0 0 / 0.92) 70%,
+      rgb(0 0 0 / 1) 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgb(0 0 0 / 0.14) 18%,
+      rgb(0 0 0 / 0.56) 44%,
+      rgb(0 0 0 / 0.92) 70%,
+      rgb(0 0 0 / 1) 100%
+    );
+  }
+
+  .nb-artwork-stage-hero {
+    opacity: var(--nb-hero-opacity-mobile, 0.13);
+    transition: opacity 250ms ease;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      rgb(0 0 0 / 0.08) 0%,
+      rgb(0 0 0 / 0.34) 32%,
+      rgb(0 0 0 / 0.86) 60%,
+      rgb(0 0 0 / 1) 82%,
+      rgb(0 0 0 / 0.96) 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      rgb(0 0 0 / 0.08) 0%,
+      rgb(0 0 0 / 0.34) 32%,
+      rgb(0 0 0 / 0.86) 60%,
+      rgb(0 0 0 / 1) 82%,
+      rgb(0 0 0 / 0.96) 100%
+    );
+  }
+
+  @media (min-width: 640px) {
+    .nb-artwork-stage-page {
+      opacity: var(--nb-page-opacity, 0.135);
+    }
+
+    .nb-artwork-stage-hero {
+      opacity: var(--nb-hero-opacity, 0.18);
     }
   }
 }
