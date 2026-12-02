@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import type { ContentBlock } from './structuredContent.ts';
+import type { ContentBlock, NeuralChallenge, NeuralChallengeDifficulty } from './structuredContent.ts';
+
+export type { NeuralChallenge, NeuralChallengeDifficulty };
 
 export type NoteSource = 'builtin' | 'user';
 
@@ -45,6 +47,7 @@ export interface Note {
   Content?: ComponentType;
   content?: string;
   contentBlocks?: ContentBlock[];
+  practiceProblems?: NeuralChallenge[];
 }
 
 export type Topic = Note;
@@ -70,6 +73,7 @@ export interface CreateNoteInput {
   featured?: boolean;
   order?: number;
   related?: string[];
+  practiceProblems?: NeuralChallenge[];
 }
 
 export interface UpdateNoteInput {
@@ -85,6 +89,7 @@ export interface UpdateNoteInput {
   order?: number;
   related?: string[];
   isArchived?: boolean;
+  practiceProblems?: NeuralChallenge[];
 }
 
 export interface StoredUserNote {
@@ -95,6 +100,7 @@ export interface StoredUserNote {
   codeExamples: number;
   toc: TocHeading[];
   contentBlocks?: ContentBlock[];
+  practiceProblems?: NeuralChallenge[];
 }
 
 export interface NoteTombstone {

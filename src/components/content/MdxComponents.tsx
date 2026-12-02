@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { isValidElement } from 'react';
 import { Hash } from 'lucide-react';
-import { slugify, textOf } from '@/lib/text';
+import { resolveContentHeadingId, slugify, textOf } from '@/lib/text';
 import { Annotation } from '@/components/content/Annotation';
 import { BeforeAfter } from '@/components/content/BeforeAfter';
 import { Callout } from '@/components/content/Callout';
@@ -20,7 +20,7 @@ import { NoteLinkCard } from '@/components/content/NoteLinkCard';
 import { StepList } from '@/components/content/StepList';
 
 function SectionHeading({ level, id, children }: { level: 2 | 3; id?: string; children?: ReactNode }) {
-  const resolvedId = id || slugify(textOf(children));
+  const resolvedId = resolveContentHeadingId(id || slugify(textOf(children)));
   const Tag = level === 2 ? 'h2' : 'h3';
   return (
     <Tag id={resolvedId} className="group">

@@ -20,6 +20,7 @@ import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts
 import { toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
 import { buildBacklinksIndex } from '../lib/neuralLinks.ts';
+import { normalizePracticeProblems } from '../lib/neuralChallenges.ts';
 import { AuthContext } from './AuthContext.tsx';
 
 export interface NotesContextValue {
@@ -175,13 +176,18 @@ export function NotesProvider({
       const previousNotes = [...notes];
 
       // Optimistic update
+      const { practiceProblems: inputProblems, ...metaPatch } = input;
       const optimisticNotes = notes.map((n) => {
         if (n.id === idOrSlug || n.meta.slug === idOrSlug) {
+          const nextProblems =
+            inputProblems !== undefined
+              ? normalizePracticeProblems(inputProblems)
+              : n.practiceProblems;
           return {
             ...n,
             meta: {
               ...n.meta,
-              ...input,
+              ...metaPatch,
               updatedAt: new Date().toISOString().split('T')[0],
             },
             content: input.content !== undefined ? input.content : n.content,
@@ -190,6 +196,7 @@ export function NotesProvider({
               input.content !== undefined
                 ? parseMarkdownToStructuredBlocks(input.content)
                 : n.contentBlocks,
+            practiceProblems: nextProblems && nextProblems.length > 0 ? nextProblems : undefined,
           };
         }
         return n;

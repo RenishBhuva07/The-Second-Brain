@@ -1,5 +1,5 @@
 import { parsePropsString } from './propParser.ts';
-import { createHeadingIdGenerator, slugify } from './text.ts';
+import { createHeadingIdGenerator, resolveContentHeadingId, slugify } from './text.ts';
 import type { Note } from '../types/content.ts';
 import type { ContentBlock, NeuralTabItem, NeuralTabsBlock } from '../types/structuredContent.ts';
 
@@ -585,7 +585,7 @@ export function removeNeuralTabsInMarkdown(markdown: string, occurrenceIndex: nu
 export function blocksContainHeadingId(blocks: ContentBlock[], headingId: string): boolean {
   for (const block of blocks) {
     if (block.type === 'heading') {
-      const id = block.id || slugify(block.text);
+      const id = resolveContentHeadingId(block.id || slugify(block.text));
       if (id === headingId) return true;
     }
   }
@@ -691,7 +691,7 @@ export function findTabMatchForQuery(
           if (child.type === 'heading') {
             const lowerHeading = child.text.toLowerCase();
             if (terms.every((t) => lowerHeading.includes(t))) {
-              return { tabId: item.id, headingId: child.id || slugify(child.text) };
+              return { tabId: item.id, headingId: resolveContentHeadingId(child.id || slugify(child.text)) };
             }
           }
         }

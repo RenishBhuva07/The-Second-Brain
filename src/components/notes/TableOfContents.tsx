@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ListTree } from 'lucide-react';
-import { textOf, slugify } from '@/lib/text';
-import type { ReactNode } from 'react';
+import { resolveContentHeadingId, slugify, textOf } from '@/lib/text';
+import { resolveActiveHeadingId, type HeadingPosition, type TocItem } from '@/lib/toc';
 
-export interface TocItem {
-  id: string;
-  text: string;
-  level: 2 | 3;
+export type { TocItem, HeadingPosition };
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 export function useTableOfContents(content: ReactNode): TocItem[] {
@@ -23,7 +27,13 @@ export function useTableOfContents(content: ReactNode): TocItem[] {
         const element = node as { type: unknown; props?: { children?: ReactNode } };
         if (element.type === 'h2' || element.type === 'h3') {
           const text = textOf(element.props?.children);
-          if (text) items.push({ id: slugify(text), text, level: element.type === 'h2' ? 2 : 3 });
+          if (text) {
+            items.push({
+              id: resolveContentHeadingId(slugify(text)),
+              text,
+              level: element.type === 'h2' ? 2 : 3,
+            });
+          }
         }
         walk(element.props?.children);
       }
@@ -34,39 +44,182 @@ export function useTableOfContents(content: ReactNode): TocItem[] {
   }, [content]);
 }
 
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 export function useActiveHeading(ids: string[]): string {
   const [activeId, setActiveId] = useState('');
   const idsKey = ids.join('|');
+  const pinnedClickRef = useRef<{ id: string; expiresAt: number } | null>(null);
 
   useEffect(() => {
-    if (!idsKey) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!idsKey) {
+      setActiveId('');
+      pinnedClickRef.current = null;
+      return;
+    }
+
     const currentIds = idsKey.split('|').filter(Boolean);
-    const headings = currentIds
-      .map((id) => document.getElementById(id))
-      .filter((element): element is HTMLElement => element !== null);
-    if (headings.length === 0) return;
+    const idSet = new Set(currentIds);
+    let rafId: number | null = null;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActiveId(visible[0].target.id);
-      },
-      { rootMargin: '-20% 0% -70% 0%' },
-    );
+    const updateActiveHeading = () => {
+      rafId = null;
+      const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+      const scrollHeight = document.documentElement.scrollHeight || 0;
+      const maxScroll = Math.max(0, scrollHeight - viewportHeight);
 
-    headings.forEach((heading) => observer.observe(heading));
-    return () => observer.disconnect();
+      const pinned = pinnedClickRef.current;
+      if (pinned) {
+        if (!idSet.has(pinned.id)) {
+          pinnedClickRef.current = null;
+        } else if (Date.now() < pinned.expiresAt) {
+          setActiveId((prev) => (prev === pinned.id ? prev : pinned.id));
+          return;
+        } else {
+          const pinnedEl = document.getElementById(pinned.id);
+          const isAtBottom = maxScroll <= 0 || maxScroll - scrollY <= 4;
+          const pinnedTop = pinnedEl ? pinnedEl.getBoundingClientRect().top : -1;
+          if (isAtBottom && pinnedEl && pinnedTop >= 0 && pinnedTop < viewportHeight) {
+            setActiveId((prev) => (prev === pinned.id ? prev : pinned.id));
+            return;
+          }
+          pinnedClickRef.current = null;
+        }
+      }
+
+      const headings: HeadingPosition[] = [];
+      for (const id of currentIds) {
+        const el = document.getElementById(id);
+        if (!el || el.getClientRects().length === 0) continue;
+        headings.push({ id, top: el.getBoundingClientRect().top });
+      }
+
+      const nextId = resolveActiveHeadingId({
+        headings,
+        scrollY,
+        viewportHeight,
+        scrollHeight,
+      });
+      setActiveId((prev) => (prev === nextId ? prev : nextId));
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateActiveHeading);
+    };
+
+    const handleRevealHeading = (event: Event) => {
+      const targetId = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!targetId || !idSet.has(targetId)) return;
+      pinnedClickRef.current = { id: targetId, expiresAt: Date.now() + 900 };
+      setActiveId((prev) => (prev === targetId ? prev : targetId));
+    };
+
+    const releasePinnedClick = () => {
+      if (!pinnedClickRef.current) return;
+      pinnedClickRef.current = null;
+      scheduleUpdate();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(event.key)) {
+        releasePinnedClick();
+      }
+    };
+
+    const handleScrollEnd = () => {
+      if (!pinnedClickRef.current) return;
+      pinnedClickRef.current.expiresAt = 0;
+      scheduleUpdate();
+    };
+
+    updateActiveHeading();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    window.addEventListener('second-brain:tabs-change', scheduleUpdate);
+    window.addEventListener('second-brain:reveal-heading', handleRevealHeading);
+    window.addEventListener('wheel', releasePinnedClick, { passive: true });
+    window.addEventListener('touchstart', releasePinnedClick, { passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+    if ('onscrollend' in window) {
+      window.addEventListener('scrollend', handleScrollEnd, { passive: true });
+    }
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && document.body) {
+      resizeObserver = new ResizeObserver(() => {
+        scheduleUpdate();
+      });
+      resizeObserver.observe(document.body);
+    }
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('second-brain:tabs-change', scheduleUpdate);
+      window.removeEventListener('second-brain:reveal-heading', handleRevealHeading);
+      window.removeEventListener('wheel', releasePinnedClick);
+      window.removeEventListener('touchstart', releasePinnedClick);
+      window.removeEventListener('keydown', handleKeyDown);
+      if ('onscrollend' in window) {
+        window.removeEventListener('scrollend', handleScrollEnd);
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+    };
   }, [idsKey]);
 
   return activeId;
 }
 
 export function TableOfContents({ items, activeId }: { items: TocItem[]; activeId: string }) {
+  const navRef = useRef<HTMLElement>(null);
+  const linkRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
+
+  useEffect(() => {
+    if (!activeId || typeof window === 'undefined') return;
+    const activeLink = linkRefs.current.get(activeId);
+    if (!activeLink) return;
+
+    // Only scroll the TOC's own scrollable container (aside), never the main window.
+    let container = navRef.current?.parentElement ?? null;
+    while (container) {
+      const style = window.getComputedStyle(container);
+      const isScrollableY = style.overflowY === 'auto' || style.overflowY === 'scroll';
+      if (isScrollableY && container.scrollHeight > container.clientHeight) {
+        break;
+      }
+      container = container.parentElement;
+    }
+    if (!container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const itemRect = activeLink.getBoundingClientRect();
+    const padding = 8;
+    const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
+
+    if (itemRect.top < containerRect.top + padding) {
+      container.scrollTo({
+        top: Math.max(0, container.scrollTop + (itemRect.top - containerRect.top) - padding),
+        behavior,
+      });
+    } else if (itemRect.bottom > containerRect.bottom - padding) {
+      container.scrollTo({
+        top: container.scrollTop + (itemRect.bottom - containerRect.bottom) + padding,
+        behavior,
+      });
+    }
+  }, [activeId]);
+
   if (items.length === 0) return null;
   return (
-    <nav aria-label="Table of contents">
+    <nav ref={navRef} aria-label="Table of contents">
       <p className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">
         <ListTree className="h-4 w-4" aria-hidden="true" />
         On this page
@@ -77,12 +230,30 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
           return (
             <li key={item.id}>
               <a
+                ref={(el) => {
+                  if (el) {
+                    linkRefs.current.set(item.id, el);
+                  } else {
+                    linkRefs.current.delete(item.id);
+                  }
+                }}
                 href={`#${item.id}`}
-                onClick={() => {
-                  if (typeof window !== 'undefined') {
-                    window.dispatchEvent(
-                      new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
-                    );
+                onClick={(event) => {
+                  if (typeof window === 'undefined') return;
+                  window.dispatchEvent(
+                    new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
+                  );
+
+                  const target = document.getElementById(item.id);
+                  if (target) {
+                    event.preventDefault();
+                    target.scrollIntoView({
+                      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                      block: 'start',
+                    });
+                    if (window.location.hash !== `#${item.id}`) {
+                      window.history.replaceState(null, '', `#${item.id}`);
+                    }
                   }
                 }}
                 aria-current={isActive ? 'location' : undefined}

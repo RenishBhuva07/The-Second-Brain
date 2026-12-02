@@ -232,6 +232,20 @@ export interface NoteLinkBlock {
   label?: string;
 }
 
+export type NeuralChallengeDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface NeuralChallenge {
+  problemNumber: number;
+  title: string;
+  difficulty: NeuralChallengeDifficulty;
+  url: string;
+}
+
+export interface NeuralChallengesBlock {
+  type: 'neuralChallenges';
+  practiceProblems: NeuralChallenge[];
+}
+
 export interface CustomBlock {
   type: 'custom';
   componentName: string;
@@ -271,6 +285,7 @@ export type ContentBlock =
   | ConceptCardBlock
   | ImageBlock
   | NoteLinkBlock
+  | NeuralChallengesBlock
   | CustomBlock
   | RawFallbackBlock;
 

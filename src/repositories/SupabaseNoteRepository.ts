@@ -3,6 +3,10 @@ import { supabase } from '../lib/supabase/client.ts';
 import type { Database } from '../types/database.ts';
 import type { Note, NoteMeta, TocHeading } from '../types/content.ts';
 import type { ContentBlock } from '../types/structuredContent.ts';
+import {
+  extractPracticeProblemsFromBlocks,
+  stripNeuralChallengesBlocks,
+} from '../lib/neuralChallenges.ts';
 import { categories } from '../data/categories.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -30,7 +34,9 @@ function isValidContentBlocks(blocks: unknown): blocks is ContentBlock[] {
  * Maps a remote PostgreSQL row from `canonical_notes` to the application `Note` model.
  */
 function mapRowToNote(row: CanonicalRow, fallbackNote?: Note | null): Note {
-  const contentBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : undefined;
+  const rawBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : undefined;
+  const practiceProblems = rawBlocks ? extractPracticeProblemsFromBlocks(rawBlocks) : [];
+  const contentBlocks = rawBlocks ? stripNeuralChallengesBlocks(rawBlocks) : undefined;
 
   const toc: TocHeading[] = Array.isArray(row.toc)
     ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
@@ -65,6 +71,7 @@ function mapRowToNote(row: CanonicalRow, fallbackNote?: Note | null): Note {
     codeExamples: row.code_examples || 0,
     toc,
     contentBlocks,
+    ...(practiceProblems.length > 0 ? { practiceProblems } : {}),
     content: row.plain_text || '',
     // Secondary fallback: retain compiled MDX component if available locally
     Content: fallbackNote?.Content,

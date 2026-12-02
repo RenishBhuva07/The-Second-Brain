@@ -118,6 +118,13 @@ export function NeuralTabs({
     }
   }, [revealTabId, resolvedItems]);
 
+  // Notify TOC scrollspy when active tab content mounts or changes
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('second-brain:tabs-change'));
+    }
+  }, [activeTabId]);
+
   const revealHeadingIfInsideTab = useCallback(
     (headingId: string, shouldScroll: boolean) => {
       if (!headingId) return;
@@ -126,10 +133,13 @@ export function NeuralTabs({
 
       setSelectedTabId(matchedTabId);
       if (shouldScroll && typeof window !== 'undefined' && typeof document !== 'undefined') {
+        const prefersReduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
             document.getElementById(headingId)?.scrollIntoView({
-              behavior: 'smooth',
+              behavior: prefersReduced ? 'auto' : 'smooth',
               block: 'start',
             });
           });

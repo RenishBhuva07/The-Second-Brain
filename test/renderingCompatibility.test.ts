@@ -12,7 +12,13 @@ import { NotesContext, type NotesContextValue } from '../src/context/NotesContex
 import { UserDataProvider } from '../src/context/UserDataContext.tsx';
 import { FavoritesProvider } from '../src/context/FavoritesContext.tsx';
 import { RevisionProvider } from '../src/context/RevisionContext.tsx';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { TopicPage } from '../src/pages/TopicPage.tsx';
+import { NeuralChallengesSection } from '../src/components/notes/NeuralChallengesSection.tsx';
+import { NeuralChallengesEditor } from '../src/components/notes/NeuralChallengesEditor.tsx';
+import { TableOfContents } from '../src/components/notes/TableOfContents.tsx';
+import { buildTopicTocItems, resolveActiveHeadingId } from '../src/lib/toc.ts';
+import { extractHeadings } from '../src/lib/noteUtils.ts';
 import { CategoryMasteryList } from '../src/components/dashboard/CategoryMasteryList.tsx';
 import { MasteryHud } from '../src/components/dashboard/MasteryHud.tsx';
 import { RevisionOverview } from '../src/components/revision/RevisionOverview.tsx';
@@ -1208,4 +1214,746 @@ test('14. Neural Consciousness Background: dashboard-only fixed background, side
       'Non-dashboard routes must not mount NeuralConsciousnessBackground'
     );
   }
+});
+
+test('15. Neural Challenges: renders at bottom of TopicPage outside NeuralTabs and hides when empty', () => {
+  const noteWithChallenges: Note = {
+    id: 'nc-challenge-note-1',
+    meta: {
+      id: 'nc-challenge-note-1',
+      slug: 'sliding-window-guide',
+      title: 'Sliding Window Guide',
+      description: 'Window patterns for substrings.',
+      category: 'dsa',
+      tags: ['DSA'],
+      readingTime: 6,
+      createdAt: '2026-11-20',
+      updatedAt: '2026-11-20',
+      source: 'user',
+    },
+    plainText: 'Sliding Window Guide',
+    codeExamples: 0,
+    toc: [],
+    contentBlocks: [
+      { type: 'paragraph', text: 'Intro paragraph before tabs.' },
+      {
+        type: 'neuralTabs',
+        items: [
+          {
+            id: 'tab-1',
+            label: 'Concept',
+            contentBlocks: [{ type: 'paragraph', text: 'Tab 1 body' }],
+          },
+          {
+            id: 'tab-2',
+            label: 'Template',
+            contentBlocks: [{ type: 'paragraph', text: 'Tab 2 body' }],
+          },
+        ],
+      },
+      // Even if present in raw blocks, StructuredContentRenderer must ignore it
+      {
+        type: 'neuralChallenges',
+        practiceProblems: [
+          {
+            problemNumber: 3,
+            title: 'Longest Substring Without Repeating Characters',
+            difficulty: 'medium',
+            url: 'https://leetcode.com/problems/longest-substring-without-repeating-characters/',
+          },
+        ],
+      },
+    ],
+    practiceProblems: [
+      {
+        problemNumber: 3,
+        title: 'Longest Substring Without Repeating Characters',
+        difficulty: 'medium',
+        url: 'https://leetcode.com/problems/longest-substring-without-repeating-characters/',
+      },
+      {
+        problemNumber: 1,
+        title: 'Two Sum',
+        difficulty: 'easy',
+        url: 'https://leetcode.com/problems/two-sum/',
+      },
+      {
+        problemNumber: 76,
+        title: 'Minimum Window Substring',
+        difficulty: 'hard',
+        url: 'https://leetcode.com/problems/minimum-window-substring/',
+      },
+    ],
+  };
+
+  const noteWithoutChallenges: Note = {
+    ...noteWithChallenges,
+    id: 'nc-challenge-note-2',
+    meta: {
+      ...noteWithChallenges.meta,
+      id: 'nc-challenge-note-2',
+      slug: 'no-challenges-note',
+      title: 'No Challenges Note',
+    },
+    contentBlocks: [{ type: 'paragraph', text: 'Simple note without challenges.' }],
+    practiceProblems: undefined,
+  };
+
+  const notesCtx: NotesContextValue = {
+    notes: [noteWithChallenges, noteWithoutChallenges],
+    loading: false,
+    getNoteBySlug: (slug) =>
+      slug === noteWithChallenges.meta.slug
+        ? noteWithChallenges
+        : slug === noteWithoutChallenges.meta.slug
+          ? noteWithoutChallenges
+          : undefined,
+    getNoteById: (id) =>
+      id === noteWithChallenges.id
+        ? noteWithChallenges
+        : id === noteWithoutChallenges.id
+          ? noteWithoutChallenges
+          : undefined,
+    getNotesForCategory: () => [noteWithChallenges, noteWithoutChallenges],
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+    createNote: async () => noteWithChallenges,
+    updateNote: async () => noteWithChallenges,
+    deleteNote: async () => true,
+    restoreNote: async () => false,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const renderTopicRoute = (slug: string) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: [`/notes/${slug}`] },
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: DEFAULT_SETTINGS,
+              resolvedTheme: 'light',
+              updateSettings: () => {},
+            },
+          },
+          React.createElement(
+            NotesContext.Provider,
+            { value: notesCtx },
+            React.createElement(
+              UserDataProvider,
+              null,
+              React.createElement(
+                FavoritesProvider,
+                null,
+                React.createElement(
+                  RevisionProvider,
+                  null,
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/notes/:slug',
+                      element: React.createElement(TopicPage),
+                    })
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+
+  const htmlWith = renderTopicRoute('sliding-window-guide');
+  const sectionMatches = htmlWith.match(/data-testid="neural-challenges-section"/g) ?? [];
+  assert.equal(sectionMatches.length, 1, 'Neural Challenges section must render exactly once');
+  assert.ok(htmlWith.includes('Neural Challenges'));
+  assert.ok(htmlWith.includes('3 problems'));
+  assert.ok(htmlWith.includes('Put your knowledge into practice.'));
+  assert.ok(htmlWith.includes('Longest Substring Without Repeating Characters'));
+  assert.ok(htmlWith.includes('Two Sum'));
+  assert.ok(htmlWith.includes('Minimum Window Substring'));
+  assert.ok(htmlWith.includes('Easy') && htmlWith.includes('Medium') && htmlWith.includes('Hard'));
+  assert.ok(htmlWith.includes('target="_blank"'));
+  assert.ok(htmlWith.includes('rel="noopener noreferrer"'));
+
+  // Placed outside and after NeuralTabs
+  const tabsEndIdx = htmlWith.indexOf('</section>');
+  const challengesIdx = htmlWith.indexOf('data-testid="neural-challenges-section"');
+  assert.ok(tabsEndIdx !== -1 && challengesIdx > tabsEndIdx, 'Neural Challenges must appear after NeuralTabs');
+
+  const htmlWithout = renderTopicRoute('no-challenges-note');
+  assert.equal(
+    htmlWithout.includes('data-testid="neural-challenges-section"'),
+    false,
+    'Neural Challenges section must be completely hidden when note has no challenges'
+  );
+
+  // Direct check for empty NeuralChallengesSection & unsafe URL filtering
+  assert.equal(renderToStaticMarkup(React.createElement(NeuralChallengesSection, { challenges: [] })), '');
+  assert.equal(
+    renderToStaticMarkup(
+      React.createElement(NeuralChallengesSection, {
+        challenges: [
+          {
+            problemNumber: 1,
+            title: 'Unsafe',
+            difficulty: 'easy',
+            url: 'javascript:alert(1)',
+          },
+        ],
+      })
+    ),
+    ''
+  );
+
+  // Segmented difficulty control in NeuralChallengesEditor
+  const unselectedEditorHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesEditor, {
+      drafts: [
+        {
+          id: 'draft-new',
+          url: '',
+          title: '',
+          problemNumber: '',
+          difficulty: '',
+          titleManuallyEdited: false,
+        },
+      ],
+      onChange: () => {},
+      errorsById: {},
+      showValidationErrors: false,
+    })
+  );
+  assert.equal(unselectedEditorHtml.includes('<select'), false, 'Difficulty must not render a native select');
+  assert.ok(unselectedEditorHtml.includes('role="radiogroup"'));
+  assert.ok(unselectedEditorHtml.includes('grid-cols-3'));
+  assert.equal((unselectedEditorHtml.match(/role="radio"/g) ?? []).length, 3);
+  assert.equal((unselectedEditorHtml.match(/aria-checked="true"/g) ?? []).length, 0, 'New challenge must not preselect difficulty');
+
+  const selectedEditorHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesEditor, {
+      drafts: [
+        {
+          id: 'draft-edit',
+          url: 'https://leetcode.com/problems/two-sum/',
+          title: 'Two Sum',
+          problemNumber: '1',
+          difficulty: 'medium',
+          titleManuallyEdited: false,
+        },
+      ],
+      onChange: () => {},
+      errorsById: {},
+      showValidationErrors: false,
+    })
+  );
+  assert.equal((selectedEditorHtml.match(/aria-checked="true"/g) ?? []).length, 1);
+  assert.ok(selectedEditorHtml.includes('aria-checked="true"') && selectedEditorHtml.includes('text-amber-700'));
+  assert.ok(selectedEditorHtml.includes('Related LeetCode practice problems.'));
+  assert.ok(selectedEditorHtml.includes('bg-amber-500/[0.04]'));
+  assert.ok(selectedEditorHtml.includes('grid w-full grid-cols-3 gap-2.5'));
+
+  const emptyEditorHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesEditor, {
+      drafts: [],
+      onChange: () => {},
+      errorsById: {},
+      showValidationErrors: false,
+    })
+  );
+  assert.ok(emptyEditorHtml.includes('Related LeetCode practice problems.'));
+  assert.ok(emptyEditorHtml.includes('Add Challenge'));
+  assert.equal(emptyEditorHtml.includes('Challenge #1'), false);
+
+  const multiEditorHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesEditor, {
+      drafts: [
+        {
+          id: 'd1',
+          url: 'https://leetcode.com/problems/two-sum/',
+          title: 'Two Sum',
+          problemNumber: '1',
+          difficulty: 'easy',
+          titleManuallyEdited: false,
+        },
+        {
+          id: 'd2',
+          url: 'https://leetcode.com/problems/sort-an-array/',
+          title: 'Sort An Array',
+          problemNumber: '912',
+          difficulty: 'medium',
+          titleManuallyEdited: false,
+        },
+      ],
+      onChange: () => {},
+      errorsById: {},
+      showValidationErrors: false,
+    })
+  );
+  assert.ok(multiEditorHtml.includes('divide-y divide-line'));
+  assert.ok(multiEditorHtml.includes('Challenge #1') && multiEditorHtml.includes('Challenge #2'));
+
+  // Verify NoteEditorModal places NeuralChallengesEditor below Markdown & Component Body and before Footer
+  const editorModalSource = fs.readFileSync(
+    path.join(rootDir, 'src', 'components', 'notes', 'NoteEditorModal.tsx'),
+    'utf8'
+  );
+  const bodyIdx = editorModalSource.indexOf('Markdown & Component Body');
+  const challengesIdxInEditor = editorModalSource.indexOf('<NeuralChallengesEditor');
+  const footerIdx = editorModalSource.indexOf('{/* Footer Actions */}');
+  assert.ok(
+    bodyIdx !== -1 && challengesIdxInEditor > bodyIdx && challengesIdxInEditor < footerIdx,
+    'NeuralChallengesEditor must appear after Markdown & Component Body and immediately before Footer Actions'
+  );
+});
+
+test('16. TopicPage bottom section order, LeetCode card branding, watermark, and empty section handling', () => {
+  const relatedNote: Note = {
+    id: 'nc-related-note',
+    meta: {
+      id: 'nc-related-note',
+      slug: 'related-array-note',
+      title: 'Related Array Note',
+      description: 'Foundational array patterns.',
+      category: 'dsa',
+      tags: ['DSA'],
+      readingTime: 4,
+      createdAt: '2026-11-20',
+      updatedAt: '2026-11-20',
+      source: 'user',
+    },
+    plainText: 'Related Array Note',
+    codeExamples: 0,
+    toc: [],
+    contentBlocks: [{ type: 'paragraph', text: 'Related body.' }],
+  };
+
+  const backlinkSource: Note = {
+    ...relatedNote,
+    id: 'nc-backlink-source',
+    meta: {
+      ...relatedNote.meta,
+      id: 'nc-backlink-source',
+      slug: 'backlink-source-note',
+      title: 'Backlink Source Note',
+      description: 'Links to main note.',
+    },
+  };
+
+  const fullNote: Note = {
+    id: 'nc-full-bottom-note',
+    meta: {
+      id: 'nc-full-bottom-note',
+      slug: 'full-bottom-note',
+      title: 'Sorting Practice Note',
+      description: 'All bottom sections present.',
+      category: 'dsa',
+      tags: ['DSA'],
+      readingTime: 5,
+      createdAt: '2026-11-20',
+      updatedAt: '2026-11-20',
+      source: 'user',
+      related: ['related-array-note'],
+    },
+    plainText: 'Sorting Practice Note',
+    codeExamples: 0,
+    toc: [],
+    contentBlocks: [
+      {
+        type: 'neuralTabs',
+        items: [
+          { id: 't1', label: 'Overview', contentBlocks: [{ type: 'paragraph', text: 'Overview body' }] },
+        ],
+      },
+    ],
+    practiceProblems: [
+      {
+        problemNumber: 912,
+        title: 'Sort an Array',
+        difficulty: 'medium',
+        url: 'https://leetcode.com/problems/sort-an-array/',
+      },
+    ],
+  };
+
+  const emptyBottomNote: Note = {
+    ...fullNote,
+    id: 'nc-empty-bottom-note',
+    meta: {
+      ...fullNote.meta,
+      id: 'nc-empty-bottom-note',
+      slug: 'empty-bottom-note',
+      title: 'Empty Bottom Note',
+      related: ['does-not-exist'],
+    },
+    practiceProblems: [],
+  };
+
+  const allNotes = [fullNote, emptyBottomNote, relatedNote, backlinkSource];
+  const notesCtx: NotesContextValue = {
+    notes: allNotes,
+    loading: false,
+    getNoteBySlug: (slug) => allNotes.find((n) => n.meta.slug === slug),
+    getNoteById: (id) => allNotes.find((n) => n.id === id),
+    getNotesForCategory: () => allNotes,
+    getAdjacentNotes: (slug) =>
+      slug === 'full-bottom-note' ? { previous: relatedNote, next: backlinkSource } : {},
+    getBacklinks: (id) => (id === 'nc-full-bottom-note' ? [backlinkSource] : []),
+    createNote: async () => fullNote,
+    updateNote: async () => fullNote,
+    deleteNote: async () => true,
+    restoreNote: async () => false,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const renderRoute = (slug: string) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: [`/notes/${slug}`] },
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: DEFAULT_SETTINGS,
+              resolvedTheme: 'light',
+              updateSettings: () => {},
+            },
+          },
+          React.createElement(
+            NotesContext.Provider,
+            { value: notesCtx },
+            React.createElement(
+              UserDataProvider,
+              null,
+              React.createElement(
+                FavoritesProvider,
+                null,
+                React.createElement(
+                  RevisionProvider,
+                  null,
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/notes/:slug',
+                      element: React.createElement(TopicPage),
+                    })
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+
+  const fullHtml = renderRoute('full-bottom-note');
+
+  // Verify exact order: NeuralTabs -> Neural Challenges -> Linked From -> Related Concepts -> Prev/Next
+  const tabsIdx = fullHtml.indexOf('Overview body');
+  const challengesIdx = fullHtml.indexOf('data-testid="neural-challenges-section"');
+  const linkedFromIdx = fullHtml.indexOf('data-testid="linked-from-section"');
+  const relatedIdx = fullHtml.indexOf('data-testid="related-concepts-section"');
+  const navIdx = fullHtml.indexOf('data-testid="topic-navigation-section"');
+
+  assert.ok(tabsIdx !== -1 && challengesIdx > tabsIdx, 'Neural Challenges must follow note content and NeuralTabs');
+  assert.ok(linkedFromIdx > challengesIdx, 'Linked From must appear below Neural Challenges');
+  assert.ok(relatedIdx > linkedFromIdx, 'Related Concepts must appear below Linked From');
+  assert.ok(navIdx > relatedIdx, 'Previous/Next navigation must appear below Related Concepts');
+
+  // Verify LeetCode brand header, singular count, permanent dark card tokens, and watermark attributes
+  assert.ok(fullHtml.includes('LeetCode'));
+  assert.ok(fullHtml.includes('1 problem'));
+  assert.ok(fullHtml.includes('bg-[#202020]'));
+  assert.ok(fullHtml.includes('bg-[#262626]'));
+  assert.ok(fullHtml.includes('text-[#F5F5F5]'));
+  assert.ok(fullHtml.includes('text-[#A3A3A3]'));
+  assert.ok(fullHtml.includes('text-[#FFB700]'));
+  assert.ok(fullHtml.includes('data-testid="neural-challenges-watermark"'));
+  assert.ok(fullHtml.includes('pointer-events-none') && fullHtml.includes('select-none') && fullHtml.includes('aria-hidden="true"'));
+
+  // Verify empty bottom sections are completely omitted
+  const emptyHtml = renderRoute('empty-bottom-note');
+  assert.equal(emptyHtml.includes('data-testid="neural-challenges-section"'), false);
+  assert.equal(emptyHtml.includes('data-testid="linked-from-section"'), false);
+  assert.equal(emptyHtml.includes('data-testid="related-concepts-section"'), false);
+  assert.equal(emptyHtml.includes('data-testid="topic-navigation-section"'), false);
+});
+
+test('17. Neural Links heading rename and extended On This Page TOC conditional visibility', () => {
+  const sourceA: Note = {
+    id: 'toc-source-a',
+    meta: {
+      id: 'toc-source-a',
+      slug: 'source-a',
+      title: 'Source Note A',
+      description: 'Links to target.',
+      category: 'dsa',
+      tags: ['DSA'],
+      readingTime: 3,
+      createdAt: '2026-11-20',
+      updatedAt: '2026-11-20',
+      source: 'user',
+    },
+    plainText: 'Source Note A',
+    codeExamples: 0,
+    toc: [],
+    contentBlocks: [{ type: 'paragraph', text: 'Links to target.' }],
+  };
+
+  const baseToc = [
+    { id: 'definition', text: 'Definition', level: 2 as const },
+    { id: 'basic-implementation', text: 'Basic Implementation', level: 2 as const },
+    { id: 'dry-run', text: 'Dry Run', level: 3 as const },
+    { id: 'quick-revision', text: 'Quick Revision', level: 2 as const },
+  ];
+
+  const makeNote = (slug: string, opts: { withChallenges: boolean; withToc?: typeof baseToc }): Note => ({
+    id: `note-${slug}`,
+    meta: {
+      id: `note-${slug}`,
+      slug,
+      title: `Note ${slug}`,
+      description: 'Test note.',
+      category: 'dsa',
+      tags: ['DSA'],
+      readingTime: 5,
+      createdAt: '2026-11-20',
+      updatedAt: '2026-11-20',
+      source: 'user',
+    },
+    plainText: 'Definition Quick Revision',
+    codeExamples: 0,
+    toc: opts.withToc ?? baseToc,
+    contentBlocks: [
+      { type: 'heading', level: 2, id: 'definition', text: 'Definition' },
+      {
+        type: 'neuralTabs',
+        items: [
+          {
+            id: 'basic',
+            label: 'Basic',
+            contentBlocks: [
+              { type: 'heading', level: 2, id: 'basic-implementation', text: 'Basic Implementation' },
+              { type: 'heading', level: 3, id: 'dry-run', text: 'Dry Run' },
+            ],
+          },
+        ],
+      },
+      { type: 'heading', level: 2, id: 'quick-revision', text: 'Quick Revision' },
+    ],
+    practiceProblems: opts.withChallenges
+      ? [
+          {
+            problemNumber: 1,
+            title: 'Two Sum',
+            difficulty: 'easy',
+            url: 'https://leetcode.com/problems/two-sum/',
+          },
+        ]
+      : [],
+  });
+
+  const bothNote = makeNote('both-sections', { withChallenges: true });
+  const challengesOnlyNote = makeNote('challenges-only', { withChallenges: true });
+  const linksOnlyNote = makeNote('links-only', { withChallenges: false });
+  const neitherNote = makeNote('neither-section', { withChallenges: false });
+  const neitherEmptyTocNote = makeNote('neither-empty-toc', { withChallenges: false, withToc: [] });
+
+  const allNotes = [bothNote, challengesOnlyNote, linksOnlyNote, neitherNote, neitherEmptyTocNote, sourceA];
+  const notesCtx: NotesContextValue = {
+    notes: allNotes,
+    loading: false,
+    getNoteBySlug: (slug) => allNotes.find((n) => n.meta.slug === slug),
+    getNoteById: (id) => allNotes.find((n) => n.id === id),
+    getNotesForCategory: () => allNotes,
+    getAdjacentNotes: () => ({}),
+    getBacklinks: (id) =>
+      id === bothNote.id || id === linksOnlyNote.id ? [sourceA] : [],
+    createNote: async () => bothNote,
+    updateNote: async () => bothNote,
+    deleteNote: async () => true,
+    restoreNote: async () => false,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const renderNote = (slug: string) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: [`/notes/${slug}`] },
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: DEFAULT_SETTINGS,
+              resolvedTheme: 'light',
+              updateSettings: () => {},
+            },
+          },
+          React.createElement(
+            NotesContext.Provider,
+            { value: notesCtx },
+            React.createElement(
+              UserDataProvider,
+              null,
+              React.createElement(
+                FavoritesProvider,
+                null,
+                React.createElement(
+                  RevisionProvider,
+                  null,
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/notes/:slug',
+                      element: React.createElement(TopicPage),
+                    })
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+
+  // 1. Both Neural Challenges and Neural Links present
+  const bothHtml = renderNote('both-sections');
+  assert.equal(bothHtml.includes('Linked From'), false, 'Visible heading Linked From must be renamed to Neural Links');
+  assert.ok(bothHtml.includes('id="neural-challenges"'), 'Neural Challenges section must expose #neural-challenges anchor');
+  assert.ok(bothHtml.includes('id="neural-links"'), 'Neural Links section must expose #neural-links anchor');
+  assert.ok(bothHtml.includes('href="#neural-challenges"'));
+  assert.ok(bothHtml.includes('href="#neural-links"'));
+  assert.ok(bothHtml.includes('Source Note A'), 'Linked note card must remain intact');
+
+  // Verify TOC order: content headings (including NeuralTabs) -> Neural Challenges -> Neural Links
+  const tocStart = bothHtml.indexOf('aria-label="Table of contents"');
+  const tocSection = bothHtml.slice(tocStart);
+  const defIdx = tocSection.indexOf('href="#definition"');
+  const tabHeadingIdx = tocSection.indexOf('href="#basic-implementation"');
+  const revIdx = tocSection.indexOf('href="#quick-revision"');
+  const tocChalIdx = tocSection.indexOf('href="#neural-challenges"');
+  const tocLinksIdx = tocSection.indexOf('href="#neural-links"');
+  assert.ok(defIdx !== -1 && tabHeadingIdx > defIdx && revIdx > tabHeadingIdx);
+  assert.ok(tocChalIdx > revIdx, 'Neural Challenges must appear after all content and NeuralTabs headings');
+  assert.ok(tocLinksIdx > tocChalIdx, 'Neural Links must appear after Neural Challenges');
+
+  // Supplemental entries must be top-level (pl-4), not nested (pl-8)
+  const chalLinkMatch = tocSection.match(/<a[^>]*href="#neural-challenges"[^>]*>/);
+  const linksLinkMatch = tocSection.match(/<a[^>]*href="#neural-links"[^>]*>/);
+  assert.ok(chalLinkMatch?.[0].includes('pl-4') && !chalLinkMatch?.[0].includes('pl-8'));
+  assert.ok(linksLinkMatch?.[0].includes('pl-4') && !linksLinkMatch?.[0].includes('pl-8'));
+
+  // Stored note metadata must remain untouched
+  assert.equal(bothNote.toc.some((item) => item.id === 'neural-challenges' || item.id === 'neural-links'), false);
+
+  // 2. Only Neural Challenges
+  const chalOnlyHtml = renderNote('challenges-only');
+  assert.ok(chalOnlyHtml.includes('href="#neural-challenges"'));
+  assert.equal(chalOnlyHtml.includes('href="#neural-links"'), false);
+
+  // 3. Only Neural Links
+  const linksOnlyHtml = renderNote('links-only');
+  assert.equal(linksOnlyHtml.includes('href="#neural-challenges"'), false);
+  assert.ok(linksOnlyHtml.includes('href="#neural-links"'));
+
+  // 4. Neither section
+  const neitherHtml = renderNote('neither-section');
+  assert.equal(neitherHtml.includes('href="#neural-challenges"'), false);
+  assert.equal(neitherHtml.includes('href="#neural-links"'), false);
+
+  // Empty content TOC + neither supplemental section omits TOC sidebar completely
+  const neitherEmptyHtml = renderNote('neither-empty-toc');
+  assert.equal(neitherEmptyHtml.includes('aria-label="Table of contents"'), false);
+});
+
+test('18. TOC heading ID collision safety, active indicator, and bottom-of-page Scrollspy', () => {
+  // Markdown/MDX heading collision safety
+  const markdownWithCollidingHeadings = `## Neural Challenges\n\nBody.\n\n## Neural Links\n\nMore body.`;
+  const parsedHeadings = extractHeadings(markdownWithCollidingHeadings);
+  assert.deepEqual(
+    parsedHeadings.map((h) => h.id),
+    ['neural-challenges-heading', 'neural-links-heading']
+  );
+
+  const converted = convertMdxToStructuredNote(
+    `export const meta = {\n  slug: 'collision-test',\n  title: 'Collision Test',\n  category: 'dsa',\n  description: 'Desc',\n  tags: ['DSA'],\n  readingTime: 2,\n  createdAt: '2026-11-20',\n  updatedAt: '2026-11-20',\n};\n\n${markdownWithCollidingHeadings}`
+  );
+  assert.deepEqual(
+    converted.toc.map((h) => h.id),
+    ['neural-challenges-heading', 'neural-links-heading']
+  );
+
+  // Even if legacy stored toc has unprefixed IDs, buildTopicTocItems prevents duplicates/collisions
+  const safeToc = buildTopicTocItems({
+    contentToc: [
+      { id: 'neural-challenges', text: 'Neural Challenges', level: 2 },
+      { id: 'neural-links', text: 'Neural Links', level: 2 },
+    ],
+    hasChallenges: true,
+    hasBacklinks: true,
+  });
+  assert.deepEqual(
+    safeToc.map((i) => i.id),
+    ['neural-challenges-heading', 'neural-links-heading', 'neural-challenges', 'neural-links']
+  );
+
+  // Single active item with accessible aria-current="location"
+  const tocMarkup = renderToStaticMarkup(
+    React.createElement(TableOfContents, { items: safeToc, activeId: 'neural-links' })
+  );
+  assert.equal((tocMarkup.match(/aria-current="location"/g) ?? []).length, 1);
+  assert.ok(tocMarkup.includes('href="#neural-links" aria-current="location"'));
+  assert.ok(tocMarkup.includes('border-accent font-medium text-accent'));
+
+  // Bottom-of-page Scrollspy progression
+  // Simulate a 3450px tall page in a 900px viewport (maxScroll = 2550, normalThreshold = 252)
+  const docPositions = [
+    { id: 'definition', y: 400 },
+    { id: 'quick-revision', y: 2400 },
+    { id: 'neural-challenges', y: 2732 },
+    { id: 'neural-links', y: 3084 },
+  ];
+  const atScroll = (scrollY: number) =>
+    resolveActiveHeadingId({
+      headings: docPositions.map((h) => ({ id: h.id, top: h.y - scrollY })),
+      scrollY,
+      viewportHeight: 900,
+      scrollHeight: 3450,
+    });
+
+  assert.equal(atScroll(0), '');
+  assert.equal(atScroll(200), 'definition');
+  assert.equal(atScroll(2148), 'quick-revision');
+  // Even though neural-challenges (top=416) and neural-links (top=534 at maxScroll)
+  // never reach normalThreshold=252, bottom-of-page scrollspy transitions through both:
+  assert.equal(atScroll(2320), 'neural-challenges');
+  assert.equal(atScroll(2550), 'neural-links');
+
+  // Short page without scroll overflow (maxScroll = 0) does not force last section active at scrollY = 0
+  assert.equal(
+    resolveActiveHeadingId({
+      headings: [
+        { id: 'definition', top: 180 },
+        { id: 'neural-challenges', top: 420 },
+        { id: 'neural-links', top: 680 },
+      ],
+      scrollY: 0,
+      viewportHeight: 900,
+      scrollHeight: 850,
+    }),
+    'definition'
+  );
 });

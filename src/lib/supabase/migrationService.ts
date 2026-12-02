@@ -3,6 +3,11 @@ import { supabase } from './client.ts';
 import type { Database, Json } from '../../types/database.ts';
 import type { NoteTombstone, StoredUserNote } from '../../types/content.ts';
 import { parseMarkdownToStructuredBlocks } from '../mdxConverter.ts';
+import {
+  arePracticeProblemsEqual,
+  extractPracticeProblemsFromBlocks,
+  mergePracticeProblemsIntoBlocks,
+} from '../neuralChallenges.ts';
 import { getNotesDb, type INotesDb } from '../notesIndexedDb.ts';
 import { loadStoredFavorites } from '../favorites.ts';
 import { getReadingProgress } from '../readingProgress.ts';
@@ -595,7 +600,11 @@ export async function executeMigration(
           existing.id === note.id &&
           existing.title === note.meta.title &&
           isNormalizedEqual(existing.plain_text, note.plainText) &&
-          existing.category === note.meta.category;
+          existing.category === note.meta.category &&
+          arePracticeProblemsEqual(
+            extractPracticeProblemsFromBlocks(existing.content_blocks),
+            note.practiceProblems
+          );
 
         if (isIdentical) {
           skippedIdenticalCounts.customNotes++;
@@ -610,6 +619,10 @@ export async function executeMigration(
 
       // Insert missing note
       const readingTime = note.meta.readingTime || 5;
+      const bodyBlocks =
+        note.contentBlocks && note.contentBlocks.length > 0
+          ? note.contentBlocks
+          : parseMarkdownToStructuredBlocks(note.content || '');
       const { error: insertError } = await client.from('user_notes').insert({
         id: note.id,
         user_id: userId,
@@ -623,9 +636,10 @@ export async function executeMigration(
         featured: Boolean(note.meta.featured),
         order_index: note.meta.order ?? null,
         related_slugs: note.meta.related || [],
-        content_blocks: (note.contentBlocks && note.contentBlocks.length > 0
-          ? note.contentBlocks
-          : parseMarkdownToStructuredBlocks(note.content || '')) as unknown as Json,
+        content_blocks: mergePracticeProblemsIntoBlocks(
+          bodyBlocks,
+          note.practiceProblems
+        ) as unknown as Json,
         plain_text: note.plainText || '',
         code_examples: note.codeExamples || 0,
         toc: (note.toc || []) as any,
@@ -656,7 +670,11 @@ export async function executeMigration(
         const isIdentical =
           existing.title === override.meta.title &&
           isNormalizedEqual(existing.plain_text, override.plainText) &&
-          existing.category === override.meta.category;
+          existing.category === override.meta.category &&
+          arePracticeProblemsEqual(
+            extractPracticeProblemsFromBlocks(existing.content_blocks),
+            override.practiceProblems
+          );
 
         if (isIdentical) {
           skippedIdenticalCounts.overrides++;
@@ -669,6 +687,10 @@ export async function executeMigration(
       }
 
       const readingTime = override.meta.readingTime || 5;
+      const overrideBodyBlocks =
+        override.contentBlocks && override.contentBlocks.length > 0
+          ? override.contentBlocks
+          : parseMarkdownToStructuredBlocks(override.content || '');
       const { error: insertError } = await client.from('user_note_overrides').insert({
         user_id: userId,
         canonical_note_id: override.id,
@@ -682,9 +704,10 @@ export async function executeMigration(
         featured: Boolean(override.meta.featured),
         order_index: override.meta.order ?? null,
         related_slugs: override.meta.related || [],
-        content_blocks: (override.contentBlocks && override.contentBlocks.length > 0
-          ? override.contentBlocks
-          : parseMarkdownToStructuredBlocks(override.content || '')) as unknown as Json,
+        content_blocks: mergePracticeProblemsIntoBlocks(
+          overrideBodyBlocks,
+          override.practiceProblems
+        ) as unknown as Json,
         plain_text: override.plainText || '',
         code_examples: override.codeExamples || 0,
         toc: (override.toc || []) as any,

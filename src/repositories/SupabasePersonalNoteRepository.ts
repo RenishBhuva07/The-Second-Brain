@@ -6,6 +6,12 @@ import type { ContentBlock } from '../types/structuredContent.ts';
 import { categories } from '../data/categories.ts';
 import { countCodeExamples, estimateReadingTime, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks, structuredBlocksToMarkdown } from '../lib/mdxConverter.ts';
+import {
+  extractPracticeProblemsFromBlocks,
+  mergePracticeProblemsIntoBlocks,
+  normalizePracticeProblems,
+  stripNeuralChallengesBlocks,
+} from '../lib/neuralChallenges.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
 import {
   beginSyncOperation,
@@ -84,8 +90,10 @@ function reconcileContentBlocks(
   plainText: string,
   canonicalFallback?: Note | null
 ): ContentBlock[] | undefined {
-  const persistedBlocks =
-    isValidContentBlocks(rawBlocks) && rawBlocks.length > 0 ? rawBlocks : undefined;
+  const persistedBodyBlocks = isValidContentBlocks(rawBlocks)
+    ? stripNeuralChallengesBlocks(rawBlocks)
+    : [];
+  const persistedBlocks = persistedBodyBlocks.length > 0 ? persistedBodyBlocks : undefined;
 
   // Metadata-only COW overrides created by save_note_with_revision default raw_markdown to canonical plain_text.
   const isCanonicalPlainFallback =
@@ -121,6 +129,7 @@ function reconcileContentBlocks(
 function mapUserNoteRowToNote(row: UserNoteRow): Note {
   const plainText = row.plain_text || '';
   const contentBlocks = reconcileContentBlocks(row.content_blocks, row.raw_markdown, plainText);
+  const practiceProblems = extractPracticeProblemsFromBlocks(row.content_blocks);
 
   const toc: TocHeading[] = Array.isArray(row.toc)
     ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
@@ -159,6 +168,7 @@ function mapUserNoteRowToNote(row: UserNoteRow): Note {
     codeExamples: row.code_examples || 0,
     toc,
     contentBlocks,
+    ...(practiceProblems.length > 0 ? { practiceProblems } : {}),
     content:
       typeof row.raw_markdown === 'string' && (row.raw_markdown.length > 0 || plainText === '')
         ? row.raw_markdown
@@ -179,6 +189,18 @@ function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Not
     plainText,
     fallbackNote
   );
+  const hasEmptyBlocksFallback =
+    (!Array.isArray(row.content_blocks) || row.content_blocks.length === 0) &&
+    Boolean(fallbackNote) &&
+    typeof row.raw_markdown === 'string' &&
+    row.raw_markdown === fallbackNote?.plainText;
+  const extractedProblems = extractPracticeProblemsFromBlocks(row.content_blocks);
+  const practiceProblems =
+    extractedProblems.length > 0
+      ? extractedProblems
+      : hasEmptyBlocksFallback && fallbackNote?.practiceProblems?.length
+        ? normalizePracticeProblems(fallbackNote.practiceProblems)
+        : [];
 
   const toc: TocHeading[] = Array.isArray(row.toc)
     ? (row.toc as { id?: string; text?: string; level?: number }[]).map((h) => ({
@@ -217,6 +239,7 @@ function mapOverrideRowToNote(row: OverrideRow, fallbackNote?: Note | null): Not
     codeExamples: row.code_examples || 0,
     toc,
     contentBlocks,
+    ...(practiceProblems.length > 0 ? { practiceProblems } : {}),
     content:
       typeof row.raw_markdown === 'string' &&
       row.raw_markdown !== fallbackNote?.plainText &&
@@ -497,7 +520,8 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     const plainText = toPlainText(content);
     const codeExamples = countCodeExamples(content);
     const toc = extractHeadings(content);
-    const contentBlocks = parseMarkdownToStructuredBlocks(content);
+    const bodyBlocks = parseMarkdownToStructuredBlocks(content);
+    const contentBlocks = mergePracticeProblemsIntoBlocks(bodyBlocks, input.practiceProblems);
     const readingTime = input.readingTime ?? estimateReadingTime(content);
     const now = new Date().toISOString();
 
@@ -575,18 +599,41 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
         // Sync structured content_blocks JSONB (save_note_with_revision RPC does not accept content_blocks).
         // Never swallow sync failures or mutate row.content_blocks before DB confirmation.
-        let blocksToPersist: ContentBlock[] | null = null;
-        if (input.content !== undefined) {
-          blocksToPersist = parseMarkdownToStructuredBlocks(input.content);
-        } else if (
-          row.canonical_note_id &&
-          (!Array.isArray(row.content_blocks) || row.content_blocks.length === 0) &&
-          canonical?.contentBlocks?.length
-        ) {
-          blocksToPersist = canonical.contentBlocks;
-        }
+        const existingRowBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : [];
+        const hasCanonicalBlockFallback =
+          Boolean(row.canonical_note_id) &&
+          existingRowBlocks.length === 0 &&
+          (Boolean(canonical?.contentBlocks?.length) || Boolean(canonical?.practiceProblems?.length));
 
-        if (blocksToPersist !== null) {
+        const shouldSyncBlocks =
+          input.content !== undefined ||
+          input.practiceProblems !== undefined ||
+          hasCanonicalBlockFallback;
+
+        if (shouldSyncBlocks) {
+          const baseBodyBlocks =
+            input.content !== undefined
+              ? parseMarkdownToStructuredBlocks(input.content)
+              : existingRowBlocks.length > 0
+                ? stripNeuralChallengesBlocks(existingRowBlocks)
+                : canonical?.contentBlocks?.length
+                  ? stripNeuralChallengesBlocks(canonical.contentBlocks)
+                  : typeof row.raw_markdown === 'string' &&
+                      row.raw_markdown.length > 0 &&
+                      row.raw_markdown !== canonical?.plainText
+                    ? parseMarkdownToStructuredBlocks(row.raw_markdown)
+                    : [];
+
+          const effectiveChallenges =
+            input.practiceProblems !== undefined
+              ? normalizePracticeProblems(input.practiceProblems)
+              : extractPracticeProblemsFromBlocks(existingRowBlocks).length > 0
+                ? extractPracticeProblemsFromBlocks(existingRowBlocks)
+                : hasCanonicalBlockFallback && canonical?.practiceProblems?.length
+                  ? normalizePracticeProblems(canonical.practiceProblems)
+                  : [];
+
+          const blocksToPersist = mergePracticeProblemsIntoBlocks(baseBodyBlocks, effectiveChallenges);
           let lastSyncError: Error | null = null;
           let synced = false;
           const payload = { content_blocks: blocksToPersist as unknown as Json };
@@ -681,13 +728,23 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
       const newContent = input.content !== undefined ? input.content : (existing.raw_markdown ?? existing.plain_text ?? '');
       const contentChanged = input.content !== undefined && input.content !== existing.raw_markdown;
+      const existingBlocks = isValidContentBlocks(existing.content_blocks) ? existing.content_blocks : [];
+      const challengesChanged = input.practiceProblems !== undefined;
 
       const plainText = contentChanged ? toPlainText(newContent) : existing.plain_text;
       const codeExamples = contentChanged ? countCodeExamples(newContent) : existing.code_examples;
       const toc = contentChanged ? extractHeadings(newContent) : existing.toc;
-      const contentBlocks = contentChanged
-        ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
-        : existing.content_blocks;
+      const contentBlocks =
+        contentChanged || challengesChanged
+          ? (mergePracticeProblemsIntoBlocks(
+              contentChanged
+                ? parseMarkdownToStructuredBlocks(newContent)
+                : stripNeuralChallengesBlocks(existingBlocks),
+              challengesChanged
+                ? input.practiceProblems
+                : extractPracticeProblemsFromBlocks(existingBlocks)
+            ) as unknown as Json)
+          : existing.content_blocks;
       const readingTime = input.readingTime !== undefined
         ? input.readingTime
         : (contentChanged ? estimateReadingTime(newContent) : existing.reading_time);
@@ -746,13 +803,25 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       const targetSlug = input.slug !== undefined ? input.slug.trim() : existingOverride.slug;
       const newContent = input.content !== undefined ? input.content : (existingOverride.raw_markdown ?? existingOverride.plain_text ?? '');
       const contentChanged = input.content !== undefined && input.content !== existingOverride.raw_markdown;
+      const existingBlocks = isValidContentBlocks(existingOverride.content_blocks)
+        ? existingOverride.content_blocks
+        : [];
+      const challengesChanged = input.practiceProblems !== undefined;
 
       const plainText = contentChanged ? toPlainText(newContent) : existingOverride.plain_text;
       const codeExamples = contentChanged ? countCodeExamples(newContent) : existingOverride.code_examples;
       const toc = contentChanged ? extractHeadings(newContent) : existingOverride.toc;
-      const contentBlocks = contentChanged
-        ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
-        : existingOverride.content_blocks;
+      const contentBlocks =
+        contentChanged || challengesChanged
+          ? (mergePracticeProblemsIntoBlocks(
+              contentChanged
+                ? parseMarkdownToStructuredBlocks(newContent)
+                : stripNeuralChallengesBlocks(existingBlocks),
+              challengesChanged
+                ? input.practiceProblems
+                : extractPracticeProblemsFromBlocks(existingBlocks)
+            ) as unknown as Json)
+          : existingOverride.content_blocks;
       const readingTime = input.readingTime !== undefined
         ? input.readingTime
         : (contentChanged ? estimateReadingTime(newContent) : existingOverride.reading_time);
@@ -826,9 +895,14 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : Boolean(canonicalNote.meta.featured),
         order_index: input.order !== undefined ? input.order : (canonicalNote.meta.order ?? null),
         related_slugs: input.related ? [...input.related] : (canonicalNote.meta.related || []),
-        content_blocks: contentChanged
-          ? (parseMarkdownToStructuredBlocks(newContent) as unknown as Json)
-          : ((canonicalNote.contentBlocks as unknown as Json) || []),
+        content_blocks: mergePracticeProblemsIntoBlocks(
+          contentChanged
+            ? parseMarkdownToStructuredBlocks(newContent)
+            : stripNeuralChallengesBlocks(canonicalNote.contentBlocks || []),
+          input.practiceProblems !== undefined
+            ? input.practiceProblems
+            : canonicalNote.practiceProblems
+        ) as unknown as Json,
         plain_text: plainText,
         code_examples: codeExamples,
         toc: toc as any,

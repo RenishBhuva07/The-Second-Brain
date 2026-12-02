@@ -1,6 +1,6 @@
 import React, { useContext, type ComponentType, type ReactNode } from 'react';
 import { SettingsContext, DEFAULT_SETTINGS } from '../../context/SettingsContext.tsx';
-import { slugify } from '../../lib/text.ts';
+import { resolveContentHeadingId, slugify } from '../../lib/text.ts';
 import { renderInline } from '../../lib/inlineRenderer.tsx';
 import { parsePropsString, extractJsxElement } from '../../lib/propParser.ts';
 import { Callout, type CalloutType } from './Callout.tsx';
@@ -97,7 +97,7 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
   switch (block.type) {
     case 'heading': {
       const b = block as HeadingBlock;
-      const id = b.id || slugify(b.text);
+      const id = resolveContentHeadingId(b.id || slugify(b.text));
       if (b.level === 1) {
         return (
           <h1 id={id} className="group scroll-mt-24 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
@@ -320,6 +320,11 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
           )}
         />
       );
+    }
+
+    case 'neuralChallenges': {
+      // Rendered independently outside NoteBody and NeuralTabs via NeuralChallengesSection
+      return null;
     }
 
     case 'custom': {

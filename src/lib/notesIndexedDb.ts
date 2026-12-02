@@ -164,6 +164,9 @@ class IndexedDbNotesDb implements INotesDb {
         codeExamples: note.codeExamples,
         toc: note.toc ? [...note.toc] : [],
         ...(note.contentBlocks ? { contentBlocks: note.contentBlocks } : {}),
+        ...(note.practiceProblems && note.practiceProblems.length > 0
+          ? { practiceProblems: note.practiceProblems }
+          : {}),
       };
       const req = store.put(serializableData);
       req.onsuccess = () => resolve();

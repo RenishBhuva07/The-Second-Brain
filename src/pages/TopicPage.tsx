@@ -5,7 +5,13 @@ import { NoteBody } from '@/components/content/NoteBody';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
 import { LinkedFromSection } from '@/components/notes/LinkedFromSection';
-import { TableOfContents, useActiveHeading, useTableOfContents } from '@/components/notes/TableOfContents';
+import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
+import {
+  TableOfContents,
+  useActiveHeading,
+  useTableOfContents,
+} from '@/components/notes/TableOfContents';
+import { buildTopicTocItems } from '@/lib/toc';
 import { ReadingProgressBar, useReadingProgress } from '@/hooks/useReadingProgress';
 import { useReadingActivityTracker } from '@/hooks/useReadingActivityTracker';
 import { getCategory } from '@/data/categories';
@@ -16,9 +22,10 @@ import { useRevision } from '@/context/RevisionContext';
 import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { formatDate } from '@/lib/format';
+import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
 import { RibbonStripBadge } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -60,8 +67,58 @@ function TopicView({ slug }: { slug: string }) {
 
   const content = topic.Content ? <topic.Content /> : null;
   const dynamicToc = useTableOfContents(content);
-  const tocItems = topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
-  const activeId = useActiveHeading(tocItems.map((item) => item.id));
+  const contentToc = topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
+
+  const hasChallenges = useMemo(
+    () => getVisibleNeuralChallenges(topic.practiceProblems).length > 0,
+    [topic.practiceProblems]
+  );
+  const hasBacklinks = backlinks.length > 0;
+
+  const tocItems = useMemo(
+    () =>
+      buildTopicTocItems({
+        contentToc,
+        hasChallenges,
+        hasBacklinks,
+      }),
+    [contentToc, hasChallenges, hasBacklinks]
+  );
+  const tocIds = useMemo(() => tocItems.map((item) => item.id), [tocItems]);
+  const activeId = useActiveHeading(tocIds);
+
+  const relatedNotes = useMemo(
+    () =>
+      (topic.meta.related ?? [])
+        .map((relatedSlug) => getNoteBySlug(relatedSlug))
+        .filter((item): item is NonNullable<typeof item> => item !== undefined),
+    [topic.meta.related, getNoteBySlug]
+  );
+  const hasRelated = relatedNotes.length > 0;
+  const hasAdjacentNav = Boolean(previous || next);
+  const isNavDirectlyAfterChallenges = hasChallenges && !hasBacklinks && !hasRelated;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !location.hash) return;
+    let targetId = location.hash.slice(1);
+    try {
+      targetId = decodeURIComponent(targetId);
+    } catch {
+      // Keep raw hash fragment if decoding fails
+    }
+    if (!targetId) return;
+
+    const raf = window.requestAnimationFrame(() => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        window.dispatchEvent(
+          new CustomEvent('second-brain:reveal-heading', { detail: { id: targetId } })
+        );
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [slug, location.hash]);
 
   useEffect(() => {
     document.title = `${topic.meta.title} · The Second Brain`;
@@ -80,7 +137,7 @@ function TopicView({ slug }: { slug: string }) {
     <>
       <ReadingProgressBar progress={progress} />
 
-      <div className="mx-auto flex w-full justify-center gap-8 xl:gap-12 transition-all duration-300 ease-out">
+      <div className="mx-auto flex w-full justify-center gap-8 transition-all duration-300 ease-out lg:-mb-4 xl:gap-12">
         <article
           className="w-full min-w-0 transition-all duration-300 ease-out"
           style={{ maxWidth: 'var(--reading-width, 46rem)' }}
@@ -201,9 +258,13 @@ function TopicView({ slug }: { slug: string }) {
             </div>
           </header>
 
-          <NoteBody note={topic} revealTabId={revealTabId} />
+          <div className="flow-root [&>.brain-prose>*:last-child]:mb-0 [&_.brain-prose>.brain-prose>*:last-child]:mb-0">
+            <NoteBody note={topic} revealTabId={revealTabId} />
+          </div>
 
-          <LinkedFromSection backlinks={backlinks} />
+          <NeuralChallengesSection challenges={topic.practiceProblems} />
+
+          <LinkedFromSection backlinks={backlinks} showDivider={!hasChallenges} />
 
           <RevisionHistoryModal
             isOpen={historyModalOpen}
@@ -225,61 +286,73 @@ function TopicView({ slug }: { slug: string }) {
             note={topic}
           />
 
-          {topic.meta.related && (
-            <nav aria-label="Related topics" className="mt-14">
+          {hasRelated && (
+            <nav
+              aria-label="Related topics"
+              data-testid="related-concepts-section"
+              className={!hasChallenges && !hasBacklinks ? 'mt-4 border-t border-line pt-4' : 'mt-8'}
+            >
               <h2 className="mb-4 text-lg font-bold text-ink">Related concepts</h2>
               <div className="grid gap-3 sm:grid-cols-2">
-                {topic.meta.related
-                  .map((relatedSlug) => getNoteBySlug(relatedSlug))
-                  .filter((item): item is NonNullable<typeof item> => item !== undefined)
-                  .map((related) => (
-                    <Link
-                      key={related.meta.slug}
-                      to={`/notes/${related.meta.slug}`}
-                      className="group rounded-xl border border-line bg-surface px-4 py-3 shadow-soft transition hover:border-accent/40"
-                    >
-                      <p className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent">
-                        {related.meta.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-muted">{related.meta.description}</p>
-                    </Link>
-                  ))}
+                {relatedNotes.map((related) => (
+                  <Link
+                    key={related.meta.slug}
+                    to={`/notes/${related.meta.slug}`}
+                    className="group rounded-xl border border-line bg-surface px-4 py-3 shadow-soft transition hover:border-accent/40"
+                  >
+                    <p className="truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent">
+                      {related.meta.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted">{related.meta.description}</p>
+                  </Link>
+                ))}
               </div>
             </nav>
           )}
 
-          <nav aria-label="Topic navigation" className="mt-8 grid gap-4 border-t border-line pt-8 sm:grid-cols-2">
-            {previous ? (
-              <Link
-                to={`/notes/${previous.meta.slug}`}
-                className="group rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-              >
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  Previous
-                </span>
-                <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{previous.meta.title}</span>
-              </Link>
-            ) : (
-              <span />
-            )}
-            {next && (
-              <Link
-                to={`/notes/${next.meta.slug}`}
-                className="group rounded-2xl border border-line bg-surface p-4 text-right shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-              >
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
-                  Next
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{next.meta.title}</span>
-              </Link>
-            )}
-          </nav>
+          {hasAdjacentNav && (
+            <nav
+              aria-label="Topic navigation"
+              data-testid="topic-navigation-section"
+              className={`grid gap-4 sm:grid-cols-2 ${
+                isNavDirectlyAfterChallenges ? 'mt-8' : 'mt-4 border-t border-line pt-4'
+              }`}
+            >
+              {previous ? (
+                <Link
+                  to={`/notes/${previous.meta.slug}`}
+                  className="group rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+                >
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Previous
+                  </span>
+                  <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{previous.meta.title}</span>
+                </Link>
+              ) : (
+                <span />
+              )}
+              {next && (
+                <Link
+                  to={`/notes/${next.meta.slug}`}
+                  className="group rounded-2xl border border-line bg-surface p-4 text-right shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+                >
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                    Next
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="mt-1 block font-semibold text-ink transition-colors group-hover:text-accent">{next.meta.title}</span>
+                </Link>
+              )}
+            </nav>
+          )}
         </article>
 
         {tocItems && tocItems.length > 0 && (
-          <aside className="sticky top-12 hidden h-fit w-60 shrink-0 py-2 xl:block" aria-label="Reading helpers">
+          <aside
+            className="sticky top-12 hidden max-h-[calc(100vh-9rem)] w-60 shrink-0 overflow-y-auto pb-4 pl-1 pr-1 pt-2 scrollbar-thin xl:block"
+            aria-label="Reading helpers"
+          >
             <TableOfContents items={tocItems} activeId={activeId} />
           </aside>
         )}

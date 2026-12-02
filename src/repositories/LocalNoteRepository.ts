@@ -3,9 +3,19 @@ import { getNotesDb, type INotesDb } from '../lib/notesIndexedDb.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
 import { countCodeExamples, estimateReadingTime, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
+import {
+  extractPracticeProblemsFromBlocks,
+  normalizePracticeProblems,
+  stripNeuralChallengesBlocks,
+} from '../lib/neuralChallenges.ts';
 import type { INoteRepository } from './INoteRepository.ts';
 
 function storedToNote(stored: StoredUserNote): Note {
+  const practiceProblems =
+    stored.practiceProblems && stored.practiceProblems.length > 0
+      ? normalizePracticeProblems(stored.practiceProblems)
+      : extractPracticeProblemsFromBlocks(stored.contentBlocks);
+
   return {
     id: stored.id,
     meta: { ...stored.meta },
@@ -13,7 +23,10 @@ function storedToNote(stored: StoredUserNote): Note {
     plainText: stored.plainText,
     codeExamples: stored.codeExamples,
     toc: stored.toc ? [...stored.toc] : [],
-    contentBlocks: stored.contentBlocks ? [...stored.contentBlocks] : undefined,
+    contentBlocks: stored.contentBlocks
+      ? stripNeuralChallengesBlocks([...stored.contentBlocks])
+      : undefined,
+    ...(practiceProblems.length > 0 ? { practiceProblems } : {}),
     Content: undefined, // User notes do not have precompiled React components
   };
 }
@@ -77,6 +90,9 @@ export class LocalNoteRepository implements INoteRepository {
       codeExamples,
       toc,
       contentBlocks,
+      ...(normalizePracticeProblems(input.practiceProblems).length > 0
+        ? { practiceProblems: normalizePracticeProblems(input.practiceProblems) }
+        : {}),
     };
 
     await this.db.putUserNote(stored);
@@ -125,6 +141,11 @@ export class LocalNoteRepository implements INoteRepository {
       isArchived: input.isArchived !== undefined ? input.isArchived : existing.meta.isArchived,
     };
 
+    const nextPracticeProblems =
+      input.practiceProblems !== undefined
+        ? normalizePracticeProblems(input.practiceProblems)
+        : normalizePracticeProblems(existing.practiceProblems);
+
     const stored: StoredUserNote = {
       id: existing.id,
       meta: updatedMeta,
@@ -133,6 +154,7 @@ export class LocalNoteRepository implements INoteRepository {
       codeExamples,
       toc,
       contentBlocks,
+      ...(nextPracticeProblems.length > 0 ? { practiceProblems: nextPracticeProblems } : {}),
     };
 
     await this.db.putUserNote(stored);
@@ -185,6 +207,7 @@ export class LocalNoteRepository implements INoteRepository {
       note.contentBlocks && note.contentBlocks.length > 0
         ? note.contentBlocks
         : parseMarkdownToStructuredBlocks(content);
+    const practiceProblems = normalizePracticeProblems(note.practiceProblems);
     const stored: StoredUserNote = {
       id: note.id,
       meta: {
@@ -196,6 +219,7 @@ export class LocalNoteRepository implements INoteRepository {
       codeExamples: note.codeExamples,
       toc: note.toc ? [...note.toc] : [],
       contentBlocks,
+      ...(practiceProblems.length > 0 ? { practiceProblems } : {}),
     };
     await this.db.putUserNote(stored);
     return storedToNote(stored);

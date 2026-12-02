@@ -1,6 +1,7 @@
 import { categories } from '../data/categories.ts';
 import { countCodeExamples, extractHeadings, generateSlug, toPlainText } from '../lib/noteUtils.ts';
 import { parseMarkdownToStructuredBlocks } from '../lib/mdxConverter.ts';
+import { normalizePracticeProblems } from '../lib/neuralChallenges.ts';
 import type { CreateNoteInput, Note, UpdateNoteInput } from '../types/content.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
@@ -212,11 +213,16 @@ export class CompositeNoteRepository implements INoteRepository {
     if (canonicalNote) {
       const nextContent = input.content !== undefined ? input.content : canonicalNote.content;
       const contentChanged = input.content !== undefined;
+      const { practiceProblems: inputProblems, ...metaPatch } = input;
+      const nextPracticeProblems =
+        inputProblems !== undefined
+          ? normalizePracticeProblems(inputProblems)
+          : normalizePracticeProblems(canonicalNote.practiceProblems);
       const overriddenNote: Note = {
         ...canonicalNote,
         meta: {
           ...canonicalNote.meta,
-          ...input,
+          ...metaPatch,
           source: 'user',
           updatedAt: new Date().toISOString().split('T')[0],
         },
@@ -227,6 +233,7 @@ export class CompositeNoteRepository implements INoteRepository {
         contentBlocks: contentChanged
           ? parseMarkdownToStructuredBlocks(nextContent ?? '')
           : canonicalNote.contentBlocks,
+        ...(nextPracticeProblems.length > 0 ? { practiceProblems: nextPracticeProblems } : {}),
       };
       return this.localRepo.saveOverride(overriddenNote);
     }
