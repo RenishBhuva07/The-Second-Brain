@@ -100,6 +100,32 @@ function collectHeadingIdsInMarkdown(
   return ids;
 }
 
+const HEADING_LINE_RE = /^(#{1,4})\s+(.+)$/;
+const COMPONENT_TAG_START_RE = /^<([A-Z][a-zA-Z0-9_]*)\b/;
+const NEURAL_TABS_START_RE = /^<NeuralTabs(?=[\s>/]|$)/;
+const HR_LINE_RE = /^(\*\*\*|---|___)$/;
+const UNORDERED_LIST_RE = /^[-*]\s+/;
+const ORDERED_LIST_RE = /^\d+\.\s+/;
+
+function isTableLine(trimmed: string): boolean {
+  return trimmed.startsWith('|') && trimmed.endsWith('|');
+}
+
+function isBlockStartLine(trimmed: string): boolean {
+  return (
+    !trimmed ||
+    trimmed.startsWith('```') ||
+    NEURAL_TABS_START_RE.test(trimmed) ||
+    COMPONENT_TAG_START_RE.test(trimmed) ||
+    HEADING_LINE_RE.test(trimmed) ||
+    trimmed.startsWith('>') ||
+    HR_LINE_RE.test(trimmed) ||
+    UNORDERED_LIST_RE.test(trimmed) ||
+    ORDERED_LIST_RE.test(trimmed) ||
+    isTableLine(trimmed)
+  );
+}
+
 export interface DynamicMarkdownProps {
   content: string;
   allowNeuralTabs?: boolean;
@@ -151,17 +177,19 @@ export function DynamicMarkdown({
   let elementKey = 0;
 
   while (i < lines.length) {
+    const loopStartI = i;
     const line = lines[i];
+    const trimmed = line.trim();
 
     // Blank line
-    if (!line.trim()) {
+    if (!trimmed) {
       i++;
       continue;
     }
 
     // 1. Fenced Code Block or Mermaid Diagram: ```lang ... ```
-    if (line.trim().startsWith('```')) {
-      const match = line.trim().match(/^```([a-zA-Z0-9_-]*)/);
+    if (trimmed.startsWith('```')) {
+      const match = trimmed.match(/^```([a-zA-Z0-9_-]*)/);
       const language = match ? match[1] : 'text';
       const codeLines: string[] = [];
       i++;
@@ -191,7 +219,7 @@ export function DynamicMarkdown({
     }
 
     // 1.5 NeuralTabs Component (<NeuralTabs>...</NeuralTabs>)
-    if (/^<NeuralTabs(?=[\s>/]|$)/.test(line.trim())) {
+    if (NEURAL_TABS_START_RE.test(trimmed)) {
       const scannedTabs = scanNeuralTabsFromLines(lines, i);
       if (scannedTabs) {
         if (!allowNeuralTabs) {
@@ -235,7 +263,7 @@ export function DynamicMarkdown({
     }
 
     // 2. Custom Component tags from Allowlist
-    const componentStartMatch = line.trim().match(/^<([A-Z][a-zA-Z0-9_]*)\b/);
+    const componentStartMatch = trimmed.match(COMPONENT_TAG_START_RE);
     if (componentStartMatch) {
       const componentName = componentStartMatch[1];
       const ComponentToRender = ALLOWED_COMPONENTS[componentName];
@@ -309,7 +337,7 @@ export function DynamicMarkdown({
     }
 
     // 3. Headings: #, ##, ###, ####
-    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    const headingMatch = trimmed.match(HEADING_LINE_RE);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const headingText = headingMatch[2].trim();
@@ -337,7 +365,7 @@ export function DynamicMarkdown({
     }
 
     // 4. Blockquotes: > quote
-    if (line.trim().startsWith('>')) {
+    if (trimmed.startsWith('>')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
@@ -355,67 +383,74 @@ export function DynamicMarkdown({
     }
 
     // 5. Horizontal rule: --- or ***
-    if (/^(\*\*\*|---|___)$/.test(line.trim())) {
+    if (HR_LINE_RE.test(trimmed)) {
       elements.push(<hr key={elementKey++} className="my-8 border-line" />);
       i++;
       continue;
     }
 
     // 6. Markdown Tables: | ... |
-    if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+    if (isTableLine(trimmed)) {
       const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+      while (i < lines.length && isTableLine(lines[i].trim())) {
         tableLines.push(lines[i].trim());
         i++;
       }
 
-      if (tableLines.length >= 2) {
-        const headerRow = tableLines[0]
-          .slice(1, -1)
-          .split('|')
-          .map((s) => s.trim());
-        // Row 1 is usually divider |---|---|
-        const bodyRows = tableLines.slice(2).map((r) =>
-          r
-            .slice(1, -1)
-            .split('|')
-            .map((s) => s.trim())
-        );
-
-        const MarkdownTable = mdxComponents.table;
+      if (tableLines.length < 2) {
         elements.push(
-          <MarkdownTable key={elementKey++}>
-            <thead>
-              <tr className="border-b border-line bg-surface-2">
-                {headerRow.map((cell, cIdx) => (
-                  <th key={cIdx} className="px-4 py-3 text-left font-semibold text-ink">
-                    {renderInline(cell)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx} className="border-b border-line last:border-0 hover:bg-surface-2/40">
-                  {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-4 py-3 text-muted">
-                      {renderInline(cell)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </MarkdownTable>
+          <p key={elementKey++} className="my-4 text-base leading-relaxed text-muted">
+            {renderInline(tableLines[0])}
+          </p>
         );
         continue;
       }
+
+      const headerRow = tableLines[0]
+        .slice(1, -1)
+        .split('|')
+        .map((s) => s.trim());
+      // Row 1 is usually divider |---|---|
+      const bodyRows = tableLines.slice(2).map((r) =>
+        r
+          .slice(1, -1)
+          .split('|')
+          .map((s) => s.trim())
+      );
+
+      const MarkdownTable = mdxComponents.table;
+      elements.push(
+        <MarkdownTable key={elementKey++}>
+          <thead>
+            <tr className="border-b border-line bg-surface-2">
+              {headerRow.map((cell, cIdx) => (
+                <th key={cIdx} className="px-4 py-3 text-left font-semibold text-ink">
+                  {renderInline(cell)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bodyRows.map((row, rIdx) => (
+              <tr key={rIdx} className="border-b border-line last:border-0 hover:bg-surface-2/40">
+                {row.map((cell, cIdx) => (
+                  <td key={cIdx} className="px-4 py-3 text-muted">
+                    {renderInline(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </MarkdownTable>
+      );
+      continue;
     }
 
     // 7. Unordered Lists: - item or * item
-    if (/^[-*]\s+/.test(line.trim())) {
+    if (UNORDERED_LIST_RE.test(trimmed)) {
       const listItems: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-        listItems.push(lines[i].trim().replace(/^[-*]\s+/, ''));
+      while (i < lines.length && UNORDERED_LIST_RE.test(lines[i].trim())) {
+        listItems.push(lines[i].trim().replace(UNORDERED_LIST_RE, ''));
         i++;
       }
       elements.push(
@@ -431,10 +466,10 @@ export function DynamicMarkdown({
     }
 
     // 8. Ordered Lists: 1. item
-    if (/^\d+\.\s+/.test(line.trim())) {
+    if (ORDERED_LIST_RE.test(trimmed)) {
       const listItems: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        listItems.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
+      while (i < lines.length && ORDERED_LIST_RE.test(lines[i].trim())) {
+        listItems.push(lines[i].trim().replace(ORDERED_LIST_RE, ''));
         i++;
       }
       elements.push(
@@ -451,17 +486,7 @@ export function DynamicMarkdown({
 
     // 9. Standard Paragraph
     const paragraphLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trim().startsWith('```') &&
-      !lines[i].trim().startsWith('#') &&
-      !lines[i].trim().startsWith('>') &&
-      !lines[i].trim().startsWith('<') &&
-      !/^[-*]\s+/.test(lines[i].trim()) &&
-      !/^\d+\.\s+/.test(lines[i].trim()) &&
-      !(lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|'))
-    ) {
+    while (i < lines.length && !isBlockStartLine(lines[i].trim())) {
       paragraphLines.push(lines[i].trim());
       i++;
     }
@@ -472,6 +497,19 @@ export function DynamicMarkdown({
           {renderInline(paragraphLines.join(' '))}
         </p>
       );
+      continue;
+    }
+
+    // Strict forward-progress invariant: guarantee the outer loop never stalls on any line
+    if (i === loopStartI) {
+      if (trimmed) {
+        elements.push(
+          <p key={elementKey++} className="my-4 text-base leading-relaxed text-muted">
+            {renderInline(trimmed)}
+          </p>
+        );
+      }
+      i++;
     }
   }
 

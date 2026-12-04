@@ -2423,3 +2423,49 @@ test('24. Neural Blueprint Category Artwork: all 8 domains render distinct page 
   assert.equal(dotsIdMatches.length, 2, 'Page and hero layers must each emit a <pattern> ID');
   assert.notEqual(dotsIdMatches[0], dotsIdMatches[1], 'Page and hero SVG <defs> IDs must be unique');
 });
+
+test('DynamicMarkdown: partial headings, inline HTML, malformed markdown, and single-line pipes never hang', () => {
+  const trickyInputs = [
+    '###Bubble Sort:',
+    '###',
+    '##### Deep Heading',
+    '#hashtag-without-space',
+    '  ### Indented Heading',
+    '<code>array.sort()</code>',
+    '<strong>Bold inline</strong> at line start',
+    '< 5 items remaining',
+    '*Bubble Sort:**',
+    '**Bubble Sort:',
+    '| single line pipe |',
+    'Paragraph line\n---\nNext line',
+    '<NeuralTabs>\n<TabItem label="Unclosed">\n###Bubble Sort:',
+  ];
+
+  for (const input of trickyInputs) {
+    const start = performance.now();
+    const html = renderToStaticMarkup(
+      React.createElement(DynamicMarkdown, { content: input })
+    );
+    const elapsedMs = performance.now() - start;
+    assert.ok(html.length > 0, `Expected non-empty render for: ${input}`);
+    assert.ok(elapsedMs < 100, `Render took too long (${elapsedMs}ms) for: ${input}`);
+  }
+
+  const bubbleHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: '###Bubble Sort:\n\n### Bubble Sort:' })
+  );
+  assert.ok(bubbleHtml.includes('###Bubble Sort:'));
+  assert.ok(bubbleHtml.includes('<h3'));
+  assert.ok(bubbleHtml.includes('Bubble Sort:'));
+
+  const indentedHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: '  ### Indented Heading' })
+  );
+  assert.ok(indentedHtml.includes('<h3'));
+  assert.ok(indentedHtml.includes('Indented Heading'));
+
+  const pipeHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: '| single line pipe |' })
+  );
+  assert.ok(pipeHtml.includes('| single line pipe |'));
+});

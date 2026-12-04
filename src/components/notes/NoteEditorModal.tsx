@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +21,8 @@ import {
   Link2,
   Pencil,
   PanelTop,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
@@ -58,6 +60,17 @@ import {
   removeNeuralTabsInMarkdown,
   replaceNeuralTabsInMarkdown,
 } from '@/lib/neuralTabs';
+import {
+  applyMarkdownFormat,
+  commitEditorChange,
+  createEditorHistory,
+  insertMarkdownSnippet,
+  recordTypingChange,
+  redoEditorHistory,
+  undoEditorHistory,
+  type EditorHistoryState,
+  type MarkdownFormatAction,
+} from '@/lib/editorHistory';
 import type { NeuralChallenge, Note, NoteMeta } from '@/types/content';
 
 interface NoteEditorModalProps {
@@ -269,6 +282,14 @@ function NoteEditorModalContent({
   const navigate = useNavigate();
   const { notes, getNoteById, createNote, updateNote } = useNotes();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorPaneRef = useRef<HTMLDivElement>(null);
+  const pendingRestoreRef = useRef<{
+    selectionStart: number;
+    selectionEnd: number;
+    textareaScrollTop: number;
+    paneScrollTop: number;
+    restoreFocus: boolean;
+  } | null>(null);
 
   const isEditMode = !!noteToEdit;
   const isBuiltin = noteToEdit?.meta.source === 'builtin';
@@ -282,7 +303,12 @@ function NoteEditorModalContent({
   const [subcategory, setSubcategory] = useState(noteToEdit?.meta.subcategory || '');
   const [subcategoryNotice, setSubcategoryNotice] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState(noteToEdit?.meta.tags.join(', ') || '');
-  const [content, setContent] = useState(() => getInitialEditableContent(noteToEdit));
+  const [history, setHistory] = useState<EditorHistoryState>(() =>
+    createEditorHistory(getInitialEditableContent(noteToEdit))
+  );
+  const content = history.present.content;
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
   const [challengeDrafts, setChallengeDrafts] = useState<NeuralChallengeDraft[]>(() =>
     toInitialChallengeDrafts(noteToEdit)
   );
@@ -396,7 +422,138 @@ function NoteEditorModalContent({
     }
   }, [isDirty, onClose]);
 
-  // Escape key handler
+  // Restore cursor selection and scroll positions synchronously after programmatic edits/undo/redo
+  useLayoutEffect(() => {
+    const pending = pendingRestoreRef.current;
+    if (!pending) return;
+    pendingRestoreRef.current = null;
+
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    if (pending.restoreFocus) {
+      textarea.focus({ preventScroll: true });
+    }
+    textarea.setSelectionRange(pending.selectionStart, pending.selectionEnd);
+    textarea.scrollTop = pending.textareaScrollTop;
+    if (editorPaneRef.current) {
+      editorPaneRef.current.scrollTop = pending.paneScrollTop;
+    }
+  }, [content]);
+
+  const captureScrollState = useCallback(
+    () => ({
+      textareaScrollTop: textareaRef.current?.scrollTop ?? 0,
+      paneScrollTop: editorPaneRef.current?.scrollTop ?? 0,
+    }),
+    []
+  );
+
+  const applySnapshotEdit = useCallback(
+    (
+      buildSnapshot: (prevContent: string, start: number, end: number) => {
+        content: string;
+        selectionStart: number;
+        selectionEnd: number;
+      },
+      restoreFocus: boolean
+    ) => {
+      const textarea = textareaRef.current;
+      const beforeStart = textarea?.selectionStart ?? history.present.selectionStart;
+      const beforeEnd = textarea?.selectionEnd ?? history.present.selectionEnd;
+      const scroll = captureScrollState();
+
+      setHistory((prev) => {
+        const nextSnapshot = buildSnapshot(prev.present.content, beforeStart, beforeEnd);
+        if (nextSnapshot.content === prev.present.content) return prev;
+        pendingRestoreRef.current = {
+          selectionStart: nextSnapshot.selectionStart,
+          selectionEnd: nextSnapshot.selectionEnd,
+          ...scroll,
+          restoreFocus,
+        };
+        return commitEditorChange(prev, nextSnapshot, { start: beforeStart, end: beforeEnd });
+      });
+    },
+    [captureScrollState, history.present.selectionStart, history.present.selectionEnd]
+  );
+
+  const commitContentTransform = useCallback(
+    (transform: (prevContent: string) => string, restoreFocus = false) => {
+      applySnapshotEdit((prevContent, start) => {
+        const nextContent = transform(prevContent);
+        const clampedPos = Math.min(start, nextContent.length);
+        return {
+          content: nextContent,
+          selectionStart: clampedPos,
+          selectionEnd: clampedPos,
+        };
+      }, restoreFocus);
+    },
+    [applySnapshotEdit]
+  );
+
+  const stepHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const textarea = textareaRef.current;
+      const currentStart = textarea?.selectionStart ?? 0;
+      const currentEnd = textarea?.selectionEnd ?? 0;
+      const scroll = captureScrollState();
+
+      setHistory((prev) => {
+        const nextState =
+          direction === 'undo'
+            ? undoEditorHistory(prev, { start: currentStart, end: currentEnd })
+            : redoEditorHistory(prev, { start: currentStart, end: currentEnd });
+        if (nextState === prev) return prev;
+        if (nextState.present.content !== prev.present.content) {
+          pendingRestoreRef.current = {
+            selectionStart: nextState.present.selectionStart,
+            selectionEnd: nextState.present.selectionEnd,
+            ...scroll,
+            restoreFocus: Boolean(textarea),
+          };
+        }
+        return nextState;
+      });
+    },
+    [captureScrollState]
+  );
+
+  const handleUndo = useCallback(() => stepHistory('undo'), [stepHistory]);
+  const handleRedo = useCallback(() => stepHistory('redo'), [stepHistory]);
+
+  const handleUndoRedoShortcut = useCallback(
+    (e: {
+      metaKey: boolean;
+      ctrlKey: boolean;
+      altKey: boolean;
+      shiftKey: boolean;
+      key: string;
+      preventDefault: () => void;
+    }): boolean => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return false;
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return true;
+      }
+      if (!e.metaKey && e.ctrlKey && key === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return true;
+      }
+      return false;
+    },
+    [handleUndo, handleRedo]
+  );
+
+  // Escape & fallback Undo/Redo keyboard handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -409,11 +566,37 @@ function NoteEditorModalContent({
         } else {
           handleSafeClose();
         }
+        return;
       }
+
+      if (linkModalOpen || tabsModalOpen || showDiscardDialog || pendingRemoveTabsGroupIndex !== null) {
+        return;
+      }
+
+      const activeEl = document.activeElement;
+      if (
+        activeEl &&
+        (activeEl === textareaRef.current ||
+          activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          (activeEl instanceof HTMLElement && activeEl.isContentEditable))
+      ) {
+        return;
+      }
+
+      handleUndoRedoShortcut(e);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showDiscardDialog, linkModalOpen, tabsModalOpen, pendingRemoveTabsGroupIndex, handleSafeClose]);
+  }, [
+    showDiscardDialog,
+    linkModalOpen,
+    tabsModalOpen,
+    pendingRemoveTabsGroupIndex,
+    handleSafeClose,
+    handleUndoRedoShortcut,
+  ]);
 
   const parsedNoteLinks = useMemo(() => extractNoteLinksFromMarkdown(content), [content]);
   const parsedNeuralTabs = useMemo(() => extractNeuralTabsFromMarkdown(content), [content]);
@@ -437,7 +620,7 @@ function NoteEditorModalContent({
 
   const handleConfirmNoteLink = (targetNoteId: string, label?: string) => {
     if (editingLinkIndex !== null) {
-      setContent((prev) => replaceNoteLinkInMarkdown(prev, editingLinkIndex, targetNoteId, label));
+      commitContentTransform((prev) => replaceNoteLinkInMarkdown(prev, editingLinkIndex, targetNoteId, label));
       return;
     }
     const tag = `${formatNoteLinkTag(targetNoteId, label)}\n\n`;
@@ -445,7 +628,7 @@ function NoteEditorModalContent({
   };
 
   const handleRemoveNoteLink = (index: number) => {
-    setContent((prev) => removeNoteLinkInMarkdown(prev, index));
+    commitContentTransform((prev) => removeNoteLinkInMarkdown(prev, index));
   };
 
   const openInsertNeuralTabs = () => {
@@ -472,7 +655,7 @@ function NoteEditorModalContent({
 
   const handleConfirmNeuralTabs = (items: ConfigurableTabItem[]) => {
     if (editingTabsIndex !== null) {
-      setContent((prev) => replaceNeuralTabsInMarkdown(prev, editingTabsIndex, items));
+      commitContentTransform((prev) => replaceNeuralTabsInMarkdown(prev, editingTabsIndex, items));
       return;
     }
     const snippet = `${formatNeuralTabsMarkdown(items)}\n\n`;
@@ -487,31 +670,36 @@ function NoteEditorModalContent({
       setPendingRemoveTabsGroupIndex(index);
       return;
     }
-    setContent((prev) => removeNeuralTabsInMarkdown(prev, index));
+    commitContentTransform((prev) => removeNeuralTabsInMarkdown(prev, index));
   };
 
-  // Insert snippet helper
+  // Insert snippet helper without losing scroll position or undo history
   const handleInsertSnippet = (snippet: string) => {
-    const textarea = textareaRef.current;
-    if (!textarea) {
-      setContent((prev) => prev + '\n\n' + snippet);
+    if (!textareaRef.current) {
+      commitContentTransform((prev) => prev + '\n\n' + snippet, false);
+      setShowSnippetsMenu(false);
       return;
     }
 
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const before = content.slice(0, start);
-    const after = content.slice(end);
-
-    const nextContent = before + snippet + after;
-    setContent(nextContent);
-
-    setTimeout(() => {
-      textarea.focus();
-      const nextPos = start + snippet.length;
-      textarea.setSelectionRange(nextPos, nextPos);
-    }, 0);
+    applySnapshotEdit(
+      (prevContent, start, end) => insertMarkdownSnippet(prevContent, start, end, snippet),
+      true
+    );
     setShowSnippetsMenu(false);
+  };
+
+  // Apply markdown formatting (H2, H3, Bold, Code, List) preserving scroll & recording undo step
+  const handleFormatAction = (action: MarkdownFormatAction) => {
+    if (!textareaRef.current) return;
+    applySnapshotEdit(
+      (prevContent, start, end) => applyMarkdownFormat(prevContent, start, end, action),
+      true
+    );
+    setShowSnippetsMenu(false);
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    handleUndoRedoShortcut(e);
   };
 
   // Synthetic note for live preview (debounced to eliminate typing latency)
@@ -735,51 +923,43 @@ function NoteEditorModalContent({
 
         <div className="flex items-center gap-2">
           {/* View Mode Toggle */}
-          <div className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setViewMode('edit')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
-                viewMode === 'edit'
-                  ? 'bg-surface text-ink shadow-soft'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <Code2 className="h-3.5 w-3.5" />
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('split')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
-                viewMode === 'split'
-                  ? 'bg-surface text-ink shadow-soft'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <Columns className="h-3.5 w-3.5" />
-              Split
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('preview')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
-                viewMode === 'preview'
-                  ? 'bg-surface text-ink shadow-soft'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              Preview
-            </button>
+          <div
+            role="tablist"
+            aria-label="Editor view mode"
+            className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium"
+          >
+            {([
+              { mode: 'edit', label: 'Edit', Icon: Code2 },
+              { mode: 'split', label: 'Split', Icon: Columns },
+              { mode: 'preview', label: 'Preview', Icon: Eye },
+            ] as const).map(({ mode, label, Icon }) => {
+              const isSelected = viewMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setViewMode(mode)}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                    isSelected
+                      ? 'bg-accent text-white shadow-soft'
+                      : 'text-muted hover:text-ink hover:bg-surface/60'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Mobile View Toggle */}
-          <div className="flex sm:hidden items-center rounded-lg border border-line bg-canvas p-0.5 text-xs">
+          <div className="flex sm:hidden items-center rounded-lg border border-accent/30 bg-accent p-0.5 text-xs font-medium shadow-soft">
             <button
               type="button"
               onClick={() => setViewMode(viewMode === 'edit' ? 'preview' : 'edit')}
-              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-ink"
+              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-white"
             >
               {viewMode === 'edit' ? <Eye className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
               {viewMode === 'edit' ? 'Preview' : 'Edit'}
@@ -810,6 +990,7 @@ function NoteEditorModalContent({
         {/* Editor Left Pane */}
         {(viewMode === 'edit' || viewMode === 'split') && (
           <div
+            ref={editorPaneRef}
             className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface ${
               viewMode === 'split' ? 'w-full lg:w-1/2' : 'w-full'
             }`}
@@ -992,38 +1173,70 @@ function NoteEditorModalContent({
 
               <button
                 type="button"
-                onClick={() => handleInsertSnippet('## Heading Title\n\n')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleFormatAction('h2')}
                 className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
               >
                 H2
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSnippet('### Subheading\n\n')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleFormatAction('h3')}
                 className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
               >
                 H3
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSnippet('**bold text**')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleFormatAction('bold')}
                 className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
               >
                 Bold
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSnippet('`inline code`')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleFormatAction('code')}
                 className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
               >
                 Code
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSnippet('- List item\n- List item\n')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleFormatAction('list')}
                 className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
               >
                 List
+              </button>
+
+              <div className="h-4 w-px bg-line mx-0.5" aria-hidden="true" />
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleUndo}
+                disabled={!canUndo}
+                title="Undo (Cmd/Ctrl+Z)"
+                aria-label="Undo"
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleRedo}
+                disabled={!canRedo}
+                title="Redo (Cmd/Ctrl+Shift+Z)"
+                aria-label="Redo"
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <Redo2 className="h-3 w-3" />
+                Redo
               </button>
             </div>
 
@@ -1123,7 +1336,17 @@ function NoteEditorModalContent({
               <textarea
                 ref={textareaRef}
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
+                onChange={(e) => {
+                  const target = e.target;
+                  setHistory((prev) =>
+                    recordTypingChange(prev, {
+                      content: target.value,
+                      selectionStart: target.selectionStart,
+                      selectionEnd: target.selectionEnd,
+                    })
+                  );
+                }}
+                onKeyDown={handleTextareaKeyDown}
                 placeholder="Write your note content here..."
                 className="flex-1 w-full rounded-xl border border-line bg-canvas p-4 font-mono text-xs leading-relaxed text-ink outline-none transition focus:border-accent resize-none shadow-inner"
                 spellCheck={false}
@@ -1357,7 +1580,7 @@ function NoteEditorModalContent({
                     const idx = pendingRemoveTabsGroupIndex;
                     setPendingRemoveTabsGroupIndex(null);
                     if (idx !== null) {
-                      setContent((prev) => removeNeuralTabsInMarkdown(prev, idx));
+                      commitContentTransform((prev) => removeNeuralTabsInMarkdown(prev, idx));
                     }
                   }}
                   className="rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition"
