@@ -2469,3 +2469,123 @@ test('DynamicMarkdown: partial headings, inline HTML, malformed markdown, and si
   );
   assert.ok(pipeHtml.includes('| single line pipe |'));
 });
+
+test('FloatingEditNoteButton mirrors NewNoteFab fixed top-right desktop placement and preserves TopicPage layout', () => {
+  const fabSource = fs.readFileSync(
+    path.resolve(rootDir, 'src/components/notes/FloatingEditNoteButton.tsx'),
+    'utf8'
+  );
+  const newNoteFabSource = fs.readFileSync(
+    path.resolve(rootDir, 'src/components/ui/NewNoteFab.tsx'),
+    'utf8'
+  );
+  const topicPageSource = fs.readFileSync(
+    path.resolve(rootDir, 'src/pages/TopicPage.tsx'),
+    'utf8'
+  );
+
+  // Mirrors NewNoteFab fixed positioning, right inset, glow, glaze, and focus ring
+  assert.ok(fabSource.includes('createPortal('), 'Must portal to document.body like ReadingProgressBar/NoteEditorModal');
+  assert.ok(fabSource.includes('fixed z-40 hidden select-none lg:block'), 'Must be desktop-only fixed at z-40');
+  assert.ok(
+    fabSource.includes("right: 'max(1.5rem, calc(1.5rem + env(safe-area-inset-right, 0px)))'"),
+    'Must use the same right inset as NewNoteFab'
+  );
+  assert.ok(
+    fabSource.includes("top: 'max(0.75rem, calc(0.75rem + env(safe-area-inset-top, 0px)))'"),
+    'Must use top inset that clears ReadingProgressBar (3px) and On this page (top-12 + pt-2)'
+  );
+  assert.ok(newNoteFabSource.includes('bg-gradient-to-r from-accent via-accent to-accent-2/90'));
+  assert.ok(fabSource.includes('bg-gradient-to-r from-accent via-accent to-accent-2/90'));
+  assert.ok(fabSource.includes('focus-visible:ring-4 focus-visible:ring-accent/40'));
+  assert.ok(fabSource.includes('aria-label="Edit note"'));
+
+  // TopicPage reuses handleOpenEdit and preserves original article + aside layout
+  assert.ok(topicPageSource.includes('<FloatingEditNoteButton onClick={handleOpenEdit} />'));
+  assert.ok(topicPageSource.includes('onClick={handleOpenEdit}'));
+  assert.equal(topicPageSource.includes('lg:-mt-9'), false, 'Must not shift article/aside layout');
+
+  const noteWithToc: Note = {
+    id: 'floating-edit-toc-note',
+    meta: {
+      id: 'floating-edit-toc-note',
+      slug: 'floating-edit-toc-note',
+      title: 'Floating Edit TOC Note',
+      description: 'Tests floating edit button with TOC.',
+      category: 'javascript',
+      tags: ['JS'],
+      readingTime: 4,
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+      source: 'user',
+    },
+    content: '## Section One\n\nContent here.\n\n## Section Two\n\nMore content.',
+    plainText: 'Section One Content here. Section Two More content.',
+    codeExamples: 0,
+    toc: [
+      { id: 'section-one', text: 'Section One', level: 2 },
+      { id: 'section-two', text: 'Section Two', level: 2 },
+    ],
+  };
+
+  const notesCtx: NotesContextValue = {
+    notes: [noteWithToc],
+    loading: false,
+    getNoteBySlug: (slug) => (slug === noteWithToc.meta.slug ? noteWithToc : undefined),
+    getNoteById: (id) => (id === noteWithToc.id ? noteWithToc : undefined),
+    getNotesForCategory: () => [noteWithToc],
+    getAdjacentNotes: () => ({}),
+    getBacklinks: () => [],
+    createNote: async () => noteWithToc,
+    updateNote: async () => noteWithToc,
+    deleteNote: async () => true,
+    restoreNote: async () => true,
+    resetNote: async () => false,
+    refreshNotes: async () => {},
+    repository: {} as NotesContextValue['repository'],
+  };
+
+  const htmlWithToc = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      { initialEntries: ['/notes/floating-edit-toc-note'] },
+      React.createElement(
+        SettingsContext.Provider,
+        {
+          value: {
+            settings: DEFAULT_SETTINGS,
+            resolvedTheme: 'light',
+            updateSettings: () => {},
+          },
+        },
+        React.createElement(
+          NotesContext.Provider,
+          { value: notesCtx },
+          React.createElement(
+            UserDataProvider,
+            null,
+            React.createElement(
+              FavoritesProvider,
+              null,
+              React.createElement(
+                RevisionProvider,
+                null,
+                React.createElement(
+                  Routes,
+                  null,
+                  React.createElement(Route, {
+                    path: '/notes/:slug',
+                    element: React.createElement(TopicPage),
+                  })
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+
+  assert.ok(htmlWithToc.includes('On this page'), 'TOC heading must render unchanged');
+  assert.ok(htmlWithToc.includes('title="Edit this note"'), 'Existing header Edit button must remain intact');
+});

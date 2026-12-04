@@ -21,11 +21,12 @@ import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
 import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
+import { FloatingEditNoteButton } from '@/components/notes/FloatingEditNoteButton';
 import { formatDate } from '@/lib/format';
 import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
 import { RibbonStripBadge } from '@/components/ui/RichBadge';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -86,6 +87,7 @@ function TopicView({ slug }: { slug: string }) {
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const handleOpenEdit = useCallback(() => setEditModalOpen(true), []);
 
   const content = topic.Content ? <topic.Content /> : null;
   const dynamicToc = useTableOfContents(content);
@@ -206,6 +208,7 @@ function TopicView({ slug }: { slug: string }) {
   return (
     <>
       <ReadingProgressBar progress={progress} />
+      <FloatingEditNoteButton onClick={handleOpenEdit} />
 
       <div className="mx-auto flex w-full justify-center gap-8 transition-all duration-300 ease-out lg:-mb-4 xl:gap-12">
         <article
@@ -289,7 +292,7 @@ function TopicView({ slug }: { slug: string }) {
 
               <button
                 type="button"
-                onClick={() => setEditModalOpen(true)}
+                onClick={handleOpenEdit}
                 className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-muted hover:bg-surface-2 hover:text-ink transition"
                 title="Edit this note"
               >
