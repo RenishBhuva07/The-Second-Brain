@@ -9,13 +9,16 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "pretest": "./node_modules/.bin/esbuild test/renderingCompatibility.test.ts --bundle --platform=node --format=esm --external:react --external:react-dom --external:mermaid --loader:.css=empty --alias:@=./src --jsx=automatic --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=test/renderingCompatibility.test.mjs",
-    "test": "node --test --experimental-strip-types test/editorHistory.test.ts test/webauthnConfig.test.ts test/webauthnLifecycle.test.ts test/favorites.test.ts test/personalDataSync.test.ts test/syncStatus.test.ts test/migrationService.test.ts test/supabasePersonalNoteRepository.test.ts test/repository.test.ts test/search.test.ts test/dynamicMarkdown.test.ts test/crudWorkflow.test.ts test/integrationRegression.test.ts test/editorPerformance.test.ts test/supabaseClient.test.ts test/mdxMigrationRegression.test.ts test/supabaseContentValidation.test.ts test/supabaseRepositoryIntegration.test.ts test/notFoundRouting.test.ts test/neuralLinks.test.ts test/neuralTabs.test.ts test/neuralChallenges.test.ts test/todaysFocus.test.ts test/learningActivity.test.ts test/neuralGraph.test.ts test/keyboardShortcuts.test.ts test/categoryProgress.test.ts test/classification.test.ts test/renderingCompatibility.test.mjs",
+    "test": "node --test --experimental-strip-types test/editorHistory.test.ts test/webauthnConfig.test.ts test/webauthnLifecycle.test.ts test/favorites.test.ts test/personalDataSync.test.ts test/syncStatus.test.ts test/migrationService.test.ts test/supabasePersonalNoteRepository.test.ts test/repository.test.ts test/search.test.ts test/dynamicMarkdown.test.ts test/crudWorkflow.test.ts test/integrationRegression.test.ts test/editorPerformance.test.ts test/supabaseClient.test.ts test/mdxMigrationRegression.test.ts test/supabaseContentValidation.test.ts test/supabaseRepositoryIntegration.test.ts test/notFoundRouting.test.ts test/neuralLinks.test.ts test/neuralTabs.test.ts test/neuralChallenges.test.ts test/todaysFocus.test.ts test/learningActivity.test.ts test/neuralGraph.test.ts test/keyboardShortcuts.test.ts test/categoryProgress.test.ts test/classification.test.ts test/neuralRoadmap.test.ts test/renderingCompatibility.test.mjs",
     "import:canonical": "node --experimental-strip-types scripts/importCanonicalNotes.ts",
     "validate:supabase": "node --experimental-strip-types scripts/validateSupabaseCanonicalContent.ts",
     "init:pin": "node --experimental-strip-types scripts/initOwnerPin.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@mdx-js/react": "^3.1.1",
     "@supabase/supabase-js": "^2.119.2",
     "d3-force": "^3.0.1",

@@ -1,9 +1,23 @@
 import type { NoteTombstone, StoredUserNote } from '../types/content.ts';
+import type { CategoryRoadmap } from '../types/roadmap.ts';
 
 const DB_NAME = 'notely_notes_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_USER_NOTES = 'user_notes';
 const STORE_TOMBSTONES = 'tombstones';
+const STORE_ROADMAPS = 'user_category_roadmaps';
+
+interface StoredCategoryRoadmapRecord {
+  cacheKey: string;
+  userId: string;
+  categoryId: string;
+  roadmap: CategoryRoadmap;
+  cachedAt: number;
+}
+
+function getRoadmapCacheKey(userId: string, categoryId: string): string {
+  return `${userId}::${categoryId}`;
+}
 
 export interface INotesDb {
   getAllUserNotes(): Promise<StoredUserNote[]>;
@@ -15,6 +29,10 @@ export interface INotesDb {
   getTombstoneByIdOrSlug(idOrSlug: string): Promise<NoteTombstone | null>;
   putTombstone(tombstone: NoteTombstone): Promise<void>;
   deleteTombstone(id: string): Promise<boolean>;
+  getCategoryRoadmap(userId: string, categoryId: string): Promise<CategoryRoadmap | null>;
+  getAllCategoryRoadmaps(userId: string): Promise<CategoryRoadmap[]>;
+  putCategoryRoadmap(roadmap: CategoryRoadmap): Promise<void>;
+  deleteCategoryRoadmap(userId: string, categoryId: string): Promise<boolean>;
   clearAll(): Promise<void>;
 }
 
@@ -24,6 +42,7 @@ export interface INotesDb {
 class MemoryNotesDb implements INotesDb {
   private userNotes = new Map<string, StoredUserNote>();
   private tombstones = new Map<string, NoteTombstone>();
+  private roadmaps = new Map<string, StoredCategoryRoadmapRecord>();
 
   async getAllUserNotes(): Promise<StoredUserNote[]> {
     return Array.from(this.userNotes.values());
@@ -69,9 +88,40 @@ class MemoryNotesDb implements INotesDb {
     return this.tombstones.delete(id);
   }
 
+  async getCategoryRoadmap(userId: string, categoryId: string): Promise<CategoryRoadmap | null> {
+    const rec = this.roadmaps.get(getRoadmapCacheKey(userId, categoryId));
+    return rec ? structuredClone(rec.roadmap) : null;
+  }
+
+  async getAllCategoryRoadmaps(userId: string): Promise<CategoryRoadmap[]> {
+    const results: CategoryRoadmap[] = [];
+    for (const rec of this.roadmaps.values()) {
+      if (rec.userId === userId) {
+        results.push(structuredClone(rec.roadmap));
+      }
+    }
+    return results;
+  }
+
+  async putCategoryRoadmap(roadmap: CategoryRoadmap): Promise<void> {
+    const cacheKey = getRoadmapCacheKey(roadmap.userId, roadmap.categoryId);
+    this.roadmaps.set(cacheKey, {
+      cacheKey,
+      userId: roadmap.userId,
+      categoryId: roadmap.categoryId,
+      roadmap: structuredClone(roadmap),
+      cachedAt: Date.now(),
+    });
+  }
+
+  async deleteCategoryRoadmap(userId: string, categoryId: string): Promise<boolean> {
+    return this.roadmaps.delete(getRoadmapCacheKey(userId, categoryId));
+  }
+
   async clearAll(): Promise<void> {
     this.userNotes.clear();
     this.tombstones.clear();
+    this.roadmaps.clear();
   }
 }
 
@@ -106,6 +156,12 @@ class IndexedDbNotesDb implements INotesDb {
         if (!db.objectStoreNames.contains(STORE_TOMBSTONES)) {
           const tombstoneStore = db.createObjectStore(STORE_TOMBSTONES, { keyPath: 'id' });
           tombstoneStore.createIndex('slug', 'slug', { unique: true });
+        }
+
+        // User category roadmaps cache store (v2)
+        if (!db.objectStoreNames.contains(STORE_ROADMAPS)) {
+          const roadmapStore = db.createObjectStore(STORE_ROADMAPS, { keyPath: 'cacheKey' });
+          roadmapStore.createIndex('userId', 'userId', { unique: false });
         }
       };
 
@@ -239,12 +295,89 @@ class IndexedDbNotesDb implements INotesDb {
     });
   }
 
+  async getCategoryRoadmap(userId: string, categoryId: string): Promise<CategoryRoadmap | null> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_ROADMAPS, 'readonly');
+      const store = tx.objectStore(STORE_ROADMAPS);
+      const req = store.get(getRoadmapCacheKey(userId, categoryId));
+      req.onsuccess = () => {
+        const rec = req.result as StoredCategoryRoadmapRecord | undefined;
+        resolve(rec?.roadmap ?? null);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getAllCategoryRoadmaps(userId: string): Promise<CategoryRoadmap[]> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_ROADMAPS, 'readonly');
+      const store = tx.objectStore(STORE_ROADMAPS);
+      const index = store.index('userId');
+      const req = index.getAll(userId);
+      req.onsuccess = () => {
+        const rows = (req.result || []) as StoredCategoryRoadmapRecord[];
+        resolve(rows.map((r) => r.roadmap));
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async putCategoryRoadmap(roadmap: CategoryRoadmap): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_ROADMAPS, 'readwrite');
+      const store = tx.objectStore(STORE_ROADMAPS);
+      const serializable: StoredCategoryRoadmapRecord = {
+        cacheKey: getRoadmapCacheKey(roadmap.userId, roadmap.categoryId),
+        userId: roadmap.userId,
+        categoryId: roadmap.categoryId,
+        roadmap: {
+          id: roadmap.id,
+          userId: roadmap.userId,
+          categoryId: roadmap.categoryId,
+          sections: roadmap.sections.map((s) => ({
+            id: s.id,
+            title: s.title,
+            topics: s.topics.map((t) => ({ ...t })),
+          })),
+          version: roadmap.version,
+          createdAt: roadmap.createdAt,
+          updatedAt: roadmap.updatedAt,
+        },
+        cachedAt: Date.now(),
+      };
+      const req = store.put(serializable);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async deleteCategoryRoadmap(userId: string, categoryId: string): Promise<boolean> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_ROADMAPS, 'readwrite');
+      const store = tx.objectStore(STORE_ROADMAPS);
+      const req = store.delete(getRoadmapCacheKey(userId, categoryId));
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
   async clearAll(): Promise<void> {
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction([STORE_USER_NOTES, STORE_TOMBSTONES], 'readwrite');
+      const storeNames = [STORE_USER_NOTES, STORE_TOMBSTONES];
+      if (db.objectStoreNames.contains(STORE_ROADMAPS)) {
+        storeNames.push(STORE_ROADMAPS);
+      }
+      const tx = db.transaction(storeNames, 'readwrite');
       tx.objectStore(STORE_USER_NOTES).clear();
       tx.objectStore(STORE_TOMBSTONES).clear();
+      if (db.objectStoreNames.contains(STORE_ROADMAPS)) {
+        tx.objectStore(STORE_ROADMAPS).clear();
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

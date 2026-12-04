@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Layers } from 'lucide-react';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
@@ -7,29 +7,87 @@ import { getCategory, categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { RoadmapContext } from '@/context/RoadmapContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
+import { CategoryPageTabs, type CategoryPageTabId } from '@/components/categories/CategoryPageTabs';
 import { CategoryArtwork } from '@/components/categories/artwork/CategoryArtwork';
+import { NeuralRoadmapView } from '@/components/roadmap/NeuralRoadmapView';
+import { calculateRoadmapStats } from '@/lib/roadmap';
 import { buildCategoryTaxonomy, getRelatedCategories } from '@/lib/classification';
 import type { Topic } from '@/types/content';
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const baseId = useId();
   const { notes, getNotesForCategory } = useNotes();
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
+  const [roadmapOrganizeDirty, setRoadmapOrganizeDirty] = useState(false);
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<CategoryPageTabId | null>(null);
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
+  const roadmapCtx = useContext(RoadmapContext);
   const category = slug ? getCategory(slug) : undefined;
 
-  // Reset stale subtopic filter when navigating between categories
+  const activeTab: CategoryPageTabId =
+    searchParams.get('tab') === 'roadmap' ? 'roadmap' : 'notes';
+
+  const applyTabSwitch = useCallback(
+    (nextTab: CategoryPageTabId) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextTab === 'roadmap') {
+            next.set('tab', 'roadmap');
+          } else {
+            next.delete('tab');
+          }
+          return next;
+        },
+        { replace: false }
+      );
+    },
+    [setSearchParams]
+  );
+
+  const handleSelectTab = useCallback(
+    (nextTab: CategoryPageTabId) => {
+      if (nextTab === activeTab) return;
+      if (activeTab === 'roadmap' && roadmapOrganizeDirty) {
+        setPendingTabSwitch(nextTab);
+        return;
+      }
+      setPendingTabSwitch(null);
+      applyTabSwitch(nextTab);
+    },
+    [activeTab, roadmapOrganizeDirty, applyTabSwitch]
+  );
+
+  const handleSelectSubcategory = useCallback(
+    (subcategoryKey: string) => {
+      setSelectedSubcategory(subcategoryKey);
+      if (activeTab !== 'notes') {
+        handleSelectTab('notes');
+      }
+    },
+    [activeTab, handleSelectTab]
+  );
+
+  // Reset stale subtopic filter and organize warning when navigating between categories
   useEffect(() => {
     setSelectedSubcategory('all');
+    setRoadmapOrganizeDirty(false);
+    setPendingTabSwitch(null);
   }, [slug]);
 
   useEffect(() => {
     if (category) {
-      document.title = `${category.title} · The Second Brain`;
+      document.title =
+        activeTab === 'roadmap'
+          ? `${category.title} · Neural Roadmap · The Second Brain`
+          : `${category.title} · The Second Brain`;
     }
-  }, [category]);
+  }, [category, activeTab]);
 
   const topics = useMemo(
     () => (category ? getNotesForCategory(category.slug) : []),
@@ -46,7 +104,22 @@ export function CategoryDetailPage() {
     [category, notes]
   );
 
+  const roadmap = category ? (roadmapCtx?.getRoadmap(category.slug) ?? null) : null;
+  const roadmapTopicCount = useMemo(
+    () => (roadmap ? calculateRoadmapStats(roadmap.sections).totalTopics : undefined),
+    [roadmap]
+  );
+
   if (!category || !taxonomy) return <Navigate to="/404" replace />;
+
+  const tabIds = {
+    notes: `${baseId}-tab-notes`,
+    roadmap: `${baseId}-tab-roadmap`,
+  };
+  const panelIds = {
+    notes: `${baseId}-panel-notes`,
+    roadmap: `${baseId}-panel-roadmap`,
+  };
 
   const effectiveSelectedSubcategory =
     selectedSubcategory === 'all' || taxonomy.byKey.has(selectedSubcategory)
@@ -69,60 +142,127 @@ export function CategoryDetailPage() {
         topics={taxonomy.allTopics}
         taxonomy={taxonomy}
         selectedSubcategory={effectiveSelectedSubcategory}
-        onSelectSubcategory={setSelectedSubcategory}
+        onSelectSubcategory={handleSelectSubcategory}
       />
 
-      {taxonomy.totalCount === 0 ? (
-        <EmptyState
-          icon={Layers}
-          title="No topics here yet"
-          description="Notes for this category have not been added. Create a new note or switch categories to browse your library."
-        />
-      ) : displayedGroups.length === 0 ? (
-        <EmptyState
-          icon={Layers}
-          title="No matching topics"
-          description="Try selecting a different subtopic above or click 'All' to browse all topics."
-        />
-      ) : (
-        <>
-          {displayedGroups.map((group) => (
-            <TopicGroup
-              key={group.key}
-              title={group.label}
-              topics={group.items}
-              isBookmarked={isBookmarked}
-              onToggleBookmark={toggleBookmark}
-              isFavorited={isFavorited}
-              onToggleFavorite={toggleFavorite}
-            />
-          ))}
-        </>
+      <CategoryPageTabs
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        accent={category.accent}
+        notesCount={taxonomy.totalCount}
+        roadmapTopicCount={roadmapTopicCount}
+        tabIds={tabIds}
+        panelIds={panelIds}
+      />
+
+      {pendingTabSwitch && activeTab === 'roadmap' && roadmapOrganizeDirty && (
+        <div
+          role="alertdialog"
+          aria-label="Unsaved Organize Mode changes"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-ink"
+        >
+          <span>
+            You have unsaved structural changes in Organize Mode. Discard them and switch to All Notes?
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingTabSwitch(null)}
+              className="rounded-lg border border-line bg-surface px-3 py-1 font-semibold text-ink hover:bg-surface-2"
+            >
+              Stay in Organize Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = pendingTabSwitch;
+                setPendingTabSwitch(null);
+                setRoadmapOrganizeDirty(false);
+                applyTabSwitch(target);
+              }}
+              className="rounded-lg bg-danger px-3 py-1 font-semibold text-white"
+            >
+              Discard &amp; Switch
+            </button>
+          </div>
+        </div>
       )}
 
-      <section aria-labelledby="related-categories" className="mt-14">
-        <h2 id="related-categories" className="mb-5 text-xl font-bold text-ink">
-          Related categories
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          {relatedCategories.map((item) => (
-            <Link
-              key={item.slug}
-              to={`/categories/${item.slug}`}
-              className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-            >
-              <span className="shrink-0 rounded-xl p-2.5" style={{ backgroundColor: `${item.accent}1f`, color: item.accent }}>
-                <item.icon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-ink transition-colors group-hover:text-accent">{item.title}</span>
-                <span className="block text-xs text-muted">{getNotesForCategory(item.slug).length} topics</span>
-              </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
-            </Link>
-          ))}
+      {activeTab === 'notes' ? (
+        <div
+          id={panelIds.notes}
+          role="tabpanel"
+          aria-labelledby={tabIds.notes}
+          tabIndex={0}
+          className="focus-visible:outline-none"
+        >
+          {taxonomy.totalCount === 0 ? (
+            <EmptyState
+              icon={Layers}
+              title="No topics here yet"
+              description="Notes for this category have not been added. Create a new note or switch categories to browse your library."
+            />
+          ) : displayedGroups.length === 0 ? (
+            <EmptyState
+              icon={Layers}
+              title="No matching topics"
+              description="Try selecting a different subtopic above or click 'All' to browse all topics."
+            />
+          ) : (
+            <>
+              {displayedGroups.map((group) => (
+                <TopicGroup
+                  key={group.key}
+                  title={group.label}
+                  topics={group.items}
+                  isBookmarked={isBookmarked}
+                  onToggleBookmark={toggleBookmark}
+                  isFavorited={isFavorited}
+                  onToggleFavorite={toggleFavorite}
+                />
+              ))}
+            </>
+          )}
+
+          <section aria-labelledby="related-categories" className="mt-14">
+            <h2 id="related-categories" className="mb-5 text-xl font-bold text-ink">
+              Related categories
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {relatedCategories.map((item) => (
+                <Link
+                  key={item.slug}
+                  to={`/categories/${item.slug}`}
+                  className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+                >
+                  <span className="shrink-0 rounded-xl p-2.5" style={{ backgroundColor: `${item.accent}1f`, color: item.accent }}>
+                    <item.icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-ink transition-colors group-hover:text-accent">{item.title}</span>
+                    <span className="block text-xs text-muted">{getNotesForCategory(item.slug).length} topics</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </section>
         </div>
-      </section>
+      ) : (
+        <div
+          id={panelIds.roadmap}
+          role="tabpanel"
+          aria-labelledby={tabIds.roadmap}
+          tabIndex={0}
+          className="focus-visible:outline-none"
+        >
+          <NeuralRoadmapView
+            key={category.slug}
+            category={category}
+            onOrganizeDirtyChange={setRoadmapOrganizeDirty}
+          />
+        </div>
+      )}
       </div>
     </>
   );

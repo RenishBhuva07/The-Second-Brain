@@ -76,11 +76,19 @@ import {
 } from '@/lib/editorHistory';
 import type { NeuralChallenge, Note, NoteMeta } from '@/types/content';
 
+export interface NoteEditorInitialValues {
+  title?: string;
+  category?: string;
+  subcategory?: string;
+}
+
 interface NoteEditorModalProps {
   open: boolean;
   onClose: () => void;
   noteToEdit?: Note | null;
-  onSuccess?: (note: Note) => void;
+  initialValues?: NoteEditorInitialValues;
+  navigateOnSuccess?: boolean;
+  onSuccess?: (note: Note) => void | Promise<void>;
 }
 
 type ViewMode = 'split' | 'edit' | 'preview';
@@ -219,6 +227,8 @@ export function NoteEditorModal({
   open,
   onClose,
   noteToEdit,
+  initialValues,
+  navigateOnSuccess = true,
   onSuccess,
 }: NoteEditorModalProps) {
   if (typeof document === 'undefined') return null;
@@ -228,6 +238,8 @@ export function NoteEditorModal({
       {open && (
         <NoteEditorModalContent
           noteToEdit={noteToEdit}
+          initialValues={initialValues}
+          navigateOnSuccess={navigateOnSuccess}
           onClose={onClose}
           onSuccess={onSuccess}
         />
@@ -276,17 +288,22 @@ function toInitialChallengeDrafts(noteToEdit?: Note | null): NeuralChallengeDraf
 
 function NoteEditorModalContent({
   noteToEdit,
+  initialValues,
+  navigateOnSuccess = true,
   onClose,
   onSuccess,
 }: {
   noteToEdit?: Note | null;
+  initialValues?: NoteEditorInitialValues;
+  navigateOnSuccess?: boolean;
   onClose: () => void;
-  onSuccess?: (note: Note) => void;
+  onSuccess?: (note: Note) => void | Promise<void>;
 }) {
   const navigate = useNavigate();
   const { notes, getNoteById, createNote, updateNote } = useNotes();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorPaneRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
   const pendingRestoreRef = useRef<{
     selectionStart: number;
     selectionEnd: number;
@@ -297,14 +314,25 @@ function NoteEditorModalContent({
 
   const isEditMode = !!noteToEdit;
   const isBuiltin = noteToEdit?.meta.source === 'builtin';
+  const defaultTitle = noteToEdit?.meta.title || initialValues?.title || '';
+  const defaultSlug =
+    noteToEdit?.meta.slug ||
+    (initialValues?.title ? generateSlug(initialValues.title) : '');
+  const defaultCategory =
+    noteToEdit?.meta.category ||
+    initialValues?.category ||
+    categories[0]?.slug ||
+    'javascript';
+  const defaultSubcategory =
+    noteToEdit?.meta.subcategory || initialValues?.subcategory || '';
 
   // Form states
-  const [title, setTitle] = useState(noteToEdit?.meta.title || '');
-  const [slug, setSlug] = useState(noteToEdit?.meta.slug || '');
+  const [title, setTitle] = useState(defaultTitle);
+  const [slug, setSlug] = useState(defaultSlug);
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(isEditMode);
   const [description, setDescription] = useState(noteToEdit?.meta.description || '');
-  const [category, setCategory] = useState(noteToEdit?.meta.category || categories[0]?.slug || 'javascript');
-  const [subcategory, setSubcategory] = useState(noteToEdit?.meta.subcategory || '');
+  const [category, setCategory] = useState(defaultCategory);
+  const [subcategory, setSubcategory] = useState(defaultSubcategory);
   const [subcategoryNotice, setSubcategoryNotice] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState(noteToEdit?.meta.tags.join(', ') || '');
   const [history, setHistory] = useState<EditorHistoryState>(() =>
@@ -343,15 +371,15 @@ function NoteEditorModalContent({
 
   // Initial snapshot to track dirty state
   const initialData = useMemo(() => ({
-    title: noteToEdit?.meta.title || '',
-    slug: noteToEdit?.meta.slug || '',
+    title: defaultTitle,
+    slug: defaultSlug,
     description: noteToEdit?.meta.description || '',
-    category: noteToEdit?.meta.category || categories[0]?.slug || 'javascript',
-    subcategory: noteToEdit?.meta.subcategory || '',
+    category: defaultCategory,
+    subcategory: defaultSubcategory,
     tagsInput: noteToEdit?.meta.tags.join(', ') || '',
-    content: noteToEdit ? getInitialEditableContent(noteToEdit) : '',
+    content: getInitialEditableContent(noteToEdit),
     practiceProblems: normalizePracticeProblems(noteToEdit?.practiceProblems ?? []),
-  }), [noteToEdit]);
+  }), [noteToEdit, defaultTitle, defaultSlug, defaultCategory, defaultSubcategory]);
 
   const challengesDirty = useMemo(() => {
     if (challengeDrafts.length !== initialData.practiceProblems.length) {
@@ -378,9 +406,10 @@ function NoteEditorModalContent({
   const isDirty = useMemo(() => {
     if (!isEditMode) {
       return (
-        title.trim() !== '' ||
+        title !== initialData.title ||
         description.trim() !== '' ||
-        subcategory.trim() !== '' ||
+        category !== initialData.category ||
+        subcategory !== initialData.subcategory ||
         tagsInput.trim() !== '' ||
         content.trim() !== initialData.content.trim() ||
         challengesDirty
@@ -815,6 +844,7 @@ function NoteEditorModalContent({
   // Submit handler
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMessage(null);
 
     // Validation
@@ -850,6 +880,7 @@ function NoteEditorModalContent({
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     const finalReadingTime = estimateReadingTime(content);
     const resolvedSubcategory = resolveSubcategoryLabel(activeCategoryObj, subcategory, notes);
@@ -867,9 +898,11 @@ function NoteEditorModalContent({
           practiceProblems: challengeValidation.challenges,
         });
 
-        if (onSuccess) onSuccess(updated);
+        if (onSuccess) await onSuccess(updated);
         onClose();
-        navigate(`/notes/${updated.meta.slug}`);
+        if (navigateOnSuccess) {
+          navigate(`/notes/${updated.meta.slug}`);
+        }
       } else {
         const created = await createNote({
           title: cleanTitle,
@@ -883,9 +916,11 @@ function NoteEditorModalContent({
           practiceProblems: challengeValidation.challenges,
         });
 
-        if (onSuccess) onSuccess(created);
+        if (onSuccess) await onSuccess(created);
         onClose();
-        navigate(`/notes/${created.meta.slug}`);
+        if (navigateOnSuccess) {
+          navigate(`/notes/${created.meta.slug}`);
+        }
       }
     } catch (err) {
       console.error('Failed to save note:', err);
@@ -893,6 +928,7 @@ function NoteEditorModalContent({
         err instanceof Error ? err.message : 'An error occurred while saving the note.'
       );
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

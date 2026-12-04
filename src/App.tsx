@@ -5,6 +5,7 @@ import { SettingsProvider } from "@/context/SettingsContext";
 import { AuthProvider } from "@/context/AuthContext";
 import { NotesProvider } from "@/context/NotesContext";
 import { UserDataProvider } from "@/context/UserDataContext";
+import { RoadmapProvider } from "@/context/RoadmapContext";
 import { FavoritesProvider } from "@/context/FavoritesContext";
 import { RevisionProvider } from "@/context/RevisionContext";
 import { SearchProvider } from "@/context/SearchContext";
@@ -59,8 +60,9 @@ export default function App() {
       <SettingsProvider>
         <NotesProvider>
           <UserDataProvider>
-            <FavoritesProvider>
-              <RevisionProvider>
+            <RoadmapProvider>
+              <FavoritesProvider>
+                <RevisionProvider>
                 <BrowserRouter>
                   <SearchProvider>
                     <Routes>
@@ -168,6 +170,7 @@ export default function App() {
                 </BrowserRouter>
               </RevisionProvider>
             </FavoritesProvider>
+            </RoadmapProvider>
           </UserDataProvider>
         </NotesProvider>
       </SettingsProvider>

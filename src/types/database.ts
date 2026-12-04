@@ -685,6 +685,36 @@ export interface Database {
         };
         Relationships: [];
       };
+      user_category_roadmaps: {
+        Row: {
+          id: string;
+          user_id: string;
+          category_id: string;
+          sections: Json;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          category_id: string;
+          sections?: Json;
+          version?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          category_id?: string;
+          sections?: Json;
+          version?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -793,6 +823,31 @@ export interface Database {
         Args: {
           p_slug: string;
           p_progress: number;
+          p_note_id?: string | null;
+        };
+        Returns: Json;
+      };
+      save_category_roadmap: {
+        Args: {
+          p_category_id: string;
+          p_sections: Json;
+          p_expected_version?: number | null;
+        };
+        Returns: Json;
+      };
+      toggle_roadmap_topic_completion: {
+        Args: {
+          p_category_id: string;
+          p_topic_id: string;
+          p_completed: boolean;
+          p_completed_at?: string | null;
+        };
+        Returns: Json;
+      };
+      link_roadmap_topic_note: {
+        Args: {
+          p_category_id: string;
+          p_topic_id: string;
           p_note_id?: string | null;
         };
         Returns: Json;
