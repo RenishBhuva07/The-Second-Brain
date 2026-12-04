@@ -20,7 +20,39 @@ export interface NeuralChallengeDraft {
   problemNumber: string;
   difficulty: NeuralChallengeDifficulty | '';
   titleManuallyEdited: boolean;
+  neuralIQ?: string;
 }
+
+export const NEURAL_IQ_TEMPLATE = `### Solution Decision Points
+
+| Description / Constraint | Thinking / Decision |
+|---|---|
+|  |  |
+
+### Operation Points
+
+| Step | Operation |
+|---|---|
+| 1 |  |
+
+### Complexity Analysis
+
+| Complexity | Value |
+|---|---|
+| Best time complexity |  |
+| Average time complexity |  |
+| Worst time complexity |  |
+| Space complexity |  |
+
+**Core Pattern:** 
+
+### Edge Cases (Optional)
+
+- 
+
+### Alternative Approaches (Optional)
+
+- `;
 
 export interface NeuralChallengeDraftError {
   url?: string;
@@ -210,6 +242,73 @@ export function parsePositiveProblemNumber(value: unknown): number | null {
 }
 
 /**
+ * Losslessly converts a legacy array of Neural IQ points into a valid ordered Markdown list,
+ * preserving order, inline Markdown formatting, and multiline indentation.
+ */
+export function convertLegacyNeuralIQToMarkdown(points: unknown[]): string | undefined {
+  const cleaned: string[] = [];
+  for (const item of points) {
+    if (typeof item !== 'string') continue;
+    const normalized = item.replace(/\r\n?/g, '\n').trim();
+    if (normalized.length > 0) {
+      cleaned.push(normalized);
+    }
+  }
+  if (cleaned.length === 0) return undefined;
+
+  return cleaned
+    .map((point, index) => {
+      const prefix = `${index + 1}. `;
+      const indent = ' '.repeat(prefix.length);
+      const lines = point.split('\n');
+      return lines
+        .map((line, lineIdx) => {
+          if (lineIdx === 0) return `${prefix}${line}`;
+          return line.trim().length === 0 ? '' : `${indent}${line}`;
+        })
+        .join('\n');
+    })
+    .join('\n');
+}
+
+/**
+ * Sanitizes and normalizes Neural IQ Markdown content.
+ * Supports both modern Markdown strings and legacy string[] arrays (lossless conversion),
+ * returning undefined for missing, empty, or whitespace-only values.
+ */
+export function normalizeNeuralIQ(raw: unknown): string | undefined {
+  if (typeof raw === 'string') {
+    const normalized = raw.replace(/\r\n?/g, '\n').trim();
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  if (Array.isArray(raw)) {
+    return convertLegacyNeuralIQToMarkdown(raw);
+  }
+  return undefined;
+}
+
+/**
+ * Returns true if the challenge has non-empty Neural IQ content (string or legacy array).
+ */
+export function hasNeuralIQContent(raw: unknown): boolean {
+  return Boolean(normalizeNeuralIQ(raw));
+}
+
+/**
+ * Extracts normalized Neural IQ Markdown content from an editor challenge draft.
+ */
+export function getDraftNeuralIQ(draft: NeuralChallengeDraft): string | undefined {
+  return normalizeNeuralIQ(draft.neuralIQ);
+}
+
+/**
+ * Equality check for Neural IQ content (normalizes legacy arrays and whitespace consistently).
+ */
+export function areNeuralIQEqual(a?: unknown, b?: unknown): boolean {
+  return (normalizeNeuralIQ(a) ?? '') === (normalizeNeuralIQ(b) ?? '');
+}
+
+/**
  * Validates all challenge drafts in the note editor.
  * Enforces valid URL, duplicate URL detection after normalization, non-empty title,
  * positive integer problem number, and explicit difficulty selection.
@@ -282,11 +381,13 @@ export function validateNeuralChallengeDrafts(drafts: NeuralChallengeDraft[]): {
       parsedNumber !== null &&
       isValidChallengeDifficulty(draft.difficulty)
     ) {
+      const neuralIQ = getDraftNeuralIQ(draft);
       challenges.push({
         problemNumber: parsedNumber,
         title: cleanTitle,
         difficulty: draft.difficulty,
         url: parsed.normalizedUrl,
+        ...(neuralIQ ? { neuralIQ } : {}),
       });
     }
   });
@@ -330,12 +431,15 @@ export function normalizePracticeProblems(raw: unknown): NeuralChallenge[] {
     const title = rawTitle || parsedUrl.generatedTitle;
     if (!title) continue;
 
+    const neuralIQ = normalizeNeuralIQ(candidate.neuralIQ);
+
     seenUrls.add(parsedUrl.normalizedUrl);
     result.push({
       problemNumber,
       title,
       difficulty: candidate.difficulty,
       url: parsedUrl.normalizedUrl,
+      ...(neuralIQ ? { neuralIQ } : {}),
     });
   }
 
@@ -426,7 +530,8 @@ export function arePracticeProblemsEqual(
       listA[i].problemNumber !== listB[i].problemNumber ||
       listA[i].title !== listB[i].title ||
       listA[i].difficulty !== listB[i].difficulty ||
-      listA[i].url !== listB[i].url
+      listA[i].url !== listB[i].url ||
+      !areNeuralIQEqual(listA[i].neuralIQ, listB[i].neuralIQ)
     ) {
       return false;
     }

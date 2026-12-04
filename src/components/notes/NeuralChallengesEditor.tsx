@@ -1,7 +1,30 @@
-import { useMemo, useState, type ClipboardEvent } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink, Plus, Trash2 } from 'lucide-react';
-import { LeetCodeIcon } from '@/components/icons/LeetCodeIcon';
+import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  Code,
+  ExternalLink,
+  Eye,
+  FileCode2,
+  FileText,
+  Italic,
+  List,
+  Pencil,
+  Plus,
+  Table,
+  Trash2,
+} from 'lucide-react';
+import { LeetCodeIcon } from '@/components/icons/LeetCodeIcon';
+import { NeuralIQMarkdown } from '@/components/notes/NeuralIQModal';
+import { applyMarkdownFormat, type MarkdownFormatAction } from '@/lib/editorHistory';
+import {
+  hasNeuralIQContent,
+  NEURAL_IQ_TEMPLATE,
+  normalizeNeuralIQ,
   parseLeetCodeUrl,
   type NeuralChallengeDraft,
   type NeuralChallengeDraftError,
@@ -14,6 +37,9 @@ export interface NeuralChallengesEditorProps {
   errorsById: Record<string, NeuralChallengeDraftError>;
   showValidationErrors: boolean;
 }
+
+const NEURAL_IQ_PLACEHOLDER =
+  'Capture your solution decision points, algorithm selection, operation steps, complexity analysis and reusable problem-solving patterns...';
 
 const DIFFICULTY_OPTIONS: Array<{
   value: NeuralChallengeDifficulty;
@@ -39,6 +65,307 @@ const DIFFICULTY_OPTIONS: Array<{
       'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:border-rose-400/50 dark:bg-rose-500/15 dark:text-rose-400',
   },
 ];
+
+function ChallengeNeuralIQSubsection({
+  challengeIndex,
+  value,
+  onChangeValue,
+}: {
+  challengeIndex: number;
+  value: string;
+  onChangeValue: (nextValue: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [showTemplateConfirm, setShowTemplateConfirm] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const hasContent = hasNeuralIQContent(value);
+  const normalizedPreview = useMemo(() => normalizeNeuralIQ(value) ?? '', [value]);
+
+  const applyFormat = (action: MarkdownFormatAction) => {
+    const textarea = textareaRef.current;
+    const start = textarea?.selectionStart ?? value.length;
+    const end = textarea?.selectionEnd ?? value.length;
+    const snapshot = applyMarkdownFormat(value, start, end, action);
+    onChangeValue(snapshot.content);
+
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
+      });
+    }
+  };
+
+  const applyTemplate = (strategy: 'replace' | 'append') => {
+    const nextValue =
+      strategy === 'append' && value.trim().length > 0
+        ? `${value.trimEnd()}\n\n${NEURAL_IQ_TEMPLATE}`
+        : NEURAL_IQ_TEMPLATE;
+    onChangeValue(nextValue);
+    setShowTemplateConfirm(false);
+    setMode('edit');
+    setExpanded(true);
+
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        textareaRef.current?.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  const handleTemplateClick = () => {
+    if (hasContent) {
+      setShowTemplateConfirm((prev) => !prev);
+      return;
+    }
+    applyTemplate('replace');
+  };
+
+  return (
+    <div
+      data-testid={`challenge-neural-iq-editor-${challengeIndex}`}
+      className="mt-3 rounded-xl border border-line/80 bg-surface/65 p-3"
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-left"
+            aria-expanded={expanded}
+          >
+            <Brain
+              className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
+            <span className="text-xs font-semibold tracking-tight text-ink">
+              Neural IQ
+            </span>
+            {hasContent && (
+              <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                Saved
+              </span>
+            )}
+            {expanded ? (
+              <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            )}
+          </button>
+          <p className="mt-0.5 text-[11px] text-muted">
+            Capture the thinking behind your solution.
+          </p>
+        </div>
+
+        {expanded && (
+          <div
+            role="tablist"
+            aria-label={`Challenge ${challengeIndex + 1} Neural IQ editor mode`}
+            className="inline-flex shrink-0 items-center rounded-lg border border-line bg-canvas p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'edit'}
+              onClick={() => setMode('edit')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                mode === 'edit'
+                  ? 'bg-surface text-ink shadow-sm'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              Edit
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'preview'}
+              onClick={() => setMode('preview')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                mode === 'preview'
+                  ? 'bg-surface text-ink shadow-sm'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Eye className="h-3 w-3" aria-hidden="true" />
+              Preview
+            </button>
+          </div>
+        )}
+      </div>
+
+      {expanded && (
+        <div className="mt-3 border-t border-line/60 pt-3">
+          {mode === 'edit' ? (
+            <>
+              {/* Compact Markdown Formatting Toolbar */}
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('h2')}
+                    title="Insert H2 heading"
+                    aria-label="Heading 2"
+                    className="rounded-md border border-line bg-surface px-1.5 py-1 font-mono text-[11px] text-muted transition hover:text-ink"
+                  >
+                    H2
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('h3')}
+                    title="Insert H3 heading"
+                    aria-label="Heading 3"
+                    className="rounded-md border border-line bg-surface px-1.5 py-1 font-mono text-[11px] text-muted transition hover:text-ink"
+                  >
+                    H3
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('bold')}
+                    title="Bold"
+                    aria-label="Bold"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <Bold className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('italic')}
+                    title="Italic"
+                    aria-label="Italic"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <Italic className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('list')}
+                    title="List"
+                    aria-label="List"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <List className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('table')}
+                    title="Insert Markdown table"
+                    aria-label="Table"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <Table className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('code')}
+                    title="Inline code"
+                    aria-label="Inline code"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <Code className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat('codeblock')}
+                    title="Code block"
+                    aria-label="Code block"
+                    className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-ink"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleTemplateClick}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2 py-1 text-[11px] font-medium text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-400"
+                >
+                  <FileText className="h-3 w-3" aria-hidden="true" />
+                  Insert Template
+                </button>
+              </div>
+
+              {/* Safe confirmation guard when existing content is present */}
+              {showTemplateConfirm && (
+                <div
+                  role="alert"
+                  className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-ink"
+                >
+                  <span className="font-medium">
+                    Existing content detected. Append template or replace?
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyTemplate('append')}
+                      className="rounded-md border border-line bg-surface px-2 py-1 font-medium text-ink transition hover:bg-surface-2"
+                    >
+                      Append
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyTemplate('replace')}
+                      className="rounded-md bg-amber-600 px-2 py-1 font-medium text-white transition hover:bg-amber-500"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowTemplateConfirm(false)}
+                      className="rounded-md px-2 py-1 font-medium text-muted transition hover:text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <textarea
+                ref={textareaRef}
+                rows={9}
+                value={value}
+                onChange={(e) => {
+                  onChangeValue(e.target.value);
+                  if (showTemplateConfirm) setShowTemplateConfirm(false);
+                }}
+                placeholder={NEURAL_IQ_PLACEHOLDER}
+                aria-label={`Challenge ${challengeIndex + 1} Neural IQ Markdown`}
+                spellCheck={false}
+                className="min-h-[210px] w-full resize-y rounded-lg border border-line bg-canvas p-3 font-mono text-xs leading-relaxed text-ink outline-none transition focus:border-accent"
+              />
+            </>
+          ) : (
+            <div
+              data-testid={`challenge-neural-iq-preview-${challengeIndex}`}
+              className="scrollbar-thin max-h-[340px] overflow-y-auto rounded-xl border border-[#FFA116]/25 bg-[#202020] p-4 text-[#F5F5F5]"
+            >
+              {normalizedPreview ? (
+                <NeuralIQMarkdown content={normalizedPreview} />
+              ) : (
+                <p className="py-6 text-center text-xs text-[#A3A3A3]">
+                  Nothing to preview yet. Switch to Edit to write or paste Markdown.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NeuralChallengesEditor({
   drafts,
@@ -73,6 +400,7 @@ export function NeuralChallengesEditor({
       problemNumber: '',
       difficulty: '',
       titleManuallyEdited: false,
+      neuralIQ: '',
     };
     setExpanded(true);
     onChange([...drafts, newDraft]);
@@ -355,6 +683,15 @@ export function NeuralChallengesEditor({
                       <p className="mt-1 text-[11px] text-danger">{difficultyError}</p>
                     )}
                   </div>
+
+                  {/* Fourth row: Collapsible Neural IQ Markdown editor */}
+                  <ChallengeNeuralIQSubsection
+                    challengeIndex={index}
+                    value={draft.neuralIQ ?? ''}
+                    onChangeValue={(nextValue) =>
+                      updateDraft(draft.id, { neuralIQ: nextValue })
+                    }
+                  />
                 </div>
               </div>
             );

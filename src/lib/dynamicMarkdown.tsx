@@ -104,31 +104,202 @@ const HEADING_LINE_RE = /^(#{1,4})\s+(.+)$/;
 const COMPONENT_TAG_START_RE = /^<([A-Z][a-zA-Z0-9_]*)\b/;
 const NEURAL_TABS_START_RE = /^<NeuralTabs(?=[\s>/]|$)/;
 const HR_LINE_RE = /^(\*\*\*|---|___)$/;
-const UNORDERED_LIST_RE = /^[-*]\s+/;
-const ORDERED_LIST_RE = /^\d+\.\s+/;
+const LIST_ITEM_RE = /^(\s*)([-*]|\d+\.)\s+(.*)$/;
+const TABLE_SEPARATOR_CELL_RE = /^:?-{3,}:?$/;
 
-function isTableLine(trimmed: string): boolean {
-  return trimmed.startsWith('|') && trimmed.endsWith('|');
+type TableAlignment = 'left' | 'center' | 'right';
+
+function splitTableCells(line: string): string[] {
+  let working = line.trim();
+  if (working.startsWith('|')) working = working.slice(1);
+  if (working.endsWith('|') && !working.endsWith('\\|')) working = working.slice(0, -1);
+
+  const cells: string[] = [];
+  let current = '';
+  for (let idx = 0; idx < working.length; idx++) {
+    const ch = working[idx];
+    if (ch === '\\' && working[idx + 1] === '|') {
+      current += '|';
+      idx++;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
-function isBlockStartLine(trimmed: string): boolean {
+function parseTableSeparatorRow(line: string): TableAlignment[] | null {
+  if (!line.includes('|')) return null;
+  const cells = splitTableCells(line);
+  if (cells.length === 0) return null;
+  const alignments: TableAlignment[] = [];
+  for (const cell of cells) {
+    const trimmed = cell.trim();
+    if (!TABLE_SEPARATOR_CELL_RE.test(trimmed)) {
+      return null;
+    }
+    if (trimmed.startsWith(':') && trimmed.endsWith(':')) {
+      alignments.push('center');
+    } else if (trimmed.endsWith(':')) {
+      alignments.push('right');
+    } else {
+      alignments.push('left');
+    }
+  }
+  return alignments;
+}
+
+function isTableLine(trimmed: string): boolean {
+  return trimmed.startsWith('|') && trimmed.includes('|', 1);
+}
+
+function isBlockStartLine(trimmed: string, allowComponents = true): boolean {
   return (
     !trimmed ||
     trimmed.startsWith('```') ||
-    NEURAL_TABS_START_RE.test(trimmed) ||
-    COMPONENT_TAG_START_RE.test(trimmed) ||
+    (allowComponents && NEURAL_TABS_START_RE.test(trimmed)) ||
+    (allowComponents && COMPONENT_TAG_START_RE.test(trimmed)) ||
     HEADING_LINE_RE.test(trimmed) ||
     trimmed.startsWith('>') ||
     HR_LINE_RE.test(trimmed) ||
-    UNORDERED_LIST_RE.test(trimmed) ||
-    ORDERED_LIST_RE.test(trimmed) ||
+    LIST_ITEM_RE.test(trimmed) ||
     isTableLine(trimmed)
+  );
+}
+
+interface ParsedListItem {
+  text: string;
+  children: ParsedListNode[];
+}
+
+interface ParsedListNode {
+  ordered: boolean;
+  items: ParsedListItem[];
+}
+
+function getIndentWidth(indent: string): number {
+  return indent.replace(/\t/g, '  ').length;
+}
+
+function parseMarkdownList(
+  lines: string[],
+  startIndex: number,
+  baseIndent: number,
+  ordered: boolean
+): { node: ParsedListNode; nextIndex: number } {
+  const items: ParsedListItem[] = [];
+  let i = startIndex;
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (!trimmed) {
+      // Peek past blank lines to see if the list continues at >= baseIndent
+      let peek = i + 1;
+      while (peek < lines.length && !lines[peek].trim()) peek++;
+      if (peek >= lines.length) break;
+      const nextMatch = lines[peek].match(LIST_ITEM_RE);
+      if (nextMatch && getIndentWidth(nextMatch[1]) >= baseIndent) {
+        i = peek;
+        continue;
+      }
+      break;
+    }
+
+    const match = rawLine.match(LIST_ITEM_RE);
+    if (match) {
+      const itemIndent = getIndentWidth(match[1]);
+      const itemOrdered = /^\d+\.$/.test(match[2]);
+
+      if (itemIndent < baseIndent) {
+        break;
+      }
+
+      if (itemIndent > baseIndent && items.length > 0) {
+        const sub = parseMarkdownList(lines, i, itemIndent, itemOrdered);
+        items[items.length - 1].children.push(sub.node);
+        i = sub.nextIndex;
+        continue;
+      }
+
+      if (itemIndent === baseIndent && itemOrdered !== ordered) {
+        break;
+      }
+
+      items.push({ text: match[3].trim(), children: [] });
+      i++;
+      continue;
+    }
+
+    // Continuation line for current list item if indented deeper than baseIndent and not a new block
+    const leadingIndent = getIndentWidth(rawLine.match(/^(\s*)/)?.[1] ?? '');
+    if (
+      items.length > 0 &&
+      leadingIndent > baseIndent &&
+      !trimmed.startsWith('```') &&
+      !HEADING_LINE_RE.test(trimmed) &&
+      !trimmed.startsWith('>') &&
+      !HR_LINE_RE.test(trimmed) &&
+      !isTableLine(trimmed)
+    ) {
+      items[items.length - 1].text = items[items.length - 1].text
+        ? `${items[items.length - 1].text}\n${trimmed}`
+        : trimmed;
+      i++;
+      continue;
+    }
+
+    break;
+  }
+
+  return { node: { ordered, items }, nextIndex: i };
+}
+
+function renderParsedList(
+  node: ParsedListNode,
+  key: string | number,
+  isNeuralIQ: boolean,
+  depth = 0
+): ReactNode {
+  const Tag = node.ordered ? 'ol' : 'ul';
+  const listClass = isNeuralIQ
+    ? `${depth === 0 ? 'my-3 first:mt-0 last:mb-0' : 'mt-1.5 mb-0.5'} ${
+        node.ordered ? 'list-decimal' : 'list-disc'
+      } space-y-1.5 pl-5 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]`
+    : `${depth === 0 ? 'my-4' : 'mt-1.5 mb-0.5'} ${
+        node.ordered ? 'list-decimal' : 'list-disc'
+      } space-y-1.5 pl-6 text-muted`;
+
+  return (
+    <Tag key={key} className={listClass}>
+      {node.items.map((item, idx) => (
+        <li key={idx} className="leading-relaxed">
+          {item.text.includes('\n') ? (
+            <span className="whitespace-pre-wrap">{renderInline(item.text)}</span>
+          ) : (
+            renderInline(item.text)
+          )}
+          {item.children.map((child, childIdx) =>
+            renderParsedList(child, `${idx}-${childIdx}`, isNeuralIQ, depth + 1)
+          )}
+        </li>
+      ))}
+    </Tag>
   );
 }
 
 export interface DynamicMarkdownProps {
   content: string;
   allowNeuralTabs?: boolean;
+  allowComponents?: boolean;
+  variant?: 'default' | 'neuralIQ';
   fixedHeadingIds?: string[];
   isNestedTab?: boolean;
 }
@@ -140,10 +311,19 @@ export interface DynamicMarkdownProps {
 export function DynamicMarkdown({
   content,
   allowNeuralTabs = true,
+  allowComponents = true,
+  variant = 'default',
   fixedHeadingIds,
   isNestedTab = false,
 }: DynamicMarkdownProps) {
+  const isNeuralIQ = variant === 'neuralIQ';
+  const effectiveAllowComponents = isNeuralIQ ? false : allowComponents;
+  const effectiveAllowTabs = isNeuralIQ ? false : allowNeuralTabs;
+
   if (!content || !content.trim()) {
+    if (isNeuralIQ) {
+      return null;
+    }
     if (isNestedTab) {
       return <p className="text-sm italic text-muted">This tab has no content yet.</p>;
     }
@@ -155,11 +335,13 @@ export function DynamicMarkdown({
     );
   }
 
-  // Remove MDX export meta block if present in raw content
-  const cleanedContent = content
-    .replace(/^export\s+const\s+meta[\s\S]*?^\};?\s*/m, '')
-    .replace(/^import\s.*$/gm, '')
-    .trim();
+  // Remove MDX export meta block if present in raw content (notes only)
+  const cleanedContent = isNeuralIQ
+    ? content.trim()
+    : content
+        .replace(/^export\s+const\s+meta[\s\S]*?^\};?\s*/m, '')
+        .replace(/^import\s.*$/gm, '')
+        .trim();
 
   const lines = cleanedContent.split(/\r?\n/);
   const elements: ReactNode[] = [];
@@ -200,7 +382,7 @@ export function DynamicMarkdown({
       if (i < lines.length) i++; // skip closing ```
       const code = codeLines.join('\n');
 
-      if (language === 'mermaid') {
+      if (language === 'mermaid' && !isNeuralIQ) {
         const FlowDiagram = mdxComponents.FlowDiagram;
         elements.push(
           <ComponentErrorBoundary key={elementKey++} name="FlowDiagram">
@@ -219,10 +401,10 @@ export function DynamicMarkdown({
     }
 
     // 1.5 NeuralTabs Component (<NeuralTabs>...</NeuralTabs>)
-    if (NEURAL_TABS_START_RE.test(trimmed)) {
+    if (effectiveAllowComponents && NEURAL_TABS_START_RE.test(trimmed)) {
       const scannedTabs = scanNeuralTabsFromLines(lines, i);
       if (scannedTabs) {
-        if (!allowNeuralTabs) {
+        if (!effectiveAllowTabs) {
           elements.push(
             <div
               key={elementKey++}
@@ -262,8 +444,10 @@ export function DynamicMarkdown({
       }
     }
 
-    // 2. Custom Component tags from Allowlist
-    const componentStartMatch = trimmed.match(COMPONENT_TAG_START_RE);
+    // 2. Custom Component tags from Allowlist (disabled in pure-Markdown Neural IQ mode)
+    const componentStartMatch = effectiveAllowComponents
+      ? trimmed.match(COMPONENT_TAG_START_RE)
+      : null;
     if (componentStartMatch) {
       const componentName = componentStartMatch[1];
       const ComponentToRender = ALLOWED_COMPONENTS[componentName];
@@ -341,7 +525,45 @@ export function DynamicMarkdown({
     if (headingMatch) {
       const level = headingMatch[1].length;
       const headingText = headingMatch[2].trim();
-      if (level === 2) {
+      if (isNeuralIQ) {
+        if (level === 1) {
+          elements.push(
+            <h1
+              key={elementKey++}
+              className="mt-6 first:mt-0 mb-3 text-xl font-bold tracking-tight text-[#F5F5F5] sm:text-2xl"
+            >
+              {renderInline(headingText)}
+            </h1>
+          );
+        } else if (level === 2) {
+          elements.push(
+            <h2
+              key={elementKey++}
+              className="mt-6 first:mt-0 mb-2.5 text-lg font-bold tracking-tight text-[#F5F5F5] sm:text-xl"
+            >
+              {renderInline(headingText)}
+            </h2>
+          );
+        } else if (level === 3) {
+          elements.push(
+            <h3
+              key={elementKey++}
+              className="mt-5 first:mt-0 mb-2 text-base font-semibold tracking-tight text-[#F5F5F5] sm:text-[17px]"
+            >
+              {renderInline(headingText)}
+            </h3>
+          );
+        } else {
+          elements.push(
+            <h4
+              key={elementKey++}
+              className="mt-4 first:mt-0 mb-1.5 text-sm font-semibold text-[#F5F5F5] sm:text-[15px]"
+            >
+              {renderInline(headingText)}
+            </h4>
+          );
+        }
+      } else if (level === 2) {
         const H2 = mdxComponents.h2;
         elements.push(<H2 key={elementKey++} id={resolveHeadingId(headingText)}>{renderInline(headingText)}</H2>);
       } else if (level === 3) {
@@ -374,7 +596,11 @@ export function DynamicMarkdown({
       elements.push(
         <blockquote
           key={elementKey++}
-          className="my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl"
+          className={
+            isNeuralIQ
+              ? 'my-4 rounded-r-xl border-l-2 border-[#FFA116]/75 bg-[#262626] py-2.5 pl-4 pr-3 text-sm italic leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+              : 'my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl'
+          }
         >
           {renderInline(quoteLines.join(' '))}
         </blockquote>
@@ -382,9 +608,14 @@ export function DynamicMarkdown({
       continue;
     }
 
-    // 5. Horizontal rule: --- or ***
+    // 5. Horizontal rule: --- or *** or ___
     if (HR_LINE_RE.test(trimmed)) {
-      elements.push(<hr key={elementKey++} className="my-8 border-line" />);
+      elements.push(
+        <hr
+          key={elementKey++}
+          className={isNeuralIQ ? 'my-5 border-white/[0.10]' : 'my-8 border-line'}
+        />
+      );
       i++;
       continue;
     }
@@ -397,103 +628,136 @@ export function DynamicMarkdown({
         i++;
       }
 
-      if (tableLines.length < 2) {
+      const alignments = tableLines.length >= 2 ? parseTableSeparatorRow(tableLines[1]) : null;
+      if (tableLines.length < 2 || !alignments) {
         elements.push(
-          <p key={elementKey++} className="my-4 text-base leading-relaxed text-muted">
-            {renderInline(tableLines[0])}
+          <p
+            key={elementKey++}
+            className={
+              isNeuralIQ
+                ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                : 'my-4 text-base leading-relaxed text-muted'
+            }
+          >
+            {renderInline(tableLines.join(' '))}
           </p>
         );
         continue;
       }
 
-      const headerRow = tableLines[0]
-        .slice(1, -1)
-        .split('|')
-        .map((s) => s.trim());
-      // Row 1 is usually divider |---|---|
-      const bodyRows = tableLines.slice(2).map((r) =>
-        r
-          .slice(1, -1)
-          .split('|')
-          .map((s) => s.trim())
-      );
+      const headerRow = splitTableCells(tableLines[0]);
+      const colCount = Math.max(headerRow.length, alignments.length);
+      const bodyRows = tableLines.slice(2).map((r) => {
+        const parsed = splitTableCells(r);
+        while (parsed.length < colCount) parsed.push('');
+        return parsed.slice(0, colCount);
+      });
 
-      const MarkdownTable = mdxComponents.table;
-      elements.push(
-        <MarkdownTable key={elementKey++}>
-          <thead>
-            <tr className="border-b border-line bg-surface-2">
-              {headerRow.map((cell, cIdx) => (
-                <th key={cIdx} className="px-4 py-3 text-left font-semibold text-ink">
-                  {renderInline(cell)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {bodyRows.map((row, rIdx) => (
-              <tr key={rIdx} className="border-b border-line last:border-0 hover:bg-surface-2/40">
-                {row.map((cell, cIdx) => (
-                  <td key={cIdx} className="px-4 py-3 text-muted">
+      const alignClass = (colIdx: number) => {
+        const align = alignments[colIdx] ?? 'left';
+        return align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
+      };
+
+      if (isNeuralIQ) {
+        elements.push(
+          <div
+            key={elementKey++}
+            className="scrollbar-thin my-4 overflow-x-auto rounded-xl border border-white/[0.09] bg-[#262626]"
+          >
+            <table className="w-full min-w-[24rem] border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-white/[0.09] bg-[#2C2C2C]">
+                  {headerRow.map((cell, cIdx) => (
+                    <th
+                      key={cIdx}
+                      scope="col"
+                      className={`px-3.5 py-2.5 font-semibold text-[#F5F5F5] ${alignClass(cIdx)}`}
+                    >
+                      {renderInline(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, rIdx) => (
+                  <tr
+                    key={rIdx}
+                    className="border-b border-white/[0.07] last:border-0 transition-colors hover:bg-white/[0.03]"
+                  >
+                    {row.map((cell, cIdx) => (
+                      <td
+                        key={cIdx}
+                        className={`px-3.5 py-2.5 align-top leading-relaxed text-[#E5E5E5] ${alignClass(cIdx)}`}
+                      >
+                        {renderInline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      } else {
+        const MarkdownTable = mdxComponents.table;
+        elements.push(
+          <MarkdownTable key={elementKey++}>
+            <thead>
+              <tr className="border-b border-line bg-surface-2">
+                {headerRow.map((cell, cIdx) => (
+                  <th key={cIdx} className={`px-4 py-3 font-semibold text-ink ${alignClass(cIdx)}`}>
                     {renderInline(cell)}
-                  </td>
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </MarkdownTable>
-      );
+            </thead>
+            <tbody>
+              {bodyRows.map((row, rIdx) => (
+                <tr key={rIdx} className="border-b border-line last:border-0 hover:bg-surface-2/40">
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx} className={`px-4 py-3 text-muted ${alignClass(cIdx)}`}>
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </MarkdownTable>
+        );
+      }
       continue;
     }
 
-    // 7. Unordered Lists: - item or * item
-    if (UNORDERED_LIST_RE.test(trimmed)) {
-      const listItems: string[] = [];
-      while (i < lines.length && UNORDERED_LIST_RE.test(lines[i].trim())) {
-        listItems.push(lines[i].trim().replace(UNORDERED_LIST_RE, ''));
-        i++;
+    // 7 & 8. Nested & Flat Ordered/Unordered Lists
+    const listMatch = line.match(LIST_ITEM_RE);
+    if (listMatch) {
+      const baseIndent = getIndentWidth(listMatch[1]);
+      const ordered = /^\d+\.$/.test(listMatch[2]);
+      const parsed = parseMarkdownList(lines, i, baseIndent, ordered);
+      if (parsed.node.items.length > 0) {
+        elements.push(renderParsedList(parsed.node, elementKey++, isNeuralIQ));
       }
-      elements.push(
-        <ul key={elementKey++} className="my-4 list-disc space-y-1.5 pl-6 text-muted">
-          {listItems.map((item, idx) => (
-            <li key={idx} className="leading-relaxed">
-              {renderInline(item)}
-            </li>
-          ))}
-        </ul>
-      );
-      continue;
-    }
-
-    // 8. Ordered Lists: 1. item
-    if (ORDERED_LIST_RE.test(trimmed)) {
-      const listItems: string[] = [];
-      while (i < lines.length && ORDERED_LIST_RE.test(lines[i].trim())) {
-        listItems.push(lines[i].trim().replace(ORDERED_LIST_RE, ''));
-        i++;
-      }
-      elements.push(
-        <ol key={elementKey++} className="my-4 list-decimal space-y-1.5 pl-6 text-muted">
-          {listItems.map((item, idx) => (
-            <li key={idx} className="leading-relaxed">
-              {renderInline(item)}
-            </li>
-          ))}
-        </ol>
-      );
+      i = parsed.nextIndex;
       continue;
     }
 
     // 9. Standard Paragraph
     const paragraphLines: string[] = [];
-    while (i < lines.length && !isBlockStartLine(lines[i].trim())) {
+    while (i < lines.length && !isBlockStartLine(lines[i].trim(), effectiveAllowComponents)) {
       paragraphLines.push(lines[i].trim());
       i++;
     }
 
     if (paragraphLines.length > 0) {
       elements.push(
-        <p key={elementKey++} className="my-4 text-base leading-relaxed text-muted">
+        <p
+          key={elementKey++}
+          className={
+            isNeuralIQ
+              ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+              : 'my-4 text-base leading-relaxed text-muted'
+          }
+        >
           {renderInline(paragraphLines.join(' '))}
         </p>
       );
@@ -504,7 +768,14 @@ export function DynamicMarkdown({
     if (i === loopStartI) {
       if (trimmed) {
         elements.push(
-          <p key={elementKey++} className="my-4 text-base leading-relaxed text-muted">
+          <p
+            key={elementKey++}
+            className={
+              isNeuralIQ
+                ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                : 'my-4 text-base leading-relaxed text-muted'
+            }
+          >
             {renderInline(trimmed)}
           </p>
         );

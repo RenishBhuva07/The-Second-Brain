@@ -239,6 +239,7 @@ export interface NeuralChallenge {
   title: string;
   difficulty: NeuralChallengeDifficulty;
   url: string;
+  neuralIQ?: string;
 }
 
 export interface NeuralChallengesBlock {

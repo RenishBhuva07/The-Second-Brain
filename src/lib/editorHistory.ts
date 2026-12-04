@@ -16,7 +16,15 @@ export interface SelectionRange {
   end: number;
 }
 
-export type MarkdownFormatAction = 'h2' | 'h3' | 'bold' | 'code' | 'list';
+export type MarkdownFormatAction =
+  | 'h2'
+  | 'h3'
+  | 'bold'
+  | 'italic'
+  | 'code'
+  | 'codeblock'
+  | 'list'
+  | 'table';
 
 export const MAX_HISTORY_ENTRIES = 150;
 export const TYPING_COALESCE_MS = 600;
@@ -238,6 +246,15 @@ export function applyMarkdownFormat(
         selectionEnd: safeStart + 2 + inner.length,
       };
     }
+    case 'italic': {
+      const inner = selected || 'italic text';
+      const formatted = `*${inner}*`;
+      return {
+        content: before + formatted + after,
+        selectionStart: safeStart + 1,
+        selectionEnd: safeStart + 1 + inner.length,
+      };
+    }
     case 'code': {
       const inner = selected || 'inline code';
       const formatted = `\`${inner}\``;
@@ -245,6 +262,29 @@ export function applyMarkdownFormat(
         content: before + formatted + after,
         selectionStart: safeStart + 1,
         selectionEnd: safeStart + 1 + inner.length,
+      };
+    }
+    case 'codeblock': {
+      const inner = selected || 'function solve() {\n  \n}';
+      const needsLeadingNewline = before.length > 0 && !before.endsWith('\n');
+      const prefix = needsLeadingNewline ? '\n```ts\n' : '```ts\n';
+      const formatted = `${prefix}${inner}\n\`\`\`\n\n`;
+      return {
+        content: before + formatted + after,
+        selectionStart: safeStart + prefix.length,
+        selectionEnd: safeStart + prefix.length + inner.length,
+      };
+    }
+    case 'table': {
+      const needsLeadingNewline = before.length > 0 && !before.endsWith('\n');
+      const prefix = needsLeadingNewline ? '\n\n' : '';
+      const tableSnippet = `| Column 1 | Column 2 |\n|---|---|\n|  |  |\n\n`;
+      const formatted = prefix + tableSnippet;
+      const firstCellOffset = prefix.length + '| Column 1 | Column 2 |\n|---|---|\n| '.length;
+      return {
+        content: before + formatted + after,
+        selectionStart: safeStart + firstCellOffset,
+        selectionEnd: safeStart + firstCellOffset,
       };
     }
     case 'h2': {

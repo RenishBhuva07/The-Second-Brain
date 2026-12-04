@@ -122,6 +122,17 @@ test('5. applyMarkdownFormat handles H2, H3, Bold, Code, List with and without s
   assert.equal(multiList.content, '- One\n- Two');
   assert.equal(multiList.selectionStart, 0);
   assert.equal(multiList.selectionEnd, 11);
+
+  // Extended actions for Neural IQ editor toolbar
+  assert.deepEqual(applyMarkdownFormat('text', 0, 4, 'italic'), {
+    content: '*text*',
+    selectionStart: 1,
+    selectionEnd: 5,
+  });
+  const tableSnap = applyMarkdownFormat('Header', 6, 6, 'table');
+  assert.ok(tableSnap.content.includes('| Column 1 | Column 2 |'));
+  const codeBlockSnap = applyMarkdownFormat('let x = 1;', 0, 10, 'codeblock');
+  assert.equal(codeBlockSnap.content, '```ts\nlet x = 1;\n```\n\n');
 });
 
 test('6. insertMarkdownSnippet inserts at exact range and history respects MAX_HISTORY_ENTRIES', () => {

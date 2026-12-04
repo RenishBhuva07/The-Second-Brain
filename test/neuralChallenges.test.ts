@@ -30,12 +30,18 @@ import { CompositeNoteRepository } from '../src/repositories/CompositeNoteReposi
 import { SupabasePersonalNoteRepository } from '../src/repositories/SupabasePersonalNoteRepository.ts';
 import { createMemoryNotesDb } from '../src/lib/notesIndexedDb.ts';
 import {
+  areNeuralIQEqual,
   arePracticeProblemsEqual,
+  convertLegacyNeuralIQToMarkdown,
   extractPracticeProblemsFromBlocks,
   generateTitleFromLeetCodeSlug,
+  getDraftNeuralIQ,
+  hasNeuralIQContent,
   isSafeLeetCodeUrl,
   mergePracticeProblemsIntoBlocks,
+  NEURAL_IQ_TEMPLATE,
   normalizeLeetCodeUrl,
+  normalizeNeuralIQ,
   normalizePracticeProblems,
   parseLeetCodeUrl,
   stripNeuralChallengesBlocks,
@@ -101,6 +107,7 @@ function createMockSupabaseClient(
     user_notes: [],
     user_note_overrides: [],
     user_note_tombstones: [],
+    note_revisions: [],
   };
 
   const createQuery = (tableName: string) => {
@@ -223,6 +230,16 @@ function createMockSupabaseClient(
         const uIdx = userNotes.findIndex((r) => r.id === target || r.slug === target);
         if (uIdx >= 0) {
           const rec = userNotes[uIdx];
+          tables.note_revisions.push({
+            user_id: TEST_USER_ID,
+            note_id: rec.id,
+            version: rec.version,
+            title: rec.title,
+            slug: rec.slug,
+            content_blocks: JSON.parse(JSON.stringify(rec.content_blocks ?? [])),
+            plain_text: rec.plain_text,
+            raw_markdown: rec.raw_markdown,
+          });
           if (params.p_title != null) rec.title = params.p_title;
           if (params.p_slug != null) rec.slug = params.p_slug;
           if (params.p_raw_markdown !== undefined) rec.raw_markdown = params.p_raw_markdown;
@@ -652,6 +669,377 @@ test('6. SupabasePersonalNoteRepository persists challenges via JSONB and reconc
         ],
       }),
     /synchronizing structured blocks failed/i
+  );
+
+  invalidateSyncSession();
+});
+
+test('6. Neural IQ Markdown normalization, legacy string[] conversion, validation, and JSONB round-trip', () => {
+  // Empty / whitespace-only / invalid inputs normalize consistently to undefined
+  assert.equal(normalizeNeuralIQ(undefined), undefined);
+  assert.equal(normalizeNeuralIQ(null), undefined);
+  assert.equal(normalizeNeuralIQ('   \n\t  '), undefined);
+  assert.equal(normalizeNeuralIQ([]), undefined);
+  assert.equal(normalizeNeuralIQ(['   ', '\n']), undefined);
+  assert.equal(hasNeuralIQContent('   '), false);
+  assert.equal(hasNeuralIQContent('### Notes'), true);
+
+  // Markdown string normalization preserves tables, code blocks, and internal indentation
+  const richMarkdown = `### Solution Decision Points
+
+| Description / Constraint | Thinking / Decision |
+|---|---|
+| \`heights[i] != expected[i]\` | Compare elements at corresponding indices. |
+| \`1 <= heights.length <= 100\` | O(n²) is acceptable; Bubble Sort can be used. |
+
+### Complexity Analysis
+
+- Time: O(n²)
+  - Best: O(n)
+- Space: O(n)
+
+**Core Pattern:** Copy → Sort → Compare → Count.`;
+
+  assert.equal(
+    normalizeNeuralIQ(`  \r\n${richMarkdown.replace(/\n/g, '\r\n')}  \r\n`),
+    richMarkdown
+  );
+
+  // Lossless legacy string[] -> Markdown list conversion (preserving order, inline formatting, multiline)
+  const legacyPoints = [
+    '  **Non-decreasing order** → Think about sorting in ascending order.  ',
+    '   ',
+    42,
+    '**Input size:** `n <= 100` allows O(n²) algorithms.\nLine 2 detail\n  Indented sub-detail',
+  ];
+  const converted = convertLegacyNeuralIQToMarkdown(legacyPoints);
+  assert.equal(
+    converted,
+    [
+      '1. **Non-decreasing order** → Think about sorting in ascending order.',
+      '2. **Input size:** `n <= 100` allows O(n²) algorithms.',
+      '   Line 2 detail',
+      '     Indented sub-detail',
+    ].join('\n')
+  );
+  assert.equal(normalizeNeuralIQ(legacyPoints), converted);
+
+  // Passing the already-converted string through normalizeNeuralIQ must NOT double-convert
+  assert.equal(normalizeNeuralIQ(converted), converted);
+
+  // Template verification: contains required sections with empty placeholders only
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('### Solution Decision Points'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('| Description / Constraint | Thinking / Decision |'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('### Operation Points'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('| Step | Operation |'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('### Complexity Analysis'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('| Complexity | Value |'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('**Core Pattern:**'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('### Edge Cases (Optional)'));
+  assert.ok(NEURAL_IQ_TEMPLATE.includes('### Alternative Approaches (Optional)'));
+  assert.equal(NEURAL_IQ_TEMPLATE.includes('Bubble Sort'), false);
+
+  // Draft validation attaches Markdown string and omits empty/whitespace-only neuralIQ
+  const drafts: NeuralChallengeDraft[] = [
+    {
+      id: 'c1',
+      url: 'https://leetcode.com/problems/height-checker/',
+      title: 'Height Checker',
+      problemNumber: '1051',
+      difficulty: 'easy',
+      titleManuallyEdited: true,
+      neuralIQ: richMarkdown,
+    },
+    {
+      id: 'c2',
+      url: 'https://leetcode.com/problems/two-sum/',
+      title: 'Two Sum',
+      problemNumber: '1',
+      difficulty: 'easy',
+      titleManuallyEdited: true,
+      neuralIQ: '   \n  ',
+    },
+  ];
+
+  const validated = validateNeuralChallengeDrafts(drafts);
+  assert.equal(validated.isValid, true);
+  assert.equal(validated.challenges.length, 2);
+  assert.equal(validated.challenges[0].neuralIQ, richMarkdown);
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(validated.challenges[1], 'neuralIQ'),
+    false,
+    'Challenges with whitespace-only neuralIQ must omit neuralIQ property'
+  );
+  assert.equal(getDraftNeuralIQ(drafts[0]), richMarkdown);
+  assert.equal(getDraftNeuralIQ(drafts[1]), undefined);
+
+  // Equality checks across string, legacy array, and whitespace variants
+  assert.equal(areNeuralIQEqual(undefined, '   '), true);
+  assert.equal(areNeuralIQEqual(['Point 1', 'Point 2'], '1. Point 1\n2. Point 2'), true);
+  assert.equal(areNeuralIQEqual(richMarkdown, `${richMarkdown}\n\n**Extra**`), false);
+  assert.equal(arePracticeProblemsEqual(validated.challenges, validated.challenges), true);
+  assert.equal(
+    arePracticeProblemsEqual(validated.challenges, [
+      { ...validated.challenges[0], neuralIQ: 'Updated markdown' },
+      validated.challenges[1],
+    ]),
+    false
+  );
+
+  // JSONB block merge/extract preserves Markdown neuralIQ AND converts legacy array blocks on read
+  const merged = mergePracticeProblemsIntoBlocks(
+    [{ type: 'paragraph', text: 'Sorting intuition.' }],
+    validated.challenges
+  );
+  assert.equal(stripNeuralChallengesBlocks(merged).length, 1);
+  assert.deepEqual(extractPracticeProblemsFromBlocks(merged), validated.challenges);
+
+  const legacyRawBlocks: ContentBlock[] = [
+    {
+      type: 'neuralChallenges',
+      practiceProblems: [
+        {
+          problemNumber: 1051,
+          title: 'Height Checker',
+          difficulty: 'easy',
+          url: 'https://leetcode.com/problems/height-checker/',
+          neuralIQ: ['First legacy point', 'Second legacy point'] as unknown as string,
+        },
+      ],
+    },
+  ];
+  const hydratedLegacy = extractPracticeProblemsFromBlocks(legacyRawBlocks);
+  assert.equal(hydratedLegacy[0].neuralIQ, '1. First legacy point\n2. Second legacy point');
+});
+
+test('7. Neural IQ Markdown persistence across Local, Composite COW, Supabase sync, legacy upgrade, and revision history', async () => {
+  const builtinNotes = createBuiltinNotesFixture();
+  const builtinRepo = new BuiltinNoteRepository(builtinNotes);
+  const localRepo = new LocalNoteRepository(createMemoryNotesDb());
+  const compositeRepo = new CompositeNoteRepository(builtinRepo, localRepo);
+
+  const heightCheckerIQ = `### Solution Decision Points
+
+| Description / Constraint | Thinking / Decision |
+|---|---|
+| Non-decreasing order | Sort in ascending order. |
+| \`1 <= heights.length <= 100\` | O(n²) is acceptable; Bubble Sort can be used. |
+
+### Operation Points
+
+| Step | Operation |
+|---|---|
+| 1 | Create a shallow copy of \`heights\` as \`expected\`. |
+| 2 | Return \`count\`. |
+
+**Core Pattern:** Copy → Sort → Compare → Count.`;
+
+  // Local / Composite: create, reorder challenges while keeping IQ, delete challenge removes only its IQ
+  const localNote = await compositeRepo.createNote({
+    title: 'Sorting Fundamentals',
+    category: 'dsa',
+    description: 'Sorting patterns.',
+    content: '## Sorting\n\nCompare elements.',
+    practiceProblems: [
+      {
+        problemNumber: 1051,
+        title: 'Height Checker',
+        difficulty: 'easy',
+        url: 'https://leetcode.com/problems/height-checker/',
+        neuralIQ: heightCheckerIQ,
+      },
+      {
+        problemNumber: 912,
+        title: 'Sort an Array',
+        difficulty: 'medium',
+        url: 'https://leetcode.com/problems/sort-an-array/',
+        neuralIQ: '**Divide & Conquer** → Merge Sort guarantees `O(n log n)` worst case.',
+      },
+    ],
+  });
+
+  // Reorder challenges and edit IQ Markdown
+  const reorderedLocal = await compositeRepo.updateNote(localNote.id, {
+    practiceProblems: [
+      localNote.practiceProblems![1],
+      {
+        ...localNote.practiceProblems![0],
+        neuralIQ: `${heightCheckerIQ}\n\n> Key takeaway: Constraints guide efficiency.`,
+      },
+    ],
+  });
+  assert.equal(reorderedLocal.practiceProblems?.[0].problemNumber, 912);
+  assert.ok(reorderedLocal.practiceProblems?.[0].neuralIQ?.includes('Merge Sort'));
+  assert.equal(reorderedLocal.practiceProblems?.[1].problemNumber, 1051);
+  assert.ok(reorderedLocal.practiceProblems?.[1].neuralIQ?.includes('Key takeaway'));
+
+  // Delete one challenge -> only its IQ is removed
+  const afterDeleteOne = await compositeRepo.updateNote(localNote.id, {
+    practiceProblems: [reorderedLocal.practiceProblems![1]],
+  });
+  assert.equal(afterDeleteOne.practiceProblems?.length, 1);
+  assert.equal(afterDeleteOne.practiceProblems?.[0].problemNumber, 1051);
+
+  // Canonical Copy-on-Write with Neural IQ
+  const cowLocal = await compositeRepo.updateNote(builtinNotes[0].meta.slug, {
+    practiceProblems: [
+      {
+        problemNumber: 3,
+        title: 'Longest Substring Without Repeating Characters',
+        difficulty: 'medium',
+        url: 'https://leetcode.com/problems/longest-substring-without-repeating-characters/',
+        neuralIQ: '**Shrink window** whenever duplicate enters set.',
+      },
+    ],
+  });
+  assert.equal(
+    cowLocal.practiceProblems?.[0].neuralIQ,
+    '**Shrink window** whenever duplicate enters set.'
+  );
+  assert.equal(builtinNotes[0].practiceProblems, undefined, 'Canonical note source must stay untouched');
+
+  // Supabase persistence, cross-device reload, legacy upgrade on save, and revision history snapshot
+  const mockClient = createMockSupabaseClient(builtinNotes);
+  setActiveSyncSession(mockClient._userId, 'test-session');
+  setRemoteNotePersistenceEnabled(true);
+
+  const remoteRepo = new SupabasePersonalNoteRepository({
+    client: mockClient,
+    userId: mockClient._userId,
+    canonicalRepo: builtinRepo,
+  });
+
+  const remoteCreated = await remoteRepo.createNote({
+    title: 'Height Checker Study',
+    slug: 'height-checker-study',
+    category: 'dsa',
+    description: 'Practice insights.',
+    content: '## Insights\n\nNotes.',
+    practiceProblems: [
+      {
+        problemNumber: 1051,
+        title: 'Height Checker',
+        difficulty: 'easy',
+        url: 'https://leetcode.com/problems/height-checker/',
+        neuralIQ: heightCheckerIQ,
+      },
+    ],
+  });
+
+  const updatedIQ = `${heightCheckerIQ}\n\n### Alternative Approaches\n\n- Counting sort in O(n + k).`;
+  const remoteUpdated = await remoteRepo.updateNote(remoteCreated.id, {
+    practiceProblems: [
+      {
+        problemNumber: 1051,
+        title: 'Height Checker',
+        difficulty: 'easy',
+        url: 'https://leetcode.com/problems/height-checker/',
+        neuralIQ: updatedIQ,
+      },
+    ],
+  });
+  assert.equal(remoteUpdated.practiceProblems?.[0].neuralIQ, updatedIQ);
+
+  // Simulate new device / fresh session reading from Supabase
+  const secondDeviceRepo = new SupabasePersonalNoteRepository({
+    client: mockClient,
+    userId: mockClient._userId,
+    canonicalRepo: builtinRepo,
+  });
+  const syncedNote = await secondDeviceRepo.getNoteBySlug('height-checker-study');
+  assert.equal(syncedNote?.practiceProblems?.[0].neuralIQ, updatedIQ);
+
+  // Verify note_revisions preserved prior Markdown neuralIQ snapshot
+  const revisions = await secondDeviceRepo.getNoteRevisions(remoteCreated.id);
+  assert.equal(revisions.length, 1);
+  const revProblems = extractPracticeProblemsFromBlocks(revisions[0].content_blocks);
+  assert.equal(revProblems[0].neuralIQ, heightCheckerIQ);
+
+  // Legacy array record persisted directly in Supabase row hydrates seamlessly and normalizes on next save
+  const legacyNoteId = '99999999-2222-3333-4444-555555555555';
+  mockClient._tables.user_notes.push({
+    id: legacyNoteId,
+    user_id: mockClient._userId,
+    slug: 'legacy-iq-note',
+    title: 'Legacy IQ Note',
+    category: 'dsa',
+    subcategory: null,
+    description: 'Legacy array IQ test.',
+    tags: [],
+    reading_time: 3,
+    featured: false,
+    order_index: null,
+    related_slugs: [],
+    content_blocks: [
+      { type: 'paragraph', text: 'Body' },
+      {
+        type: 'neuralChallenges',
+        practiceProblems: [
+          {
+            problemNumber: 1,
+            title: 'Two Sum',
+            difficulty: 'easy',
+            url: 'https://leetcode.com/problems/two-sum/',
+            neuralIQ: ['Use hash map for O(n) lookup.', 'Check complement before inserting.'],
+          },
+        ],
+      },
+    ],
+    plain_text: 'Body',
+    raw_markdown: 'Body',
+    code_examples: 0,
+    toc: [],
+    is_archived: false,
+    version: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    client_updated_at: new Date().toISOString(),
+  });
+
+  secondDeviceRepo.invalidateCache();
+  const hydratedLegacyNote = await secondDeviceRepo.getNoteBySlug('legacy-iq-note');
+  assert.equal(
+    hydratedLegacyNote?.practiceProblems?.[0].neuralIQ,
+    '1. Use hash map for O(n) lookup.\n2. Check complement before inserting.'
+  );
+
+  // Next save of the note normalizes stored JSONB to string without double-converting
+  const resavedLegacy = await secondDeviceRepo.updateNote(legacyNoteId, {
+    title: 'Legacy IQ Note Updated',
+    practiceProblems: hydratedLegacyNote?.practiceProblems,
+  });
+  assert.equal(
+    resavedLegacy.practiceProblems?.[0].neuralIQ,
+    '1. Use hash map for O(n) lookup.\n2. Check complement before inserting.'
+  );
+  const storedRow = mockClient._tables.user_notes.find((r) => r.id === legacyNoteId);
+  const storedChallengesBlock = (storedRow?.content_blocks as Array<{ type?: string; practiceProblems?: Array<{ neuralIQ?: unknown }> }>)?.find(
+    (b) => b.type === 'neuralChallenges'
+  );
+  assert.equal(typeof storedChallengesBlock?.practiceProblems?.[0].neuralIQ, 'string');
+
+  // Supabase Canonical COW with Neural IQ
+  const remoteCow = await remoteRepo.updateNote(builtinNotes[0].meta.slug, {
+    practiceProblems: [
+      {
+        problemNumber: 1051,
+        title: 'Height Checker',
+        difficulty: 'easy',
+        url: 'https://leetcode.com/problems/height-checker/',
+        neuralIQ: '**Core Pattern:** Copy → Sort → Compare → Count.',
+      },
+    ],
+  });
+  assert.equal(
+    remoteCow.practiceProblems?.[0].neuralIQ,
+    '**Core Pattern:** Copy → Sort → Compare → Count.'
+  );
+
+  secondDeviceRepo.invalidateCache();
+  const remoteCowReloaded = await secondDeviceRepo.getNoteBySlug(builtinNotes[0].meta.slug);
+  assert.equal(
+    remoteCowReloaded?.practiceProblems?.[0].neuralIQ,
+    '**Core Pattern:** Copy → Sort → Compare → Count.'
   );
 
   invalidateSyncSession();

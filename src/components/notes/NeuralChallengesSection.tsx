@@ -1,37 +1,143 @@
-import { ExternalLink } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Brain, ExternalLink } from 'lucide-react';
 import { LeetCodeIcon } from '@/components/icons/LeetCodeIcon';
-import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
+import { NeuralIQModal } from '@/components/notes/NeuralIQModal';
+import {
+  LEETCODE_DIFFICULTY_STYLES,
+  LEETCODE_THEME,
+} from '@/components/notes/neuralChallengesTheme';
+import { getVisibleNeuralChallenges, hasNeuralIQContent } from '@/lib/neuralChallenges';
 import { SUPPLEMENTAL_SECTION_IDS } from '@/lib/text';
-import type { NeuralChallenge, NeuralChallengeDifficulty } from '@/types/content';
+import type { NeuralChallenge } from '@/types/content';
 
 export interface NeuralChallengesSectionProps {
   challenges?: NeuralChallenge[];
 }
 
-const DIFFICULTY_STYLES: Record<
-  NeuralChallengeDifficulty,
-  { label: string; textClass: string }
-> = {
-  easy: {
-    label: 'Easy',
-    textClass: 'text-[#1CBABA]',
-  },
-  medium: {
-    label: 'Medium',
-    textClass: 'text-[#FFB700]',
-  },
-  hard: {
-    label: 'Hard',
-    textClass: 'text-[#F63737]',
-  },
-};
+interface NeuralIQTriggerButtonProps {
+  challenge: NeuralChallenge;
+  onOpen: (challengeUrl: string, triggerEl: HTMLButtonElement) => void;
+}
+
+function NeuralIQTriggerButton({ challenge, onOpen }: NeuralIQTriggerButtonProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; ready: boolean }>({
+    top: 0,
+    left: 0,
+    ready: false,
+  });
+
+  const hasIQ = hasNeuralIQContent(challenge.neuralIQ);
+
+  const updatePosition = useCallback(() => {
+    if (!buttonRef.current || !tooltipRef.current || typeof window === 'undefined') return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const tw = tooltipRef.current.offsetWidth || 72;
+    const th = tooltipRef.current.offsetHeight || 28;
+    const gap = 8;
+
+    let left = rect.left + rect.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+
+    let top = rect.top - th - gap;
+    if (top < 8) {
+      top = Math.min(window.innerHeight - th - 8, rect.bottom + gap);
+    }
+
+    setPos({ top, left, ready: true });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!tooltipOpen) {
+      setPos((prev) => ({ ...prev, ready: false }));
+      return;
+    }
+    updatePosition();
+  }, [tooltipOpen, updatePosition]);
+
+  useEffect(() => {
+    if (!tooltipOpen) return;
+    const close = () => setTooltipOpen(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTooltipOpen(false);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tooltipOpen]);
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid="neural-iq-button"
+        data-has-iq={hasIQ ? 'true' : 'false'}
+        aria-label={`Neural IQ for ${challenge.title}`}
+        aria-describedby={tooltipOpen ? tooltipId : undefined}
+        onMouseEnter={() => setTooltipOpen(true)}
+        onMouseLeave={() => setTooltipOpen(false)}
+        onFocus={() => setTooltipOpen(true)}
+        onBlur={() => setTooltipOpen(false)}
+        onClick={(e) => {
+          setTooltipOpen(false);
+          onOpen(challenge.url, e.currentTarget);
+        }}
+        className={`inline-flex aspect-square min-h-[44px] shrink-0 self-stretch items-center justify-center rounded-lg border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] ${
+          hasIQ
+            ? 'border-[#FFA116]/35 bg-[#FFA116]/[0.12] text-[#FFA116] hover:border-[#FFA116]/60 hover:bg-[#FFA116]/[0.20]'
+            : `${LEETCODE_THEME.itemBorderClass} ${LEETCODE_THEME.itemBgClass} ${LEETCODE_THEME.textMutedClass} hover:border-[#FFA116]/40 hover:bg-[#FFA116]/[0.10] hover:text-[#FFA116]`
+        } ${LEETCODE_THEME.focusRingClass}`}
+      >
+        <Brain className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
+      </button>
+
+      {tooltipOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            data-testid="neural-iq-tooltip"
+            style={{
+              position: 'fixed',
+              top: pos.top,
+              left: pos.left,
+              opacity: pos.ready ? 1 : 0,
+              visibility: pos.ready ? 'visible' : 'hidden',
+            }}
+            className="pointer-events-none z-[120] whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#181818] px-2.5 py-1 text-xs font-medium text-[#F5F5F5] shadow-lg transition-opacity duration-150 motion-reduce:transition-none"
+          >
+            Neural IQ
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
 
 export function NeuralChallengesSection({ challenges }: NeuralChallengesSectionProps) {
   const validChallenges = getVisibleNeuralChallenges(challenges);
+  const [activeChallengeUrl, setActiveChallengeUrl] = useState<string | null>(null);
+  const [returnFocusTo, setReturnFocusTo] = useState<HTMLButtonElement | null>(null);
 
   if (validChallenges.length === 0) {
     return null;
   }
+
+  const activeChallenge = activeChallengeUrl
+    ? validChallenges.find((c) => c.url === activeChallengeUrl) ?? null
+    : null;
 
   const countLabel = `${validChallenges.length} ${validChallenges.length === 1 ? 'problem' : 'problems'}`;
 
@@ -40,7 +146,7 @@ export function NeuralChallengesSection({ challenges }: NeuralChallengesSectionP
       id={SUPPLEMENTAL_SECTION_IDS.neuralChallenges}
       aria-label="Neural Challenges"
       data-testid="neural-challenges-section"
-      className="relative isolate mt-8 w-full scroll-mt-24 overflow-hidden rounded-2xl border border-[#FFA116]/25 bg-[#202020] p-5 text-[#F5F5F5] shadow-soft sm:p-6"
+      className={`relative isolate mt-8 w-full scroll-mt-24 overflow-hidden rounded-2xl border ${LEETCODE_THEME.cardBorderClass} ${LEETCODE_THEME.cardBgClass} p-5 ${LEETCODE_THEME.textPrimaryClass} shadow-soft sm:p-6`}
     >
       {/* Oversized LeetCode watermark anchored to top-right */}
       <LeetCodeIcon
@@ -74,14 +180,14 @@ export function NeuralChallengesSection({ challenges }: NeuralChallengesSectionP
 
         <ul className="mt-4 grid gap-2">
           {validChallenges.map((challenge) => {
-            const difficulty = DIFFICULTY_STYLES[challenge.difficulty];
+            const difficulty = LEETCODE_DIFFICULTY_STYLES[challenge.difficulty];
             return (
-              <li key={challenge.url}>
+              <li key={challenge.url} className="flex items-stretch gap-2.5">
                 <a
                   href={challenge.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group grid grid-cols-[minmax(2.25rem,auto)_1fr_auto] items-center gap-2.5 rounded-lg border border-white/[0.06] bg-[#262626] p-3 transition-[background-color,border-color] duration-150 hover:border-[#FFA116]/40 hover:bg-[#FFA116]/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFA116] focus-visible:ring-offset-2 focus-visible:ring-offset-[#202020] sm:grid-cols-[minmax(2.75rem,auto)_1fr_auto] sm:gap-3"
+                  className={`group grid min-w-0 flex-1 grid-cols-[minmax(2.25rem,auto)_1fr_auto] items-center gap-2.5 rounded-lg border ${LEETCODE_THEME.itemBorderClass} ${LEETCODE_THEME.itemBgClass} p-3 transition-[background-color,border-color] duration-150 ${LEETCODE_THEME.itemHoverClass} ${LEETCODE_THEME.focusRingClass} sm:grid-cols-[minmax(2.75rem,auto)_1fr_auto] sm:gap-3`}
                 >
                   <span className="font-mono text-xs font-medium tabular-nums text-[#A3A3A3] sm:text-sm">
                     {challenge.problemNumber}.
@@ -104,11 +210,25 @@ export function NeuralChallengesSection({ challenges }: NeuralChallengesSectionP
                   </span>
                   <span className="sr-only"> (opens on LeetCode in a new tab)</span>
                 </a>
+
+                <NeuralIQTriggerButton
+                  challenge={challenge}
+                  onOpen={(url, triggerEl) => {
+                    setReturnFocusTo(triggerEl);
+                    setActiveChallengeUrl(url);
+                  }}
+                />
               </li>
             );
           })}
         </ul>
       </div>
+
+      <NeuralIQModal
+        challenge={activeChallenge}
+        returnFocusTo={returnFocusTo}
+        onClose={() => setActiveChallengeUrl(null)}
+      />
     </section>
   );
 }

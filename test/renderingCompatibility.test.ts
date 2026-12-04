@@ -15,6 +15,7 @@ import { RevisionProvider } from '../src/context/RevisionContext.tsx';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TopicPage } from '../src/pages/TopicPage.tsx';
 import { NeuralChallengesSection } from '../src/components/notes/NeuralChallengesSection.tsx';
+import { NeuralIQModalContent } from '../src/components/notes/NeuralIQModal.tsx';
 import { NeuralChallengesEditor } from '../src/components/notes/NeuralChallengesEditor.tsx';
 import { TableOfContents } from '../src/components/notes/TableOfContents.tsx';
 import { buildTopicTocItems, resolveActiveHeadingId } from '../src/lib/toc.ts';
@@ -2588,4 +2589,168 @@ test('FloatingEditNoteButton mirrors NewNoteFab fixed top-right desktop placemen
 
   assert.ok(htmlWithToc.includes('On this page'), 'TOC heading must render unchanged');
   assert.ok(htmlWithToc.includes('title="Edit this note"'), 'Existing header Edit button must remain intact');
+});
+
+test('23. Neural IQ button placement, rich Markdown modal rendering, legacy compatibility, XSS safety, and TOC preservation', () => {
+  const heightCheckerMarkdown = `### Solution Decision Points
+
+| Description / Constraint | Thinking / Decision |
+|---|---|
+| Non-decreasing order | Sort in ascending order. |
+| \`heights[i] != expected[i]\` | Compare elements at corresponding indices. |
+| \`1 <= heights.length <= 100\` | O(n²) is acceptable; Bubble Sort can be used. |
+
+### Complexity Analysis
+
+- Outer pass
+  - Inner swap *optimization*
+1. Copy array
+2. Sort copy
+
+\`\`\`ts
+function heightChecker(heights: number[]): number {
+  return 0;
+}
+\`\`\`
+
+> Copy → Sort → Compare → Count.
+
+---
+
+**Core Pattern:** Copy → Sort → Compare → Count.
+[Safe](https://leetcode.com) [Unsafe](javascript:alert(1))
+<script>alert(1)</script> <Callout title="NoJSX">Literal</Callout>`;
+
+  const challengeWithIQ = {
+    problemNumber: 1051,
+    title: 'Height Checker',
+    difficulty: 'easy' as const,
+    url: 'https://leetcode.com/problems/height-checker/',
+    neuralIQ: heightCheckerMarkdown,
+  };
+
+  const challengeWithLegacyArray = {
+    problemNumber: 912,
+    title: 'Sort an Array',
+    difficulty: 'medium' as const,
+    url: 'https://leetcode.com/problems/sort-an-array/',
+    neuralIQ: [
+      '**Divide & Conquer** → Merge sort guarantees `O(n log n)`.',
+      'Multiline insight\nContinuation line',
+    ] as unknown as string,
+  };
+
+  const challengeWithoutIQ = {
+    problemNumber: 1,
+    title: 'Two Sum',
+    difficulty: 'easy' as const,
+    url: 'https://leetcode.com/problems/two-sum/',
+  };
+
+  // 1. Button is outside the <a> challenge item, icon-only, active/muted states, accessible labels
+  const sectionHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesSection, {
+      challenges: [challengeWithIQ, challengeWithLegacyArray, challengeWithoutIQ],
+    })
+  );
+
+  const firstLinkEnd = sectionHtml.indexOf('</a>');
+  const firstButtonStart = sectionHtml.indexOf('data-testid="neural-iq-button"');
+  assert.ok(firstLinkEnd !== -1 && firstButtonStart > firstLinkEnd, 'Brain button must be outside the <a> challenge item');
+  assert.equal((sectionHtml.match(/data-testid="neural-iq-button"/g) ?? []).length, 3);
+  assert.equal((sectionHtml.match(/data-has-iq="true"/g) ?? []).length, 2, 'Both Markdown and legacy array challenges must activate orange button');
+  assert.equal((sectionHtml.match(/data-has-iq="false"/g) ?? []).length, 1);
+  assert.ok(sectionHtml.includes('aria-label="Neural IQ for Height Checker"'));
+  assert.ok(sectionHtml.includes('aria-label="Neural IQ for Two Sum"'));
+  assert.ok(sectionHtml.includes('aspect-square'));
+  assert.equal(sectionHtml.includes('>IQ<'), false, 'Button must remain icon-only with no visible IQ text');
+
+  // 2. Populated Neural IQ Modal renders rich Markdown (headings, tables, nested lists, code blocks, quotes, hr, bold/italic), NO forced numbering or count
+  const populatedModalHtml = renderToStaticMarkup(
+    React.createElement(NeuralIQModalContent, {
+      challenge: challengeWithIQ,
+      onClose: () => {},
+    })
+  );
+
+  assert.ok(populatedModalHtml.includes('Neural IQ'));
+  assert.ok(populatedModalHtml.includes('1051.'));
+  assert.ok(populatedModalHtml.includes('Height Checker'));
+  assert.ok(populatedModalHtml.includes('Easy'));
+  assert.ok(populatedModalHtml.includes('text-[#1CBABA]'));
+  assert.equal(populatedModalHtml.includes('data-testid="neural-iq-point-count"'), false, 'IQ point count badge must be removed');
+  assert.ok(populatedModalHtml.includes('<h3') && populatedModalHtml.includes('Solution Decision Points'));
+  assert.ok(populatedModalHtml.includes('<table') && populatedModalHtml.includes('overflow-x-auto'));
+  assert.ok(populatedModalHtml.includes('<th') && populatedModalHtml.includes('Description / Constraint'));
+  assert.ok(populatedModalHtml.includes('<ul') && populatedModalHtml.includes('Inner swap'));
+  assert.ok(populatedModalHtml.includes('<em') && populatedModalHtml.includes('optimization'));
+  assert.ok(populatedModalHtml.includes('<ol') && populatedModalHtml.includes('Copy array'));
+  assert.ok(populatedModalHtml.includes('heightChecker'));
+  assert.ok(populatedModalHtml.includes('<blockquote'));
+  assert.ok(populatedModalHtml.includes('<hr'));
+  assert.ok(populatedModalHtml.includes('<strong') && populatedModalHtml.includes('Core Pattern:'));
+  assert.ok(populatedModalHtml.includes('<code') && populatedModalHtml.includes('heights[i] != expected[i]'));
+  assert.equal(populatedModalHtml.includes('<script>alert(1)</script>'), false, 'Raw script tags must be escaped safely');
+  assert.ok(populatedModalHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.equal(populatedModalHtml.includes('javascript:alert(1)'), false, 'Unsafe javascript: URLs must be sanitized');
+  assert.equal(populatedModalHtml.includes('data-callout'), false, 'JSX components must not execute inside Neural IQ');
+  assert.ok(populatedModalHtml.includes('Open in LeetCode'));
+  assert.ok(populatedModalHtml.includes('bg-[#202020]'));
+  assert.ok(populatedModalHtml.includes('data-testid="neural-iq-watermark"'));
+  assert.ok(populatedModalHtml.includes('rounded-t-2xl') && populatedModalHtml.includes('sm:rounded-2xl'));
+  assert.ok(populatedModalHtml.includes('max-h-[85dvh]'));
+  assert.ok(populatedModalHtml.includes('sm:max-w-[700px]'));
+
+  // 3. Legacy array challenge renders seamlessly in modal without immediate DB write
+  const legacyModalHtml = renderToStaticMarkup(
+    React.createElement(NeuralIQModalContent, {
+      challenge: challengeWithLegacyArray,
+      onClose: () => {},
+    })
+  );
+  assert.ok(legacyModalHtml.includes('<ol') && legacyModalHtml.includes('Divide &amp; Conquer'));
+  assert.ok(legacyModalHtml.includes('Continuation line'));
+
+  // 4. Empty Neural IQ Modal state
+  const emptyModalHtml = renderToStaticMarkup(
+    React.createElement(NeuralIQModalContent, {
+      challenge: challengeWithoutIQ,
+      onClose: () => {},
+    })
+  );
+  assert.ok(emptyModalHtml.includes('No Neural IQ points yet.'));
+  assert.ok(emptyModalHtml.includes('Add your problem-solving insights through the note editor.'));
+
+  // 5. Editor renders collapsible Neural IQ subsection with required heading, subtitle, and Saved indicator
+  const editorHtml = renderToStaticMarkup(
+    React.createElement(NeuralChallengesEditor, {
+      drafts: [
+        {
+          id: 'd1',
+          url: challengeWithIQ.url,
+          title: challengeWithIQ.title,
+          problemNumber: '1051',
+          difficulty: 'easy',
+          titleManuallyEdited: true,
+          neuralIQ: heightCheckerMarkdown,
+        },
+      ],
+      onChange: () => {},
+      errorsById: {},
+      showValidationErrors: false,
+    })
+  );
+  assert.ok(editorHtml.includes('Neural IQ'));
+  assert.ok(editorHtml.includes('Capture the thinking behind your solution.'));
+  assert.ok(editorHtml.includes('Saved'));
+  assert.ok(editorHtml.includes('aria-expanded="false"'));
+  assert.equal(editorHtml.includes('Add IQ Point'), false, 'Legacy Add IQ Point UI must be replaced');
+
+  // 6. Neural IQ does not introduce any separate TOC entry
+  const tocWithChallenges = buildTopicTocItems({
+    contentToc: [{ id: 'intro', text: 'Intro', level: 2 }],
+    hasChallenges: true,
+    hasBacklinks: false,
+  });
+  assert.equal(tocWithChallenges.some((item) => item.text.includes('Neural IQ')), false);
 });
