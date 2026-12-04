@@ -10,6 +10,11 @@ export interface FlowDiagramProps {
 
 type RenderState = { status: 'loading' } | { status: 'ready'; svg: string } | { status: 'error'; message: string };
 
+// Serialize Mermaid renders globally and assign unique per-attempt IDs so React StrictMode
+// double-mounts and multi-diagram pages never collide on Mermaid's shared DOM temp nodes.
+let mermaidRenderQueue: Promise<void> = Promise.resolve();
+let renderCounter = 0;
+
 export function FlowDiagram({ chart, title, caption }: FlowDiagramProps) {
   const { resolvedTheme } = useSettings();
   const diagramId = `brain-diagram-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -19,18 +24,25 @@ export function FlowDiagram({ chart, title, caption }: FlowDiagramProps) {
     let cancelled = false;
     setState({ status: 'loading' });
 
-    async function render() {
+    const runRender = async () => {
+      if (cancelled) return;
+      const renderId = `${diagramId}-${++renderCounter}`;
       try {
         const { default: mermaid } = await import('mermaid');
+        if (cancelled) return;
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
           theme: resolvedTheme === 'dark' ? 'dark' : 'neutral',
           fontFamily: 'Inter, system-ui, sans-serif',
         });
-        const { svg } = await mermaid.render(diagramId, chart.trim());
+        const { svg } = await mermaid.render(renderId, chart.trim());
         if (!cancelled) setState({ status: 'ready', svg });
       } catch (error) {
+        if (typeof document !== 'undefined') {
+          document.getElementById(`d${renderId}`)?.remove();
+          document.getElementById(renderId)?.remove();
+        }
         if (!cancelled) {
           setState({
             status: 'error',
@@ -38,9 +50,9 @@ export function FlowDiagram({ chart, title, caption }: FlowDiagramProps) {
           });
         }
       }
-    }
+    };
 
-    void render();
+    mermaidRenderQueue = mermaidRenderQueue.then(runRender, runRender);
     return () => {
       cancelled = true;
     };
