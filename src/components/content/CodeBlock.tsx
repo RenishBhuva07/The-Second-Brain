@@ -10,6 +10,7 @@ export interface CodeBlockProps {
   showLineNumbers?: boolean;
   highlightLines?: number[];
   annotations?: Record<number, string>;
+  diffLineStatuses?: Array<'unchanged' | 'added' | 'modified'>;
 }
 
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -49,6 +50,7 @@ export function CodeBlock({
   showLineNumbers = true,
   highlightLines = [],
   annotations = {},
+  diffLineStatuses,
 }: CodeBlockProps) {
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const rawSource =
@@ -119,10 +121,25 @@ export function CodeBlock({
           {lines.map((html, index) => {
             const lineNumber = index + 1;
             const isHighlighted = highlighted.has(lineNumber);
+            const diffStatus = diffLineStatuses?.[index];
+            const diffRowStyle =
+              diffStatus === 'added'
+                ? {
+                    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                    boxShadow: 'inset 3px 0 0 rgb(52, 211, 153)',
+                  }
+                : diffStatus === 'modified'
+                  ? {
+                      backgroundColor: 'rgba(59, 130, 246, 0.18)',
+                      boxShadow: 'inset 3px 0 0 rgb(96, 165, 250)',
+                    }
+                  : undefined;
             return (
               <div
                 key={lineNumber}
-                className={`flex leading-[1.75] ${isHighlighted ? 'bg-accent/20' : ''}`}
+                data-nd-code-line={diffStatus && diffStatus !== 'unchanged' ? diffStatus : undefined}
+                style={diffRowStyle}
+                className={`flex leading-[1.75] ${isHighlighted && !diffRowStyle ? 'bg-accent/20' : ''}`}
               >
                 {showLineNumbers ? (
                   <>

@@ -4,12 +4,14 @@ import { mdxComponents } from './MdxComponents.tsx';
 import { DynamicMarkdown } from '../../lib/dynamicMarkdown.tsx';
 import { StructuredContentRenderer } from './StructuredContentRenderer.tsx';
 import { NoteRenderContext } from './NoteRenderContext.tsx';
+import type { PreviewDiffContext } from '../../lib/neuralDiff/diffTypes.ts';
 import type { Note } from '../../types/content.ts';
 
 interface NoteBodyProps {
   note: Note;
   isPreview?: boolean;
   revealTabId?: string;
+  previewDiff?: PreviewDiffContext;
 }
 
 interface NoteBodyErrorBoundaryProps {
@@ -58,7 +60,7 @@ class NoteBodyErrorBoundary extends Component<
  * - Built-in notes fallback: executes precompiled MDX component with mdxComponents.
  * - User notes: dynamically parses and renders Markdown + allowlisted MDX components.
  */
-export function NoteBody({ note, isPreview = false, revealTabId }: NoteBodyProps) {
+export function NoteBody({ note, isPreview = false, revealTabId, previewDiff }: NoteBodyProps) {
   let renderedBody: ReactNode;
 
   if (note.contentBlocks && note.contentBlocks.length > 0) {
@@ -71,11 +73,11 @@ export function NoteBody({ note, isPreview = false, revealTabId }: NoteBodyProps
       </MDXProvider>
     );
   } else {
-    renderedBody = <DynamicMarkdown content={note.content ?? ''} />;
+    renderedBody = <DynamicMarkdown content={note.content ?? ''} previewDiff={previewDiff} />;
   }
 
   return (
-    <NoteRenderContext.Provider value={{ currentNoteId: note.id, isPreview, revealTabId }}>
+    <NoteRenderContext.Provider value={{ currentNoteId: note.id, isPreview, revealTabId, previewDiff }}>
       <NoteBodyErrorBoundary noteTitle={note.meta.title}>
         <div className="brain-prose">{renderedBody}</div>
       </NoteBodyErrorBoundary>

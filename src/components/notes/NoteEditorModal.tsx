@@ -23,9 +23,18 @@ import {
   PanelTop,
   Undo2,
   Redo2,
+  GitCompareArrows,
 } from 'lucide-react';
 import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
+import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import {
+  NeuralDiffEditorSurface,
+  NeuralDiffToolbar,
+  NeuralDiffView,
+  type ScrollToLineRequest,
+} from '@/components/neuralDiff';
+import { computeNeuralDiff } from '@/lib/neuralDiff';
 import { NoteBody } from '@/components/content/NoteBody';
 import { NoteLinkSelectorModal } from '@/components/notes/NoteLinkSelectorModal';
 import { NeuralTabsModal, type ConfigurableTabItem } from '@/components/notes/NeuralTabsModal';
@@ -91,7 +100,7 @@ interface NoteEditorModalProps {
   onSuccess?: (note: Note) => void | Promise<void>;
 }
 
-type ViewMode = 'split' | 'edit' | 'preview';
+type ViewMode = 'split' | 'edit' | 'preview' | 'changes';
 
 /**
  * Isolates preview rendering errors so the editor, save, and discard remain fully functional.
@@ -303,7 +312,11 @@ function NoteEditorModalContent({
   const { notes, getNoteById, createNote, updateNote } = useNotes();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorPaneRef = useRef<HTMLDivElement>(null);
+  const previewPaneRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
+  const [scrollToLineRequest, setScrollToLineRequest] = useState<ScrollToLineRequest | null>(null);
+  const [changesScrollNonce, setChangesScrollNonce] = useState(0);
+  const [challengeBaselineResetNonce, setChallengeBaselineResetNonce] = useState(0);
   const pendingRestoreRef = useRef<{
     selectionStart: number;
     selectionEnd: number;
@@ -369,8 +382,9 @@ function NoteEditorModalContent({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Initial snapshot to track dirty state
-  const initialData = useMemo(() => ({
+  // Frozen session baseline so remote updates never silently overwrite active baseline/draft
+  const [initialData, setInitialData] = useState(() => ({
+    noteId: noteToEdit?.id ?? '__new__',
     title: defaultTitle,
     slug: defaultSlug,
     description: noteToEdit?.meta.description || '',
@@ -379,7 +393,103 @@ function NoteEditorModalContent({
     tagsInput: noteToEdit?.meta.tags.join(', ') || '',
     content: getInitialEditableContent(noteToEdit),
     practiceProblems: normalizePracticeProblems(noteToEdit?.practiceProblems ?? []),
-  }), [noteToEdit, defaultTitle, defaultSlug, defaultCategory, defaultSubcategory]);
+  }));
+
+  // Reset editor session state only when switching to a different note ID
+  useEffect(() => {
+    const incomingId = noteToEdit?.id ?? '__new__';
+    if (incomingId === initialData.noteId) return;
+    const nextContent = getInitialEditableContent(noteToEdit);
+    setInitialData({
+      noteId: incomingId,
+      title: defaultTitle,
+      slug: defaultSlug,
+      description: noteToEdit?.meta.description || '',
+      category: defaultCategory,
+      subcategory: defaultSubcategory,
+      tagsInput: noteToEdit?.meta.tags.join(', ') || '',
+      content: nextContent,
+      practiceProblems: normalizePracticeProblems(noteToEdit?.practiceProblems ?? []),
+    });
+    setTitle(defaultTitle);
+    setSlug(defaultSlug);
+    setSlugManuallyEdited(Boolean(noteToEdit));
+    setDescription(noteToEdit?.meta.description || '');
+    setCategory(defaultCategory);
+    setSubcategory(defaultSubcategory);
+    setTagsInput(noteToEdit?.meta.tags.join(', ') || '');
+    setHistory(createEditorHistory(nextContent));
+    setDebouncedContent(nextContent);
+    setChallengeDrafts(toInitialChallengeDrafts(noteToEdit));
+    setChallengeBaselineResetNonce((n) => n + 1);
+  }, [
+    noteToEdit,
+    initialData.noteId,
+    defaultTitle,
+    defaultSlug,
+    defaultCategory,
+    defaultSubcategory,
+  ]);
+
+  const neuralDiff = useNeuralDiff({
+    initialBaseline: initialData.content,
+    draft: content,
+    hasBaseline: isEditMode,
+    sessionKey: initialData.noteId,
+  });
+
+  const previewDiffContext = useMemo(() => {
+    if (!neuralDiff.isHighlightingActive) return undefined;
+    const targetDiff =
+      debouncedContent === content
+        ? neuralDiff.diff
+        : computeNeuralDiff(neuralDiff.baseline, debouncedContent, {
+            hasBaseline: neuralDiff.hasBaseline,
+          });
+    if (!targetDiff.summary.hasChanges) return undefined;
+    return {
+      enabled: true,
+      diff: targetDiff,
+    };
+  }, [
+    neuralDiff.isHighlightingActive,
+    neuralDiff.diff,
+    neuralDiff.baseline,
+    neuralDiff.hasBaseline,
+    debouncedContent,
+    content,
+  ]);
+
+  const navigateToChangeGroup = useCallback(
+    (direction: 'prev' | 'next') => {
+      const group =
+        direction === 'prev'
+          ? neuralDiff.goToPreviousChange()
+          : neuralDiff.goToNextChange();
+      if (!group) return;
+
+      setScrollToLineRequest((prev) => ({
+        lineIndex: group.startDraftLine,
+        changeGroupId: group.id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      setChangesScrollNonce((n) => n + 1);
+
+      if (previewPaneRef.current) {
+        const previewTarget = previewPaneRef.current.querySelector<HTMLElement>(
+          `[data-nd-change-group="${group.id}"]`
+        );
+        previewTarget?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    },
+    [neuralDiff]
+  );
+
+  // Detect remote update while editing the same note without silently replacing baseline/draft
+  const hasRemoteUpdateConflict = useMemo(() => {
+    if (!isEditMode || !noteToEdit) return false;
+    return getInitialEditableContent(noteToEdit) !== initialData.content;
+  }, [isEditMode, noteToEdit, initialData.content]);
 
   const challengesDirty = useMemo(() => {
     if (challengeDrafts.length !== initialData.practiceProblems.length) {
@@ -898,6 +1008,21 @@ function NoteEditorModalContent({
           practiceProblems: challengeValidation.challenges,
         });
 
+        // Confirm baseline reset ONLY after save confirms success
+        neuralDiff.commitBaseline(content);
+        setInitialData((prev) => ({
+          ...prev,
+          title: cleanTitle,
+          slug: cleanSlug,
+          description: description.trim(),
+          category,
+          subcategory: resolvedSubcategory ?? '',
+          tagsInput,
+          content,
+          practiceProblems: challengeValidation.challenges,
+        }));
+        setChallengeBaselineResetNonce((n) => n + 1);
+
         if (onSuccess) await onSuccess(updated);
         onClose();
         if (navigateOnSuccess) {
@@ -915,6 +1040,9 @@ function NoteEditorModalContent({
           readingTime: finalReadingTime,
           practiceProblems: challengeValidation.challenges,
         });
+
+        neuralDiff.commitBaseline(content);
+        setChallengeBaselineResetNonce((n) => n + 1);
 
         if (onSuccess) await onSuccess(created);
         onClose();
@@ -972,17 +1100,23 @@ function NoteEditorModalContent({
             className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium"
           >
             {([
-              { mode: 'edit', label: 'Edit', Icon: Code2 },
+              { mode: 'edit', label: 'Markdown', Icon: Code2 },
               { mode: 'split', label: 'Split', Icon: Columns },
-              { mode: 'preview', label: 'Preview', Icon: Eye },
+              { mode: 'preview', label: 'Live Preview', Icon: Eye },
+              { mode: 'changes', label: 'Changes', Icon: GitCompareArrows },
             ] as const).map(({ mode, label, Icon }) => {
               const isSelected = viewMode === mode;
+              const showBadge =
+                mode === 'changes' &&
+                neuralDiff.hasBaseline &&
+                neuralDiff.summary.totalChangeGroups > 0;
               return (
                 <button
                   key={mode}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  data-testid={`editor-tab-${mode}`}
                   onClick={() => setViewMode(mode)}
                   className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
                     isSelected
@@ -991,22 +1125,51 @@ function NoteEditorModalContent({
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {label}
+                  <span>{label}</span>
+                  {showBadge && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-accent/15 text-accent'
+                      }`}
+                    >
+                      {neuralDiff.summary.totalChangeGroups}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
 
           {/* Mobile View Toggle */}
-          <div className="flex sm:hidden items-center rounded-lg border border-accent/30 bg-accent p-0.5 text-xs font-medium shadow-soft">
-            <button
-              type="button"
-              onClick={() => setViewMode(viewMode === 'edit' ? 'preview' : 'edit')}
-              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-white"
-            >
-              {viewMode === 'edit' ? <Eye className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-              {viewMode === 'edit' ? 'Preview' : 'Edit'}
-            </button>
+          <div
+            role="tablist"
+            aria-label="Mobile editor view mode"
+            className="flex sm:hidden items-center rounded-lg border border-line bg-canvas p-0.5 text-[11px] font-medium"
+          >
+            {([
+              { mode: 'edit', label: 'Markdown', Icon: Code2 },
+              { mode: 'preview', label: 'Preview', Icon: Eye },
+              { mode: 'changes', label: 'Changes', Icon: GitCompareArrows },
+            ] as const).map(({ mode, label, Icon }) => {
+              const active = viewMode === mode || (mode === 'edit' && viewMode === 'split');
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setViewMode(mode)}
+                  className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                    active ? 'bg-accent text-white shadow-soft' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-3 w-3" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -1019,6 +1182,19 @@ function NoteEditorModalContent({
           </button>
         </div>
       </div>
+
+      {/* Remote update notice (never silently overwrites baseline or active draft) */}
+      {hasRemoteUpdateConflict && (
+        <div
+          role="status"
+          className="bg-amber-500/10 border-b border-amber-500/25 px-4 py-2 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0"
+        >
+          <Info className="h-4 w-4 shrink-0" />
+          <span>
+            This note was updated elsewhere since you opened the editor. Your active draft and comparison baseline remain preserved.
+          </span>
+        </div>
+      )}
 
       {/* Error banner */}
       {errorMessage && (
@@ -1371,28 +1547,46 @@ function NoteEditorModalContent({
               </div>
             )}
 
-            {/* Markdown Content Textarea */}
+            {/* Neural Diff Toolbar */}
+            <NeuralDiffToolbar
+              hasBaseline={neuralDiff.hasBaseline}
+              summary={neuralDiff.summary}
+              highlightEnabled={neuralDiff.highlightEnabled}
+              onToggleHighlight={neuralDiff.toggleHighlight}
+              activeChangeIndex={neuralDiff.activeChangeIndex}
+              onPreviousChange={() => navigateToChangeGroup('prev')}
+              onNextChange={() => navigateToChangeGroup('next')}
+              onOpenChangesView={() => setViewMode('changes')}
+            />
+
+            {/* Markdown Content Textarea with Non-Destructive Neural Diff Overlay */}
             <div className="flex-1 p-4 sm:p-5 flex flex-col min-h-[360px]">
               <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-2">
                 Markdown & Component Body
               </label>
-              <textarea
-                ref={textareaRef}
+              <NeuralDiffEditorSurface
+                textareaRef={textareaRef}
                 value={content}
-                onChange={(e) => {
-                  const target = e.target;
+                onChange={(nextVal, selStart, selEnd) => {
                   setHistory((prev) =>
                     recordTypingChange(prev, {
-                      content: target.value,
-                      selectionStart: target.selectionStart,
-                      selectionEnd: target.selectionEnd,
+                      content: nextVal,
+                      selectionStart: selStart,
+                      selectionEnd: selEnd,
                     })
                   );
                 }}
                 onKeyDown={handleTextareaKeyDown}
+                diff={neuralDiff.diff}
+                highlightEnabled={neuralDiff.highlightEnabled}
+                activeChangeGroupId={
+                  neuralDiff.changeGroups[neuralDiff.activeChangeIndex]?.id ?? null
+                }
+                scrollToLineRequest={scrollToLineRequest}
                 placeholder="Write your note content here..."
-                className="flex-1 w-full rounded-xl border border-line bg-canvas p-4 font-mono text-xs leading-relaxed text-ink outline-none transition focus:border-accent resize-none shadow-inner"
-                spellCheck={false}
+                ariaLabel="Markdown and Component Body"
+                minHeightClass="min-h-[300px]"
+                dataTestId="note-editor-markdown-surface"
               />
             </div>
 
@@ -1405,6 +1599,8 @@ function NoteEditorModalContent({
               }}
               errorsById={challengeValidation.errorsById}
               showValidationErrors={showChallengeErrors}
+              baselineChallenges={initialData.practiceProblems}
+              baselineResetNonce={challengeBaselineResetNonce}
             />
           </div>
         )}
@@ -1412,10 +1608,26 @@ function NoteEditorModalContent({
         {/* Preview Right Pane */}
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
+            ref={previewPaneRef}
             className={`h-full overflow-y-auto bg-canvas/40 p-4 sm:p-8 ${
               viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
             }`}
           >
+            {viewMode === 'preview' && neuralDiff.hasBaseline && (
+              <div className="mx-auto max-w-2xl mb-4 overflow-hidden rounded-xl border border-line shadow-soft">
+                <NeuralDiffToolbar
+                  hasBaseline={neuralDiff.hasBaseline}
+                  summary={neuralDiff.summary}
+                  highlightEnabled={neuralDiff.highlightEnabled}
+                  onToggleHighlight={neuralDiff.toggleHighlight}
+                  activeChangeIndex={neuralDiff.activeChangeIndex}
+                  onPreviousChange={() => navigateToChangeGroup('prev')}
+                  onNextChange={() => navigateToChangeGroup('next')}
+                  onOpenChangesView={() => setViewMode('changes')}
+                  className="border-b-0"
+                />
+              </div>
+            )}
             <div className="mx-auto max-w-2xl bg-surface rounded-2xl border border-line p-6 sm:p-8 shadow-soft">
               {/* Simulated Article Header */}
               <div className="mb-8 border-b border-line pb-6">
@@ -1462,10 +1674,25 @@ function NoteEditorModalContent({
 
               {/* Rendered Live Note Body with Error Boundary */}
               <PreviewErrorBoundary>
-                <NoteBody note={previewNote} isPreview />
+                <NoteBody note={previewNote} isPreview previewDiff={previewDiffContext} />
                 <NeuralChallengesSection challenges={previewChallenges} />
               </PreviewErrorBoundary>
             </div>
+          </div>
+        )}
+
+        {/* Dedicated Changes Comparison Tab */}
+        {viewMode === 'changes' && (
+          <div className="flex-1 min-h-0 p-3 sm:p-5 bg-canvas/40">
+            <NeuralDiffView
+              diff={neuralDiff.diff}
+              activeChangeIndex={neuralDiff.activeChangeIndex}
+              onPreviousChange={() => navigateToChangeGroup('prev')}
+              onNextChange={() => navigateToChangeGroup('next')}
+              scrollNonce={changesScrollNonce}
+              originalLabel="Original Markdown"
+              updatedLabel="Updated Markdown"
+            />
           </div>
         )}
       </div>

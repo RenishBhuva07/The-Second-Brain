@@ -10,6 +10,7 @@ import {
 } from '@/components/notes/neuralChallengesTheme';
 import { DynamicMarkdown } from '@/lib/dynamicMarkdown';
 import { isSafeLeetCodeUrl, normalizeNeuralIQ } from '@/lib/neuralChallenges';
+import type { PreviewDiffContext } from '@/lib/neuralDiff/diffTypes';
 import type { NeuralChallenge } from '@/types/content';
 
 export interface NeuralIQModalProps {
@@ -69,7 +70,13 @@ class MarkdownRenderErrorBoundary extends Component<
  * Shared safe Markdown renderer for Neural IQ in LeetCode dark theme.
  * Reused by both NeuralIQModal and NeuralChallengesEditor Preview mode.
  */
-export function NeuralIQMarkdown({ content }: { content: string }) {
+export function NeuralIQMarkdown({
+  content,
+  previewDiff,
+}: {
+  content: string;
+  previewDiff?: PreviewDiffContext;
+}) {
   return (
     <div
       style={LEETCODE_DARK_INLINE_VARS}
@@ -77,7 +84,7 @@ export function NeuralIQMarkdown({ content }: { content: string }) {
       className="neural-iq-markdown min-w-0 break-words text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px] [&_strong]:font-semibold [&_strong]:text-[#FFFFFF] [&_em]:italic [&_:not(pre)>code]:rounded [&_:not(pre)>code]:border [&_:not(pre)>code]:border-white/[0.08] [&_:not(pre)>code]:bg-[#2D2D2D] [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.875em] [&_:not(pre)>code]:text-[#F5F5F5] [&_a]:text-[#FFA116] [&_a]:underline [&_a]:underline-offset-2 [&>figure]:my-4"
     >
       <MarkdownRenderErrorBoundary rawFallback={content}>
-        <DynamicMarkdown content={content} variant="neuralIQ" />
+        <DynamicMarkdown content={content} variant="neuralIQ" previewDiff={previewDiff} />
       </MarkdownRenderErrorBoundary>
     </div>
   );

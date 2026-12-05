@@ -10,6 +10,7 @@ import {
   Circle,
   Eye,
   FileCode2,
+  GitCompareArrows,
   GripVertical,
   Link2,
   ListChecks,
@@ -18,6 +19,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  NeuralDiffEditorSurface,
+  NeuralDiffToolbar,
+  NeuralDiffView,
+  type ScrollToLineRequest,
+} from '@/components/neuralDiff';
+import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import { normalizeRoadmapLineForDiff } from '@/lib/neuralDiff';
 import {
   cloneRoadmapSections,
   getRoadmapTitleKey,
@@ -41,7 +50,7 @@ export interface RoadmapEditorModalProps {
   ) => Promise<{ ok: boolean; errorMessage: string | null }>;
 }
 
-type EditorTabMode = 'builder' | 'markdown' | 'preview';
+type EditorTabMode = 'builder' | 'markdown' | 'preview' | 'changes';
 
 interface PendingDeleteAction {
   kind: 'section' | 'topic';
@@ -96,6 +105,10 @@ function RoadmapEditorModalContent({
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const [scrollToLineRequest, setScrollToLineRequest] = useState<ScrollToLineRequest | null>(null);
+  const [changesScrollNonce, setChangesScrollNonce] = useState(0);
+  const [prevModeBeforeChanges, setPrevModeBeforeChanges] = useState<'builder' | 'markdown'>('markdown');
 
   // Drag-and-drop state
   const [dragSectionId, setDragSectionId] = useState<string | null>(null);
@@ -112,12 +125,50 @@ function RoadmapEditorModalContent({
     [markdownDraft]
   );
 
+  const baselineMarkdown = useMemo(
+    () => serializeRoadmapToMarkdown(baseSectionsRef.current),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen baseline updated only via commitBaseline on confirmed save
+    [category.slug]
+  );
+
+  const effectiveDraftForDiff = useMemo(() => {
+    if (mode === 'markdown' || (mode === 'changes' && prevModeBeforeChanges === 'markdown')) {
+      return markdownDraft;
+    }
+    return serializeRoadmapToMarkdown(sections);
+  }, [mode, prevModeBeforeChanges, markdownDraft, sections]);
+
+  const neuralDiff = useNeuralDiff({
+    initialBaseline: baselineMarkdown,
+    draft: effectiveDraftForDiff,
+    hasBaseline: initialSections.length > 0,
+    sessionKey: category.slug,
+    lineKeyNormalizer: normalizeRoadmapLineForDiff,
+  });
+
+  const navigateRoadmapChange = useCallback(
+    (dir: 'prev' | 'next') => {
+      const group =
+        dir === 'prev' ? neuralDiff.goToPreviousChange() : neuralDiff.goToNextChange();
+      if (!group) return;
+      setScrollToLineRequest((prev) => ({
+        lineIndex: group.startDraftLine,
+        changeGroupId: group.id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      setChangesScrollNonce((n) => n + 1);
+    },
+    [neuralDiff]
+  );
+
   // Effective sections depending on active mode
   const getEffectiveSections = useCallback((): {
     sections: RoadmapSection[] | null;
     error: string | null;
   } => {
-    if (mode === 'markdown') {
+    const usingMarkdownSource =
+      mode === 'markdown' || (mode === 'changes' && prevModeBeforeChanges === 'markdown');
+    if (usingMarkdownSource) {
       if (!markdownDraft.trim()) {
         return {
           sections: [],
@@ -180,7 +231,7 @@ function RoadmapEditorModalContent({
     }
 
     return { sections: cleaned, error: null };
-  }, [mode, markdownDraft, parsedMarkdown, sections]);
+  }, [mode, prevModeBeforeChanges, markdownDraft, parsedMarkdown, sections]);
 
   const isDirty = useMemo(() => {
     if (mode === 'markdown') {
@@ -218,7 +269,21 @@ function RoadmapEditorModalContent({
 
   const switchMode = (nextMode: EditorTabMode) => {
     setValidationError(null);
-    if (mode === 'markdown' && nextMode !== 'markdown') {
+    const wasMarkdownSource =
+      mode === 'markdown' || (mode === 'changes' && prevModeBeforeChanges === 'markdown');
+
+    if (nextMode === 'changes') {
+      if (mode === 'builder' || mode === 'preview') {
+        setPrevModeBeforeChanges('builder');
+        setMarkdownDraft(serializeRoadmapToMarkdown(sections));
+      } else if (mode === 'markdown') {
+        setPrevModeBeforeChanges('markdown');
+      }
+      setMode('changes');
+      return;
+    }
+
+    if (wasMarkdownSource && nextMode !== 'markdown') {
       if (markdownDraft.trim() && !parsedMarkdown.isValid) {
         setValidationError(
           parsedMarkdown.errors[0]?.message ||
@@ -230,7 +295,7 @@ function RoadmapEditorModalContent({
         ? reconcileMarkdownEditsWithExisting(sections, parsedMarkdown.sections)
         : [];
       setSections(reconciled);
-    } else if (mode !== 'markdown' && nextMode === 'markdown') {
+    } else if (!wasMarkdownSource && nextMode === 'markdown') {
       setMarkdownDraft(serializeRoadmapToMarkdown(sections));
     }
     setMode(nextMode);
@@ -497,6 +562,8 @@ function RoadmapEditorModalContent({
     try {
       const res = await onSave(resolved, baseSectionsRef.current);
       if (res.ok) {
+        baseSectionsRef.current = cloneRoadmapSections(resolved);
+        neuralDiff.commitBaseline(serializeRoadmapToMarkdown(resolved));
         onClose();
       } else {
         setValidationError(res.errorMessage || 'Failed to save roadmap.');
@@ -567,15 +634,21 @@ function RoadmapEditorModalContent({
                   { id: 'builder', label: 'Builder', Icon: ListChecks },
                   { id: 'markdown', label: 'Markdown', Icon: FileCode2 },
                   { id: 'preview', label: 'Preview', Icon: Eye },
+                  { id: 'changes', label: 'Changes', Icon: GitCompareArrows },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const active = mode === id;
+                const badgeCount =
+                  id === 'changes' && neuralDiff.hasBaseline
+                    ? neuralDiff.summary.totalChangeGroups
+                    : 0;
                 return (
                   <button
                     key={id}
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    data-testid={`roadmap-tab-${id}`}
                     onClick={() => switchMode(id)}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
                       active
@@ -585,6 +658,11 @@ function RoadmapEditorModalContent({
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{label}</span>
+                    {badgeCount > 0 && (
+                      <span className="rounded-full bg-accent/15 px-1.5 font-mono text-[10px] font-bold text-accent">
+                        {badgeCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1009,22 +1087,74 @@ function RoadmapEditorModalContent({
                     ` (+${parsedMarkdown.warnings.length - 1} more)`}
                 </div>
               )}
-              <textarea
+              {neuralDiff.hasBaseline && (
+                <div className="overflow-hidden rounded-xl border border-line">
+                  <NeuralDiffToolbar
+                    hasBaseline={neuralDiff.hasBaseline}
+                    summary={neuralDiff.summary}
+                    highlightEnabled={neuralDiff.highlightEnabled}
+                    onToggleHighlight={neuralDiff.toggleHighlight}
+                    activeChangeIndex={neuralDiff.activeChangeIndex}
+                    onPreviousChange={() => navigateRoadmapChange('prev')}
+                    onNextChange={() => navigateRoadmapChange('next')}
+                    onOpenChangesView={() => switchMode('changes')}
+                    className="border-b-0"
+                  />
+                </div>
+              )}
+              <NeuralDiffEditorSurface
+                textareaRef={markdownTextareaRef}
                 value={markdownDraft}
-                onChange={(e) => {
-                  setMarkdownDraft(e.target.value);
+                onChange={(nextValue) => {
+                  setMarkdownDraft(nextValue);
                   setValidationError(null);
                 }}
-                aria-label="Bulk Markdown roadmap editor"
-                spellCheck={false}
+                diff={neuralDiff.diff}
+                highlightEnabled={neuralDiff.highlightEnabled}
+                activeChangeGroupId={
+                  neuralDiff.changeGroups[neuralDiff.activeChangeIndex]?.id ?? null
+                }
+                scrollToLineRequest={scrollToLineRequest}
+                ariaLabel="Bulk Markdown roadmap editor"
                 placeholder={`## 1. Fundamentals\n\n- [ ] First Topic\n- [ ] Second Topic`}
-                className="scrollbar-thin min-h-[320px] flex-1 resize-none rounded-xl border border-line bg-canvas p-4 font-mono text-xs leading-relaxed text-ink outline-none focus:border-accent sm:text-[13px]"
+                minHeightClass="min-h-[320px]"
+                textSizeClass="text-xs leading-relaxed sm:text-[13px]"
+                dataTestId="roadmap-markdown-diff-surface"
+              />
+            </div>
+          )}
+
+          {mode === 'changes' && (
+            <div className="h-[460px] min-h-[360px]">
+              <NeuralDiffView
+                diff={neuralDiff.diff}
+                activeChangeIndex={neuralDiff.activeChangeIndex}
+                onPreviousChange={() => navigateRoadmapChange('prev')}
+                onNextChange={() => navigateRoadmapChange('next')}
+                scrollNonce={changesScrollNonce}
+                originalLabel="Saved Roadmap Markdown"
+                updatedLabel="Updated Roadmap Markdown"
               />
             </div>
           )}
 
           {mode === 'preview' && (
             <div className="space-y-3">
+              {neuralDiff.hasBaseline && (
+                <div className="overflow-hidden rounded-xl border border-line">
+                  <NeuralDiffToolbar
+                    hasBaseline={neuralDiff.hasBaseline}
+                    summary={neuralDiff.summary}
+                    highlightEnabled={neuralDiff.highlightEnabled}
+                    onToggleHighlight={neuralDiff.toggleHighlight}
+                    activeChangeIndex={neuralDiff.activeChangeIndex}
+                    onPreviousChange={() => navigateRoadmapChange('prev')}
+                    onNextChange={() => navigateRoadmapChange('next')}
+                    onOpenChangesView={() => switchMode('changes')}
+                    className="border-b-0"
+                  />
+                </div>
+              )}
               {previewSections.length === 0 ? (
                 <p className="py-12 text-center text-sm text-muted">
                   No sections or topics to preview yet.
@@ -1032,9 +1162,40 @@ function RoadmapEditorModalContent({
               ) : (
                 previewSections.map((section, sIdx) => {
                   const doneCount = section.topics.filter((t) => t.completed).length;
+                  const baseSection = baseSectionsRef.current.find(
+                    (b) =>
+                      b.id === section.id ||
+                      getRoadmapTitleKey(b.title) === getRoadmapTitleKey(section.title)
+                  );
+                  const isSectionAdded = neuralDiff.isHighlightingActive && !baseSection;
+                  const isSectionTitleModified =
+                    neuralDiff.isHighlightingActive &&
+                    Boolean(baseSection) &&
+                    baseSection!.title !== section.title;
+
                   return (
                     <div
                       key={section.id}
+                      data-nd-status={
+                        isSectionAdded
+                          ? 'added'
+                          : isSectionTitleModified
+                            ? 'modified'
+                            : undefined
+                      }
+                      style={
+                        isSectionAdded
+                          ? {
+                              backgroundColor: 'rgb(var(--nd-added-bg))',
+                              boxShadow: 'inset 3px 0 0 rgb(var(--nd-added-gutter))',
+                            }
+                          : isSectionTitleModified
+                            ? {
+                                backgroundColor: 'rgb(var(--nd-modified-bg))',
+                                boxShadow: 'inset 3px 0 0 rgb(var(--nd-modified-gutter))',
+                              }
+                            : undefined
+                      }
                       className="rounded-2xl border border-line bg-canvas/50 p-4"
                     >
                       <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -1049,27 +1210,64 @@ function RoadmapEditorModalContent({
                         </span>
                       </div>
                       <ul className="space-y-1.5">
-                        {section.topics.map((topic) => (
-                          <li
-                            key={topic.id}
-                            className="flex items-center gap-2 text-xs text-ink sm:text-sm"
-                          >
-                            {topic.completed ? (
-                              <CheckCircle2
-                                className="h-4 w-4 shrink-0 text-emerald-500"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Circle
-                                className="h-4 w-4 shrink-0 text-muted"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className={topic.completed ? 'text-muted' : 'text-ink'}>
-                              {topic.title}
-                            </span>
-                          </li>
-                        ))}
+                        {section.topics.map((topic) => {
+                          const baseTopic = baseSection?.topics.find(
+                            (bt) =>
+                              bt.id === topic.id ||
+                              getRoadmapTitleKey(bt.title) === getRoadmapTitleKey(topic.title)
+                          );
+                          const isTopicAdded =
+                            neuralDiff.isHighlightingActive && !baseTopic && !isSectionAdded;
+                          const isTopicModified =
+                            neuralDiff.isHighlightingActive &&
+                            Boolean(baseTopic) &&
+                            (baseTopic!.title !== topic.title ||
+                              baseTopic!.completed !== topic.completed);
+
+                          return (
+                            <li
+                              key={topic.id}
+                              data-nd-status={
+                                isTopicAdded
+                                  ? 'added'
+                                  : isTopicModified
+                                    ? 'modified'
+                                    : undefined
+                              }
+                              style={
+                                isTopicAdded
+                                  ? {
+                                      backgroundColor: 'rgb(var(--nd-added-bg))',
+                                      borderLeft: '2px solid rgb(var(--nd-added-gutter))',
+                                    }
+                                  : isTopicModified
+                                    ? {
+                                        backgroundColor: 'rgb(var(--nd-modified-bg))',
+                                        borderLeft: '2px solid rgb(var(--nd-modified-gutter))',
+                                      }
+                                    : undefined
+                              }
+                              className={`flex items-center gap-2 rounded-md text-xs text-ink sm:text-sm ${
+                                isTopicAdded || isTopicModified ? 'px-2 py-0.5' : ''
+                              }`}
+                            >
+                              {topic.completed ? (
+                                <CheckCircle2
+                                  className="h-4 w-4 shrink-0 text-emerald-500"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Circle
+                                  className="h-4 w-4 shrink-0 text-muted"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className={topic.completed ? 'text-muted' : 'text-ink'}>
+                                {topic.title}
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
                   );

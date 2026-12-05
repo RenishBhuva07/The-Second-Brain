@@ -61,6 +61,19 @@
   --nb-page-opacity-mobile: 0.095;
   --nb-hero-opacity: 0.18;
   --nb-hero-opacity-mobile: 0.13;
+  /* Neural Diff semantic tokens (Light) */
+  --nd-added-bg: 16 185 129 / 0.11;
+  --nd-added-word-bg: 16 185 129 / 0.25;
+  --nd-added-gutter: 5 150 105;
+  --nd-added-text: 4 120 87;
+  --nd-modified-bg: 59 130 246 / 0.10;
+  --nd-modified-word-bg: 59 130 246 / 0.26;
+  --nd-modified-gutter: 37 99 235;
+  --nd-modified-text: 29 78 216;
+  --nd-deleted-bg: 239 68 68 / 0.10;
+  --nd-deleted-word-bg: 239 68 68 / 0.26;
+  --nd-deleted-gutter: 220 38 38;
+  --nd-deleted-text: 185 28 28;
   color-scheme: light;
 }
 
@@ -91,6 +104,19 @@
   --nb-page-opacity-mobile: 0.12;
   --nb-hero-opacity: 0.22;
   --nb-hero-opacity-mobile: 0.16;
+  /* Neural Diff semantic tokens (Dark) */
+  --nd-added-bg: 16 185 129 / 0.14;
+  --nd-added-word-bg: 16 185 129 / 0.32;
+  --nd-added-gutter: 52 211 153;
+  --nd-added-text: 110 231 183;
+  --nd-modified-bg: 59 130 246 / 0.14;
+  --nd-modified-word-bg: 59 130 246 / 0.34;
+  --nd-modified-gutter: 96 165 250;
+  --nd-modified-text: 147 197 253;
+  --nd-deleted-bg: 239 68 68 / 0.14;
+  --nd-deleted-word-bg: 239 68 68 / 0.32;
+  --nd-deleted-gutter: 248 113 113;
+  --nd-deleted-text: 252 165 165;
   color-scheme: dark;
 }
 
@@ -122,6 +148,19 @@
   --nb-page-opacity-mobile: 0.10;
   --nb-hero-opacity: 0.185;
   --nb-hero-opacity-mobile: 0.135;
+  /* Neural Diff semantic tokens (Arctic Light) */
+  --nd-added-bg: 16 185 129 / 0.11;
+  --nd-added-word-bg: 16 185 129 / 0.25;
+  --nd-added-gutter: 5 150 105;
+  --nd-added-text: 4 120 87;
+  --nd-modified-bg: 37 99 235 / 0.10;
+  --nd-modified-word-bg: 37 99 235 / 0.24;
+  --nd-modified-gutter: 37 99 235;
+  --nd-modified-text: 29 78 216;
+  --nd-deleted-bg: 220 38 38 / 0.10;
+  --nd-deleted-word-bg: 220 38 38 / 0.24;
+  --nd-deleted-gutter: 220 38 38;
+  --nd-deleted-text: 185 28 28;
   color-scheme: light;
 }
 
@@ -152,6 +191,19 @@
   --nb-page-opacity-mobile: 0.125;
   --nb-hero-opacity: 0.225;
   --nb-hero-opacity-mobile: 0.165;
+  /* Neural Diff semantic tokens (Arctic Dark) */
+  --nd-added-bg: 16 185 129 / 0.15;
+  --nd-added-word-bg: 16 185 129 / 0.34;
+  --nd-added-gutter: 52 211 153;
+  --nd-added-text: 110 231 183;
+  --nd-modified-bg: 56 189 248 / 0.14;
+  --nd-modified-word-bg: 59 130 246 / 0.34;
+  --nd-modified-gutter: 96 165 250;
+  --nd-modified-text: 147 197 253;
+  --nd-deleted-bg: 239 68 68 / 0.15;
+  --nd-deleted-word-bg: 239 68 68 / 0.34;
+  --nd-deleted-gutter: 248 113 113;
+  --nd-deleted-text: 252 165 165;
   color-scheme: dark;
 }
 
@@ -576,4 +628,74 @@
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Neural Diff presentation utilities */
+.nd-line-added {
+  background-color: rgb(var(--nd-added-bg));
+}
+
+.nd-line-modified {
+  background-color: rgb(var(--nd-modified-bg));
+}
+
+.nd-line-deleted {
+  background-color: rgb(var(--nd-deleted-bg));
+}
+
+.nd-word-added {
+  background-color: rgb(var(--nd-added-word-bg));
+  border-radius: 3px;
+}
+
+.nd-word-modified {
+  background-color: rgb(var(--nd-modified-word-bg));
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 rgb(var(--nd-modified-gutter) / 0.55);
+}
+
+.nd-word-deleted {
+  background-color: rgb(var(--nd-deleted-word-bg));
+  border-radius: 3px;
+  text-decoration: line-through;
+  text-decoration-color: rgb(var(--nd-deleted-gutter) / 0.75);
+}
+
+.nd-preview-block {
+  position: relative;
+  border-radius: 0.75rem;
+  transition: background-color 180ms ease;
+}
+
+.nd-preview-block[data-nd-status="added"] {
+  background-color: rgb(var(--nd-added-bg));
+  box-shadow: inset 3px 0 0 rgb(var(--nd-added-gutter));
+  padding-left: 0.875rem;
+  padding-right: 0.5rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+.nd-preview-block[data-nd-status="modified"] {
+  background-color: rgb(var(--nd-modified-bg));
+  box-shadow: inset 3px 0 0 rgb(var(--nd-modified-gutter));
+  padding-left: 0.875rem;
+  padding-right: 0.5rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+.nd-preview-word {
+  background-color: rgb(var(--nd-modified-word-bg));
+  color: inherit;
+  border-radius: 0.25rem;
+  padding: 0 0.15em;
+  box-shadow: inset 0 -1px 0 rgb(var(--nd-modified-gutter) / 0.55);
+}
+
+.nd-preview-word-added {
+  background-color: rgb(var(--nd-added-word-bg));
+  color: inherit;
+  border-radius: 0.25rem;
+  padding: 0 0.15em;
 }

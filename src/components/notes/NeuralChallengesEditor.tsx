@@ -11,6 +11,7 @@ import {
   Eye,
   FileCode2,
   FileText,
+  GitCompareArrows,
   Italic,
   List,
   Pencil,
@@ -20,6 +21,14 @@ import {
 } from 'lucide-react';
 import { LeetCodeIcon } from '@/components/icons/LeetCodeIcon';
 import { NeuralIQMarkdown } from '@/components/notes/NeuralIQModal';
+import {
+  NeuralDiffEditorSurface,
+  NeuralDiffToolbar,
+  NeuralDiffView,
+  type ScrollToLineRequest,
+} from '@/components/neuralDiff';
+import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import { computeNeuralDiff } from '@/lib/neuralDiff';
 import { applyMarkdownFormat, type MarkdownFormatAction } from '@/lib/editorHistory';
 import {
   hasNeuralIQContent,
@@ -29,13 +38,15 @@ import {
   type NeuralChallengeDraft,
   type NeuralChallengeDraftError,
 } from '@/lib/neuralChallenges';
-import type { NeuralChallengeDifficulty } from '@/types/content';
+import type { NeuralChallenge, NeuralChallengeDifficulty } from '@/types/content';
 
 export interface NeuralChallengesEditorProps {
   drafts: NeuralChallengeDraft[];
   onChange: (nextDrafts: NeuralChallengeDraft[]) => void;
   errorsById: Record<string, NeuralChallengeDraftError>;
   showValidationErrors: boolean;
+  baselineChallenges?: NeuralChallenge[];
+  baselineResetNonce?: number;
 }
 
 const NEURAL_IQ_PLACEHOLDER =
@@ -67,21 +78,69 @@ const DIFFICULTY_OPTIONS: Array<{
 ];
 
 function ChallengeNeuralIQSubsection({
+  challengeId,
   challengeIndex,
   value,
+  baselineValue,
   onChangeValue,
 }: {
+  challengeId: string;
   challengeIndex: number;
   value: string;
+  baselineValue: string | null;
   onChangeValue: (nextValue: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [mode, setMode] = useState<'edit' | 'preview' | 'changes'>('edit');
   const [showTemplateConfirm, setShowTemplateConfirm] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [scrollToLineRequest, setScrollToLineRequest] = useState<ScrollToLineRequest | null>(null);
+  const [changesScrollNonce, setChangesScrollNonce] = useState(0);
 
   const hasContent = hasNeuralIQContent(value);
+  const hasBaseline = baselineValue !== null && hasNeuralIQContent(baselineValue);
   const normalizedPreview = useMemo(() => normalizeNeuralIQ(value) ?? '', [value]);
+
+  const neuralDiff = useNeuralDiff({
+    initialBaseline: baselineValue,
+    draft: value,
+    hasBaseline,
+    sessionKey: challengeId,
+  });
+
+  const previewDiffContext = useMemo(() => {
+    if (!neuralDiff.isHighlightingActive) return undefined;
+    const previewDiff =
+      normalizedPreview === value
+        ? neuralDiff.diff
+        : computeNeuralDiff(neuralDiff.baseline, normalizedPreview, {
+            hasBaseline: neuralDiff.hasBaseline,
+          });
+    if (!previewDiff.summary.hasChanges) return undefined;
+    return {
+      enabled: true,
+      diff: previewDiff,
+    };
+  }, [
+    neuralDiff.isHighlightingActive,
+    neuralDiff.diff,
+    neuralDiff.baseline,
+    neuralDiff.hasBaseline,
+    normalizedPreview,
+    value,
+  ]);
+
+  const navigateChange = (dir: 'prev' | 'next') => {
+    const group =
+      dir === 'prev' ? neuralDiff.goToPreviousChange() : neuralDiff.goToNextChange();
+    if (!group) return;
+    setScrollToLineRequest((prev) => ({
+      lineIndex: group.startDraftLine,
+      changeGroupId: group.id,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    setChangesScrollNonce((n) => n + 1);
+  };
 
   const applyFormat = (action: MarkdownFormatAction) => {
     const textarea = textareaRef.current;
@@ -195,12 +254,46 @@ function ChallengeNeuralIQSubsection({
               <Eye className="h-3 w-3" aria-hidden="true" />
               Preview
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'changes'}
+              onClick={() => setMode('changes')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                mode === 'changes'
+                  ? 'bg-surface text-ink shadow-sm'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <GitCompareArrows className="h-3 w-3" aria-hidden="true" />
+              Changes
+              {neuralDiff.hasBaseline && neuralDiff.summary.totalChangeGroups > 0 && (
+                <span className="rounded-full bg-accent/15 px-1 font-mono text-[9px] font-bold text-accent">
+                  {neuralDiff.summary.totalChangeGroups}
+                </span>
+              )}
+            </button>
           </div>
         )}
       </div>
 
       {expanded && (
         <div className="mt-3 border-t border-line/60 pt-3">
+          {neuralDiff.hasBaseline && mode !== 'changes' && (
+            <NeuralDiffToolbar
+              hasBaseline={neuralDiff.hasBaseline}
+              summary={neuralDiff.summary}
+              highlightEnabled={neuralDiff.highlightEnabled}
+              onToggleHighlight={neuralDiff.toggleHighlight}
+              activeChangeIndex={neuralDiff.activeChangeIndex}
+              onPreviousChange={() => navigateChange('prev')}
+              onNextChange={() => navigateChange('next')}
+              onOpenChangesView={() => setMode('changes')}
+              compact
+              className="mb-2.5 rounded-lg border"
+            />
+          )}
+
           {mode === 'edit' ? (
             <>
               {/* Compact Markdown Formatting Toolbar */}
@@ -333,32 +426,53 @@ function ChallengeNeuralIQSubsection({
                 </div>
               )}
 
-              <textarea
-                ref={textareaRef}
+              <NeuralDiffEditorSurface
+                textareaRef={textareaRef}
                 rows={9}
                 value={value}
-                onChange={(e) => {
-                  onChangeValue(e.target.value);
+                onChange={(nextValue) => {
+                  onChangeValue(nextValue);
                   if (showTemplateConfirm) setShowTemplateConfirm(false);
                 }}
+                diff={neuralDiff.diff}
+                highlightEnabled={neuralDiff.highlightEnabled}
+                activeChangeGroupId={
+                  neuralDiff.changeGroups[neuralDiff.activeChangeIndex]?.id ?? null
+                }
+                scrollToLineRequest={scrollToLineRequest}
                 placeholder={NEURAL_IQ_PLACEHOLDER}
-                aria-label={`Challenge ${challengeIndex + 1} Neural IQ Markdown`}
-                spellCheck={false}
-                className="min-h-[210px] w-full resize-y rounded-lg border border-line bg-canvas p-3 font-mono text-xs leading-relaxed text-ink outline-none transition focus:border-accent"
+                ariaLabel={`Challenge ${challengeIndex + 1} Neural IQ Markdown`}
+                minHeightClass="min-h-[210px]"
+                paddingClass="py-3 pr-3"
+                inactivePaddingClass="p-3"
+                dataTestId={`challenge-neural-iq-surface-${challengeIndex}`}
               />
             </>
-          ) : (
+          ) : mode === 'preview' ? (
             <div
               data-testid={`challenge-neural-iq-preview-${challengeIndex}`}
               className="scrollbar-thin max-h-[340px] overflow-y-auto rounded-xl border border-[#FFA116]/25 bg-[#202020] p-4 text-[#F5F5F5]"
             >
               {normalizedPreview ? (
-                <NeuralIQMarkdown content={normalizedPreview} />
+                <NeuralIQMarkdown content={normalizedPreview} previewDiff={previewDiffContext} />
               ) : (
                 <p className="py-6 text-center text-xs text-[#A3A3A3]">
                   Nothing to preview yet. Switch to Edit to write or paste Markdown.
                 </p>
               )}
+            </div>
+          ) : (
+            <div className="max-h-[360px] overflow-hidden">
+              <NeuralDiffView
+                diff={neuralDiff.diff}
+                activeChangeIndex={neuralDiff.activeChangeIndex}
+                onPreviousChange={() => navigateChange('prev')}
+                onNextChange={() => navigateChange('next')}
+                scrollNonce={changesScrollNonce}
+                originalLabel="Saved Neural IQ"
+                updatedLabel="Updated Neural IQ"
+                className="max-h-[360px]"
+              />
             </div>
           )}
         </div>
@@ -372,9 +486,19 @@ export function NeuralChallengesEditor({
   onChange,
   errorsById,
   showValidationErrors,
+  baselineChallenges = [],
+  baselineResetNonce = 0,
 }: NeuralChallengesEditorProps) {
   const [expanded, setExpanded] = useState(drafts.length > 0);
   const [touchedIds, setTouchedIds] = useState<Record<string, boolean>>({});
+
+  const baselineByUrl = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ch of baselineChallenges) {
+      map.set(ch.url, ch.neuralIQ ?? '');
+    }
+    return map;
+  }, [baselineChallenges]);
 
   // Compute live duplicate normalized URLs across drafts for immediate feedback
   const duplicateNormalizedUrls = useMemo(() => {
@@ -686,8 +810,17 @@ export function NeuralChallengesEditor({
 
                   {/* Fourth row: Collapsible Neural IQ Markdown editor */}
                   <ChallengeNeuralIQSubsection
+                    challengeId={`${draft.id}-${baselineResetNonce}`}
                     challengeIndex={index}
                     value={draft.neuralIQ ?? ''}
+                    baselineValue={
+                      parsed.valid && baselineByUrl.has(parsed.normalizedUrl)
+                        ? (baselineByUrl.get(parsed.normalizedUrl) ?? '')
+                        : baselineChallenges[index]?.neuralIQ !== undefined &&
+                            draft.id.startsWith('existing-')
+                          ? (baselineChallenges[index]?.neuralIQ ?? '')
+                          : null
+                    }
                     onChangeValue={(nextValue) =>
                       updateDraft(draft.id, { neuralIQ: nextValue })
                     }

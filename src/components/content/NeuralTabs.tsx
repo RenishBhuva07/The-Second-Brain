@@ -36,6 +36,7 @@ export interface NeuralTabsRenderItem {
   headingIds?: string[];
   content?: ReactNode;
   renderContent?: () => ReactNode;
+  diffStatus?: 'unchanged' | 'added' | 'modified';
 }
 
 export interface NeuralTabsProps {
@@ -281,7 +282,22 @@ export function NeuralTabs({
                     : 'font-medium text-muted hover:text-ink'
                 }`}
               >
-                <span className="relative z-10">{item.label}</span>
+                <span className="relative z-10 inline-flex items-center gap-1.5">
+                  {item.label}
+                  {item.diffStatus && item.diffStatus !== 'unchanged' && (
+                    <span
+                      aria-label={item.diffStatus === 'added' ? 'Tab added' : 'Tab modified'}
+                      title={item.diffStatus === 'added' ? 'Added content in tab' : 'Modified content in tab'}
+                      className="inline-block h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor:
+                          item.diffStatus === 'added'
+                            ? 'rgb(var(--nd-added-gutter))'
+                            : 'rgb(var(--nd-modified-gutter))',
+                      }}
+                    />
+                  )}
+                </span>
                 {isActive && (
                   <motion.span
                     layoutId={indicatorId}
