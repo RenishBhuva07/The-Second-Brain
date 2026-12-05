@@ -58,6 +58,14 @@ import {
   resetReadingProgressCache,
 } from "../src/lib/readingProgress.ts";
 import { NoteRenderContext } from "../src/components/content/NoteRenderContext.tsx";
+import { computeNeuralDiff } from "../src/lib/neuralDiff/diffEngine.ts";
+import {
+  NeuralDiffEditorSurface,
+  NeuralDiffToolbar,
+  NeuralDiffView,
+} from "../src/components/neuralDiff/index.ts";
+import { NoteEditorModal } from "../src/components/notes/NoteEditorModal.tsx";
+import { RoadmapEditorModal } from "../src/components/roadmap/RoadmapEditorModal.tsx";
 import type { ContentBlock } from "../src/types/structuredContent.ts";
 import type { Note } from "../src/types/content.ts";
 
@@ -3772,4 +3780,192 @@ test("28. Neural Roadmap UI: CategoryPageTabs placement, All Notes default, empt
   assert.ok(populatedHtml.includes("1/3 completed"));
   assert.ok(populatedHtml.includes("View Note"));
   assert.ok(populatedHtml.includes("Note unavailable"));
+});
+
+test("Neural Diff: Live Preview source mapping, non-destructive editor surface, Changes view, and Neural IQ integration", () => {
+  const original = `# Bubble Sort
+
+Bubble Sort is a comparison-based sorting algorithm.
+
+## Configuration
+
+- Compare adjacent elements.
+- Swap elements when they are in the wrong order.
+
+## Time Complexity
+
+- Best Case: O(n²)
+- Average Case: O(n²)
+- Worst Case: O(n²)
+
+| Case | Complexity |
+| --- | --- |
+| Best | O(n²) |
+
+\`\`\`ts
+const x = 1;
+\`\`\`
+
+<Callout type="tip" title="Note">
+Original callout text.
+</Callout>
+
+<NeuralTabs>
+<TabItem id="tab1" label="Approach">
+Original tab line.
+</TabItem>
+</NeuralTabs>`;
+
+  const updated = `# Bubble Sort
+
+Bubble Sort is a comparison-based sorting algorithm.
+
+## Configuration
+
+- Compare adjacent elements.
+- Swap elements when they are in the wrong order.
+- Repeat until the array is sorted.
+- Stop early if no swaps occur.
+
+## Time Complexity
+
+- Best Case: O(n) with early termination
+- Average Case: O(n²)
+- Worst Case: O(n²)
+
+| Case | Complexity |
+| --- | --- |
+| Best | O(n) |
+
+\`\`\`ts
+const x = 2;
+const y = 3;
+\`\`\`
+
+<Callout type="tip" title="Note">
+Updated callout text.
+</Callout>
+
+<NeuralTabs>
+<TabItem id="tab1" label="Approach">
+Updated tab line.
+</TabItem>
+</NeuralTabs>
+
+## Space Complexity
+
+- Auxiliary Space: O(1)`;
+
+  const diff = computeNeuralDiff(original, updated);
+  assert.ok(diff.summary.hasChanges);
+
+  // 1. Live Preview renders added & modified markers + word highlights without deleting DOM text
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, {
+      content: updated,
+      previewDiff: { enabled: true, diff },
+    }),
+  );
+  assert.ok(previewHtml.includes('data-nd-status="added"'));
+  assert.ok(previewHtml.includes('data-nd-status="modified"'));
+  assert.ok(previewHtml.includes('data-nd-preview-word="true"'));
+  assert.ok(previewHtml.includes('data-nd-code-line="modified"'));
+  assert.ok(previewHtml.includes('data-nd-code-line="added"'));
+  assert.ok(previewHtml.includes("with early termination"));
+
+  // 2. Normal reading view (no previewDiff) has zero diff markers
+  const readingHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: updated }),
+  );
+  assert.equal(readingHtml.includes("data-nd-status"), false);
+  assert.equal(readingHtml.includes("data-nd-preview-word"), false);
+
+  // 3. Non-destructive editor surface preserves exact raw Markdown in <textarea>
+  const surfaceHtml = renderToStaticMarkup(
+    React.createElement(NeuralDiffEditorSurface, {
+      value: updated,
+      onChange: () => {},
+      diff,
+      highlightEnabled: true,
+    }),
+  );
+  assert.ok(surfaceHtml.includes('data-nd-highlighting="active"'));
+  assert.ok(surfaceHtml.includes('data-nd-line-kind="added"'));
+  assert.ok(surfaceHtml.includes('data-nd-line-kind="modified"'));
+  assert.ok(surfaceHtml.includes("nd-word-modified"));
+
+  // 4. Disabled highlighting removes diff decoration layer
+  const disabledSurfaceHtml = renderToStaticMarkup(
+    React.createElement(NeuralDiffEditorSurface, {
+      value: updated,
+      onChange: () => {},
+      diff,
+      highlightEnabled: false,
+    }),
+  );
+  assert.ok(disabledSurfaceHtml.includes('data-nd-highlighting="inactive"'));
+  assert.equal(disabledSurfaceHtml.includes("nd-line-added"), false);
+
+  // 5. Toolbar and Changes View render summary, navigation, and diff rows
+  const toolbarHtml = renderToStaticMarkup(
+    React.createElement(NeuralDiffToolbar, {
+      hasBaseline: true,
+      summary: diff.summary,
+      highlightEnabled: true,
+      onToggleHighlight: () => {},
+      activeChangeIndex: 0,
+      onPreviousChange: () => {},
+      onNextChange: () => {},
+    }),
+  );
+  assert.ok(toolbarHtml.includes("Neural Diff"));
+  assert.ok(toolbarHtml.includes("Highlight Changes"));
+  assert.ok(toolbarHtml.includes("1 of"));
+
+  const diffViewHtml = renderToStaticMarkup(
+    React.createElement(NeuralDiffView, {
+      diff,
+      activeChangeIndex: 0,
+      onPreviousChange: () => {},
+      onNextChange: () => {},
+    }),
+  );
+  assert.ok(diffViewHtml.includes('data-testid="neural-diff-view"'));
+  assert.ok(diffViewHtml.includes('data-nd-unified-kind="modified-old"'));
+  assert.ok(diffViewHtml.includes('data-nd-unified-kind="modified-new"'));
+  assert.ok(diffViewHtml.includes('data-nd-unified-kind="added"'));
+  assert.ok(diffViewHtml.includes("Show Changes Only"));
+
+  // 6. Neural IQ Markdown preview supports diff highlighting cleanly
+  const iqBase = "## Intuition\n- Use hash map.";
+  const iqDraft = "## Intuition\n- Use hash map in O(n) time.";
+  const iqDiff = computeNeuralDiff(iqBase, iqDraft);
+  const iqHtml = renderToStaticMarkup(
+    React.createElement(NeuralIQModalContent, {
+      challenge: {
+        problemNumber: 1,
+        title: "Two Sum",
+        difficulty: "easy",
+        url: "https://leetcode.com/problems/two-sum/",
+        neuralIQ: iqDraft,
+      },
+      onClose: () => {},
+    }),
+  );
+  assert.ok(iqHtml.includes("Two Sum"));
+  assert.equal(iqHtml.includes("data-nd-status"), false);
+
+  const iqPreviewDiffHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, {
+      content: iqDraft,
+      variant: "neuralIQ",
+      previewDiff: { enabled: true, diff: iqDiff },
+    }),
+  );
+  assert.ok(iqPreviewDiffHtml.includes('data-nd-status="modified"'));
+  assert.ok(iqPreviewDiffHtml.includes('data-nd-preview-word="true"'));
+
+  // 7. Verify NoteEditorModal and RoadmapEditorModal bundle cleanly without SSR issues
+  assert.equal(typeof NoteEditorModal, "function");
+  assert.equal(typeof RoadmapEditorModal, "function");
 });

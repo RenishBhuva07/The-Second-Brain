@@ -1,6 +1,13 @@
 import { Component, type ReactNode } from 'react';
 import { mdxComponents } from '../components/content/MdxComponents.tsx';
 import { NeuralTabs, type NeuralTabsRenderItem } from '../components/content/NeuralTabs.tsx';
+import { DiffPreviewBlock } from '../components/neuralDiff/DiffPreviewBlock.tsx';
+import type { PreviewDiffContext } from './neuralDiff/diffTypes.ts';
+import {
+  classifyPreviewRange,
+  computeCleanedLineOffset,
+  renderInlineWithDiff,
+} from './neuralDiff/previewDiffMapper.tsx';
 import { scanNeuralTabsFromLines } from './neuralTabs.ts';
 import { parsePropsString, sanitizeUrl } from './propParser.ts';
 import { createHeadingIdGenerator } from './text.ts';
@@ -76,6 +83,10 @@ class ComponentErrorBoundary extends Component<
 
 export { decodeHtmlEntities, renderInline } from './inlineRenderer.tsx';
 import { renderInline } from './inlineRenderer.tsx';
+
+function normalizeFirstLine(body: string): string {
+  return body.trim().split(/\r?\n/)[0]?.trim() ?? '';
+}
 
 function collectHeadingIdsInMarkdown(
   markdown: string,
@@ -175,6 +186,7 @@ function isBlockStartLine(trimmed: string, allowComponents = true): boolean {
 
 interface ParsedListItem {
   text: string;
+  lineIndex: number;
   children: ParsedListNode[];
 }
 
@@ -233,7 +245,7 @@ function parseMarkdownList(
         break;
       }
 
-      items.push({ text: match[3].trim(), children: [] });
+      items.push({ text: match[3].trim(), lineIndex: i, children: [] });
       i++;
       continue;
     }
@@ -266,7 +278,9 @@ function renderParsedList(
   node: ParsedListNode,
   key: string | number,
   isNeuralIQ: boolean,
-  depth = 0
+  depth = 0,
+  previewDiff?: PreviewDiffContext,
+  lineOffset = 0
 ): ReactNode {
   const Tag = node.ordered ? 'ol' : 'ul';
   const listClass = isNeuralIQ
@@ -277,20 +291,65 @@ function renderParsedList(
         node.ordered ? 'list-decimal' : 'list-disc'
       } space-y-1.5 pl-6 text-muted`;
 
+  const activeDiff = previewDiff?.enabled ? previewDiff.diff : undefined;
+
   return (
     <Tag key={key} className={listClass}>
-      {node.items.map((item, idx) => (
-        <li key={idx} className="leading-relaxed">
-          {item.text.includes('\n') ? (
-            <span className="whitespace-pre-wrap">{renderInline(item.text)}</span>
-          ) : (
-            renderInline(item.text)
-          )}
-          {item.children.map((child, childIdx) =>
-            renderParsedList(child, `${idx}-${childIdx}`, isNeuralIQ, depth + 1)
-          )}
-        </li>
-      ))}
+      {node.items.map((item, idx) => {
+        const cls = activeDiff
+          ? classifyPreviewRange(activeDiff, item.lineIndex, item.lineIndex, lineOffset)
+          : null;
+        const status = cls?.status ?? 'unchanged';
+        const oldRaw = cls?.annotations[0]?.originalText;
+        const oldItemText =
+          status === 'modified' && oldRaw
+            ? oldRaw.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').trim()
+            : null;
+        const renderedText = item.text.includes('\n') ? (
+          <span className="whitespace-pre-wrap">
+            {oldItemText ? renderInlineWithDiff(item.text, oldItemText) : renderInline(item.text)}
+          </span>
+        ) : oldItemText ? (
+          renderInlineWithDiff(item.text, oldItemText)
+        ) : (
+          renderInline(item.text)
+        );
+
+        const itemDiffClass =
+          status === 'added'
+            ? 'nd-line-added rounded-md px-2 py-0.5 border-l-2'
+            : status === 'modified'
+              ? 'nd-line-modified rounded-md px-2 py-0.5 border-l-2'
+              : '';
+        const itemDiffStyle =
+          status === 'added'
+            ? { borderColor: 'rgb(var(--nd-added-gutter))' }
+            : status === 'modified'
+              ? { borderColor: 'rgb(var(--nd-modified-gutter))' }
+              : undefined;
+
+        return (
+          <li
+            key={idx}
+            data-nd-status={status !== 'unchanged' ? status : undefined}
+            data-nd-change-group={status !== 'unchanged' ? (cls?.changeGroupId ?? undefined) : undefined}
+            style={itemDiffStyle}
+            className={`leading-relaxed ${itemDiffClass}`}
+          >
+            {renderedText}
+            {item.children.map((child, childIdx) =>
+              renderParsedList(
+                child,
+                `${idx}-${childIdx}`,
+                isNeuralIQ,
+                depth + 1,
+                previewDiff,
+                lineOffset
+              )
+            )}
+          </li>
+        );
+      })}
     </Tag>
   );
 }
@@ -302,6 +361,7 @@ export interface DynamicMarkdownProps {
   variant?: 'default' | 'neuralIQ';
   fixedHeadingIds?: string[];
   isNestedTab?: boolean;
+  previewDiff?: PreviewDiffContext;
 }
 
 /**
@@ -315,6 +375,7 @@ export function DynamicMarkdown({
   variant = 'default',
   fixedHeadingIds,
   isNestedTab = false,
+  previewDiff,
 }: DynamicMarkdownProps) {
   const isNeuralIQ = variant === 'neuralIQ';
   const effectiveAllowComponents = isNeuralIQ ? false : allowComponents;
@@ -344,6 +405,32 @@ export function DynamicMarkdown({
         .trim();
 
   const lines = cleanedContent.split(/\r?\n/);
+  const activeDiff = previewDiff?.enabled ? previewDiff.diff : undefined;
+  const baseLineOffset =
+    previewDiff?.lineOffset !== undefined
+      ? previewDiff.lineOffset
+      : activeDiff
+        ? computeCleanedLineOffset(content, cleanedContent)
+        : 0;
+  const wrapDiff = (
+    node: ReactNode,
+    startLine: number,
+    endLine: number,
+    keyVal: number
+  ): ReactNode => {
+    if (!activeDiff) return node;
+    const cls = classifyPreviewRange(activeDiff, startLine, endLine, baseLineOffset);
+    if (cls.status === 'unchanged') return node;
+    return (
+      <DiffPreviewBlock
+        key={`nd-wrap-${keyVal}`}
+        status={cls.status}
+        changeGroupId={cls.changeGroupId}
+      >
+        {node}
+      </DiffPreviewBlock>
+    );
+  };
   const elements: ReactNode[] = [];
   const generateHeadingId = createHeadingIdGenerator();
   let fixedHeadingCursor = 0;
@@ -374,6 +461,7 @@ export function DynamicMarkdown({
       const match = trimmed.match(/^```([a-zA-Z0-9_-]*)/);
       const language = match ? match[1] : 'text';
       const codeLines: string[] = [];
+      const codeStartLine = i + 1;
       i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
         codeLines.push(lines[i]);
@@ -381,20 +469,46 @@ export function DynamicMarkdown({
       }
       if (i < lines.length) i++; // skip closing ```
       const code = codeLines.join('\n');
+      const blockKey = elementKey++;
 
       if (language === 'mermaid' && !isNeuralIQ) {
         const FlowDiagram = mdxComponents.FlowDiagram;
         elements.push(
-          <ComponentErrorBoundary key={elementKey++} name="FlowDiagram">
-            <FlowDiagram chart={code} />
-          </ComponentErrorBoundary>
+          wrapDiff(
+            <ComponentErrorBoundary key={blockKey} name="FlowDiagram">
+              <FlowDiagram chart={code} />
+            </ComponentErrorBoundary>,
+            loopStartI,
+            i - 1,
+            blockKey
+          )
         );
       } else {
         const CodeBlock = mdxComponents.CodeBlock;
+        const diffLineStatuses = activeDiff
+          ? codeLines.map((_, codeIdx) => {
+              const cls = classifyPreviewRange(
+                activeDiff,
+                codeStartLine + codeIdx,
+                codeStartLine + codeIdx,
+                baseLineOffset
+              );
+              return cls.status;
+            })
+          : undefined;
         elements.push(
-          <ComponentErrorBoundary key={elementKey++} name="CodeBlock">
-            <CodeBlock language={language || 'text'} code={code} />
-          </ComponentErrorBoundary>
+          wrapDiff(
+            <ComponentErrorBoundary key={blockKey} name="CodeBlock">
+              <CodeBlock
+                language={language || 'text'}
+                code={code}
+                diffLineStatuses={diffLineStatuses}
+              />
+            </ComponentErrorBoundary>,
+            loopStartI,
+            i - 1,
+            blockKey
+          )
         );
       }
       continue;
@@ -417,27 +531,74 @@ export function DynamicMarkdown({
           continue;
         }
 
+        const tabsContainerCls = activeDiff
+          ? classifyPreviewRange(activeDiff, loopStartI, scannedTabs.endLineIndex, baseLineOffset)
+          : null;
+        let tabSearchStart = loopStartI;
+
         const tabItems: NeuralTabsRenderItem[] = scannedTabs.items.map((item) => {
           const itemHeadingIds = collectHeadingIdsInMarkdown(item.rawBody, generateHeadingId);
+          let tabLineOffset = baseLineOffset;
+          let tabDiffStatus: 'unchanged' | 'added' | 'modified' = 'unchanged';
+
+          if (activeDiff && item.rawBody.trim()) {
+            const firstBodyLine = normalizeFirstLine(item.rawBody);
+            for (let k = tabSearchStart; k <= scannedTabs.endLineIndex; k++) {
+              if (lines[k].trim() === firstBodyLine) {
+                tabLineOffset = baseLineOffset + k;
+                const bodyLineCount = item.rawBody.split(/\r?\n/).length;
+                const tabCls = classifyPreviewRange(
+                  activeDiff,
+                  k,
+                  k + bodyLineCount - 1,
+                  baseLineOffset
+                );
+                tabDiffStatus = tabCls.status;
+                tabSearchStart = k + bodyLineCount;
+                break;
+              }
+            }
+          }
+
           return {
             id: item.id,
             label: item.label,
             headingIds: itemHeadingIds,
+            diffStatus: tabDiffStatus,
             renderContent: () => (
               <DynamicMarkdown
                 content={item.rawBody}
                 allowNeuralTabs={false}
                 fixedHeadingIds={itemHeadingIds}
                 isNestedTab
+                previewDiff={
+                  activeDiff
+                    ? { enabled: true, diff: activeDiff, lineOffset: tabLineOffset }
+                    : undefined
+                }
               />
             ),
           };
         });
 
-        elements.push(
-          <ComponentErrorBoundary key={elementKey++} name="NeuralTabs">
+        const blockKey = elementKey++;
+        const node = (
+          <ComponentErrorBoundary key={blockKey} name="NeuralTabs">
             <NeuralTabs items={tabItems} />
           </ComponentErrorBoundary>
+        );
+        elements.push(
+          tabsContainerCls && tabsContainerCls.status !== 'unchanged' ? (
+            <DiffPreviewBlock
+              key={`nd-wrap-${blockKey}`}
+              status={tabsContainerCls.status}
+              changeGroupId={tabsContainerCls.changeGroupId}
+            >
+              {node}
+            </DiffPreviewBlock>
+          ) : (
+            node
+          )
         );
         i = scannedTabs.endLineIndex + 1;
         continue;
@@ -482,10 +643,16 @@ export function DynamicMarkdown({
         const props = parsePropsString(selfCloseMatch[1]);
         if ('src' in props) props.src = sanitizeUrl(props.src);
         if ('href' in props) props.href = sanitizeUrl(props.href);
+        const blockKey = elementKey++;
         elements.push(
-          <ComponentErrorBoundary key={elementKey++} name={componentName}>
-            <ComponentToRender {...props} />
-          </ComponentErrorBoundary>
+          wrapDiff(
+            <ComponentErrorBoundary key={blockKey} name={componentName}>
+              <ComponentToRender {...props} />
+            </ComponentErrorBoundary>,
+            loopStartI,
+            i - 1,
+            blockKey
+          )
         );
         continue;
       }
@@ -503,10 +670,16 @@ export function DynamicMarkdown({
           componentName === 'CodeBlock'
             ? innerContent.replace(/^\r?\n/, '').replace(/\r?\n\s*$/, '')
             : renderInline(innerContent.trim());
+        const blockKey = elementKey++;
         elements.push(
-          <ComponentErrorBoundary key={elementKey++} name={componentName}>
-            <ComponentToRender {...props}>{childrenToRender}</ComponentToRender>
-          </ComponentErrorBoundary>
+          wrapDiff(
+            <ComponentErrorBoundary key={blockKey} name={componentName}>
+              <ComponentToRender {...props}>{childrenToRender}</ComponentToRender>
+            </ComponentErrorBoundary>,
+            loopStartI,
+            i - 1,
+            blockKey
+          )
         );
         continue;
       }
@@ -525,63 +698,77 @@ export function DynamicMarkdown({
     if (headingMatch) {
       const level = headingMatch[1].length;
       const headingText = headingMatch[2].trim();
+      const headingCls = activeDiff
+        ? classifyPreviewRange(activeDiff, loopStartI, loopStartI, baseLineOffset)
+        : null;
+      const oldHeadingText =
+        headingCls?.status === 'modified' && headingCls.annotations[0]?.originalText
+          ? headingCls.annotations[0].originalText.trim().replace(/^#{1,4}\s+/, '').trim()
+          : null;
+      const renderedHeading = oldHeadingText
+        ? renderInlineWithDiff(headingText, oldHeadingText)
+        : renderInline(headingText);
+      const blockKey = elementKey++;
+      let headingNode: ReactNode;
+
       if (isNeuralIQ) {
         if (level === 1) {
-          elements.push(
+          headingNode = (
             <h1
-              key={elementKey++}
+              key={blockKey}
               className="mt-6 first:mt-0 mb-3 text-xl font-bold tracking-tight text-[#F5F5F5] sm:text-2xl"
             >
-              {renderInline(headingText)}
+              {renderedHeading}
             </h1>
           );
         } else if (level === 2) {
-          elements.push(
+          headingNode = (
             <h2
-              key={elementKey++}
+              key={blockKey}
               className="mt-6 first:mt-0 mb-2.5 text-lg font-bold tracking-tight text-[#F5F5F5] sm:text-xl"
             >
-              {renderInline(headingText)}
+              {renderedHeading}
             </h2>
           );
         } else if (level === 3) {
-          elements.push(
+          headingNode = (
             <h3
-              key={elementKey++}
+              key={blockKey}
               className="mt-5 first:mt-0 mb-2 text-base font-semibold tracking-tight text-[#F5F5F5] sm:text-[17px]"
             >
-              {renderInline(headingText)}
+              {renderedHeading}
             </h3>
           );
         } else {
-          elements.push(
+          headingNode = (
             <h4
-              key={elementKey++}
+              key={blockKey}
               className="mt-4 first:mt-0 mb-1.5 text-sm font-semibold text-[#F5F5F5] sm:text-[15px]"
             >
-              {renderInline(headingText)}
+              {renderedHeading}
             </h4>
           );
         }
       } else if (level === 2) {
         const H2 = mdxComponents.h2;
-        elements.push(<H2 key={elementKey++} id={resolveHeadingId(headingText)}>{renderInline(headingText)}</H2>);
+        headingNode = <H2 key={blockKey} id={resolveHeadingId(headingText)}>{renderedHeading}</H2>;
       } else if (level === 3) {
         const H3 = mdxComponents.h3;
-        elements.push(<H3 key={elementKey++} id={resolveHeadingId(headingText)}>{renderInline(headingText)}</H3>);
+        headingNode = <H3 key={blockKey} id={resolveHeadingId(headingText)}>{renderedHeading}</H3>;
       } else if (level === 1) {
-        elements.push(
-          <h1 key={elementKey++} className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            {renderInline(headingText)}
+        headingNode = (
+          <h1 key={blockKey} className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+            {renderedHeading}
           </h1>
         );
       } else {
-        elements.push(
-          <h4 key={elementKey++} className="text-base font-semibold text-ink">
-            {renderInline(headingText)}
+        headingNode = (
+          <h4 key={blockKey} className="text-base font-semibold text-ink">
+            {renderedHeading}
           </h4>
         );
       }
+      elements.push(wrapDiff(headingNode, loopStartI, loopStartI, blockKey));
       i++;
       continue;
     }
@@ -593,28 +780,51 @@ export function DynamicMarkdown({
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
       }
+      const blockKey = elementKey++;
+      const quoteCls = activeDiff
+        ? classifyPreviewRange(activeDiff, loopStartI, i - 1, baseLineOffset)
+        : null;
+      const oldQuoteText =
+        quoteCls?.status === 'modified' && quoteCls.annotations.length > 0
+          ? quoteCls.annotations
+              .map((a) => (a.originalText ?? a.text).trim().replace(/^>\s?/, ''))
+              .join(' ')
+          : null;
       elements.push(
-        <blockquote
-          key={elementKey++}
-          className={
-            isNeuralIQ
-              ? 'my-4 rounded-r-xl border-l-2 border-[#FFA116]/75 bg-[#262626] py-2.5 pl-4 pr-3 text-sm italic leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-              : 'my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl'
-          }
-        >
-          {renderInline(quoteLines.join(' '))}
-        </blockquote>
+        wrapDiff(
+          <blockquote
+            key={blockKey}
+            className={
+              isNeuralIQ
+                ? 'my-4 rounded-r-xl border-l-2 border-[#FFA116]/75 bg-[#262626] py-2.5 pl-4 pr-3 text-sm italic leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                : 'my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl'
+            }
+          >
+            {oldQuoteText
+              ? renderInlineWithDiff(quoteLines.join(' '), oldQuoteText)
+              : renderInline(quoteLines.join(' '))}
+          </blockquote>,
+          loopStartI,
+          i - 1,
+          blockKey
+        )
       );
       continue;
     }
 
     // 5. Horizontal rule: --- or *** or ___
     if (HR_LINE_RE.test(trimmed)) {
+      const blockKey = elementKey++;
       elements.push(
-        <hr
-          key={elementKey++}
-          className={isNeuralIQ ? 'my-5 border-white/[0.10]' : 'my-8 border-line'}
-        />
+        wrapDiff(
+          <hr
+            key={blockKey}
+            className={isNeuralIQ ? 'my-5 border-white/[0.10]' : 'my-8 border-line'}
+          />,
+          loopStartI,
+          loopStartI,
+          blockKey
+        )
       );
       i++;
       continue;
@@ -630,17 +840,23 @@ export function DynamicMarkdown({
 
       const alignments = tableLines.length >= 2 ? parseTableSeparatorRow(tableLines[1]) : null;
       if (tableLines.length < 2 || !alignments) {
+        const blockKey = elementKey++;
         elements.push(
-          <p
-            key={elementKey++}
-            className={
-              isNeuralIQ
-                ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                : 'my-4 text-base leading-relaxed text-muted'
-            }
-          >
-            {renderInline(tableLines.join(' '))}
-          </p>
+          wrapDiff(
+            <p
+              key={blockKey}
+              className={
+                isNeuralIQ
+                  ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                  : 'my-4 text-base leading-relaxed text-muted'
+              }
+            >
+              {renderInline(tableLines.join(' '))}
+            </p>,
+            loopStartI,
+            i - 1,
+            blockKey
+          )
         );
         continue;
       }
@@ -658,10 +874,76 @@ export function DynamicMarkdown({
         return align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
       };
 
+      const headerCls = activeDiff
+        ? classifyPreviewRange(activeDiff, loopStartI, loopStartI, baseLineOffset)
+        : null;
+      const oldHeaderCells =
+        headerCls?.status === 'modified' && headerCls.annotations[0]?.originalText
+          ? splitTableCells(headerCls.annotations[0].originalText)
+          : null;
+
+      const renderTableRow = (row: string[], rIdx: number, isDarkIQ: boolean) => {
+        const rowLineIdx = loopStartI + 2 + rIdx;
+        const rowCls = activeDiff
+          ? classifyPreviewRange(activeDiff, rowLineIdx, rowLineIdx, baseLineOffset)
+          : null;
+        const rowStatus = rowCls?.status ?? 'unchanged';
+        const oldCells =
+          rowStatus === 'modified' && rowCls?.annotations[0]?.originalText
+            ? splitTableCells(rowCls.annotations[0].originalText)
+            : null;
+        const rowStyle =
+          rowStatus === 'added'
+            ? {
+                backgroundColor: 'rgb(var(--nd-added-bg))',
+                boxShadow: 'inset 3px 0 0 rgb(var(--nd-added-gutter))',
+              }
+            : rowStatus === 'modified'
+              ? {
+                  backgroundColor: 'rgb(var(--nd-modified-bg))',
+                  boxShadow: 'inset 3px 0 0 rgb(var(--nd-modified-gutter))',
+                }
+              : undefined;
+
+        return (
+          <tr
+            key={rIdx}
+            data-nd-status={rowStatus !== 'unchanged' ? rowStatus : undefined}
+            style={rowStyle}
+            className={
+              isDarkIQ
+                ? 'border-b border-white/[0.07] last:border-0 transition-colors hover:bg-white/[0.03]'
+                : 'border-b border-line last:border-0 hover:bg-surface-2/40'
+            }
+          >
+            {row.map((cell, cIdx) => (
+              <td
+                key={cIdx}
+                className={
+                  isDarkIQ
+                    ? `px-3.5 py-2.5 align-top leading-relaxed text-[#E5E5E5] ${alignClass(cIdx)}`
+                    : `px-4 py-3 text-muted ${alignClass(cIdx)}`
+                }
+              >
+                {oldCells && oldCells[cIdx] !== undefined
+                  ? renderInlineWithDiff(cell, oldCells[cIdx])
+                  : renderInline(cell)}
+              </td>
+            ))}
+          </tr>
+        );
+      };
+
+      const blockKey = elementKey++;
+      const tableWholeCls = activeDiff
+        ? classifyPreviewRange(activeDiff, loopStartI, i - 1, baseLineOffset)
+        : null;
+      const wrapWholeTable = tableWholeCls?.status === 'added';
+
       if (isNeuralIQ) {
-        elements.push(
+        const tableNode = (
           <div
-            key={elementKey++}
+            key={blockKey}
             className="scrollbar-thin my-4 overflow-x-auto rounded-xl border border-white/[0.09] bg-[#262626]"
           >
             <table className="w-full min-w-[24rem] border-collapse text-xs sm:text-sm">
@@ -673,56 +955,52 @@ export function DynamicMarkdown({
                       scope="col"
                       className={`px-3.5 py-2.5 font-semibold text-[#F5F5F5] ${alignClass(cIdx)}`}
                     >
-                      {renderInline(cell)}
+                      {oldHeaderCells && oldHeaderCells[cIdx] !== undefined
+                        ? renderInlineWithDiff(cell, oldHeaderCells[cIdx])
+                        : renderInline(cell)}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {bodyRows.map((row, rIdx) => (
-                  <tr
-                    key={rIdx}
-                    className="border-b border-white/[0.07] last:border-0 transition-colors hover:bg-white/[0.03]"
-                  >
-                    {row.map((cell, cIdx) => (
-                      <td
-                        key={cIdx}
-                        className={`px-3.5 py-2.5 align-top leading-relaxed text-[#E5E5E5] ${alignClass(cIdx)}`}
-                      >
-                        {renderInline(cell)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
+              <tbody>{bodyRows.map((row, rIdx) => renderTableRow(row, rIdx, true))}</tbody>
             </table>
           </div>
         );
+        elements.push(
+          wrapWholeTable ? (
+            <DiffPreviewBlock key={`nd-wrap-${blockKey}`} status="added">
+              {tableNode}
+            </DiffPreviewBlock>
+          ) : (
+            tableNode
+          )
+        );
       } else {
         const MarkdownTable = mdxComponents.table;
-        elements.push(
-          <MarkdownTable key={elementKey++}>
+        const tableNode = (
+          <MarkdownTable key={blockKey}>
             <thead>
               <tr className="border-b border-line bg-surface-2">
                 {headerRow.map((cell, cIdx) => (
                   <th key={cIdx} className={`px-4 py-3 font-semibold text-ink ${alignClass(cIdx)}`}>
-                    {renderInline(cell)}
+                    {oldHeaderCells && oldHeaderCells[cIdx] !== undefined
+                      ? renderInlineWithDiff(cell, oldHeaderCells[cIdx])
+                      : renderInline(cell)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx} className="border-b border-line last:border-0 hover:bg-surface-2/40">
-                  {row.map((cell, cIdx) => (
-                    <td key={cIdx} className={`px-4 py-3 text-muted ${alignClass(cIdx)}`}>
-                      {renderInline(cell)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
+            <tbody>{bodyRows.map((row, rIdx) => renderTableRow(row, rIdx, false))}</tbody>
           </MarkdownTable>
+        );
+        elements.push(
+          wrapWholeTable ? (
+            <DiffPreviewBlock key={`nd-wrap-${blockKey}`} status="added">
+              {tableNode}
+            </DiffPreviewBlock>
+          ) : (
+            tableNode
+          )
         );
       }
       continue;
@@ -735,7 +1013,16 @@ export function DynamicMarkdown({
       const ordered = /^\d+\.$/.test(listMatch[2]);
       const parsed = parseMarkdownList(lines, i, baseIndent, ordered);
       if (parsed.node.items.length > 0) {
-        elements.push(renderParsedList(parsed.node, elementKey++, isNeuralIQ));
+        elements.push(
+          renderParsedList(
+            parsed.node,
+            elementKey++,
+            isNeuralIQ,
+            0,
+            previewDiff,
+            baseLineOffset
+          )
+        );
       }
       i = parsed.nextIndex;
       continue;
@@ -749,17 +1036,35 @@ export function DynamicMarkdown({
     }
 
     if (paragraphLines.length > 0) {
+      const blockKey = elementKey++;
+      const paraCls = activeDiff
+        ? classifyPreviewRange(activeDiff, loopStartI, i - 1, baseLineOffset)
+        : null;
+      const oldParaText =
+        paraCls?.status === 'modified' && paraCls.annotations.length > 0
+          ? paraCls.annotations
+              .map((a) => (a.originalText ?? (a.kind === 'added' ? '' : a.text)).trim())
+              .filter(Boolean)
+              .join(' ')
+          : null;
       elements.push(
-        <p
-          key={elementKey++}
-          className={
-            isNeuralIQ
-              ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-              : 'my-4 text-base leading-relaxed text-muted'
-          }
-        >
-          {renderInline(paragraphLines.join(' '))}
-        </p>
+        wrapDiff(
+          <p
+            key={blockKey}
+            className={
+              isNeuralIQ
+                ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                : 'my-4 text-base leading-relaxed text-muted'
+            }
+          >
+            {oldParaText
+              ? renderInlineWithDiff(paragraphLines.join(' '), oldParaText)
+              : renderInline(paragraphLines.join(' '))}
+          </p>,
+          loopStartI,
+          i - 1,
+          blockKey
+        )
       );
       continue;
     }
@@ -767,17 +1072,23 @@ export function DynamicMarkdown({
     // Strict forward-progress invariant: guarantee the outer loop never stalls on any line
     if (i === loopStartI) {
       if (trimmed) {
+        const blockKey = elementKey++;
         elements.push(
-          <p
-            key={elementKey++}
-            className={
-              isNeuralIQ
-                ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                : 'my-4 text-base leading-relaxed text-muted'
-            }
-          >
-            {renderInline(trimmed)}
-          </p>
+          wrapDiff(
+            <p
+              key={blockKey}
+              className={
+                isNeuralIQ
+                  ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
+                  : 'my-4 text-base leading-relaxed text-muted'
+              }
+            >
+              {renderInline(trimmed)}
+            </p>,
+            loopStartI,
+            loopStartI,
+            blockKey
+          )
         );
       }
       i++;
