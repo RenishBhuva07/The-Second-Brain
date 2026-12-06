@@ -944,7 +944,7 @@ export function DynamicMarkdown({
         const tableNode = (
           <div
             key={blockKey}
-            className="scrollbar-thin my-4 overflow-x-auto rounded-xl border border-white/[0.09] bg-[#262626]"
+            className="scrollbar-thin scrollbar-dark my-4 overflow-x-auto rounded-xl border border-white/[0.09] bg-[#262626]"
           >
             <table className="w-full min-w-[24rem] border-collapse text-xs sm:text-sm">
               <thead>

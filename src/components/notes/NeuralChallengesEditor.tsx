@@ -451,7 +451,7 @@ function ChallengeNeuralIQSubsection({
           ) : mode === 'preview' ? (
             <div
               data-testid={`challenge-neural-iq-preview-${challengeIndex}`}
-              className="scrollbar-thin max-h-[340px] overflow-y-auto rounded-xl border border-[#FFA116]/25 bg-[#202020] p-4 text-[#F5F5F5]"
+              className="scrollbar-thin scrollbar-dark max-h-[340px] overflow-y-auto rounded-xl border border-[#FFA116]/25 bg-[#202020] p-4 text-[#F5F5F5]"
             >
               {normalizedPreview ? (
                 <NeuralIQMarkdown content={normalizedPreview} previewDiff={previewDiffContext} />

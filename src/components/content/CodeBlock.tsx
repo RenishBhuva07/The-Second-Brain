@@ -116,7 +116,7 @@ export function CodeBlock({
         </button>
       </figcaption>
 
-      <div className="scrollbar-thin overflow-x-auto py-3.5 sm:py-4">
+      <div className="scrollbar-thin scrollbar-dark overflow-x-auto py-3.5 sm:py-4">
         <div className="w-max min-w-full font-mono text-code-text" style={{ fontSize: 'var(--code-font-size, 0.875rem)' }}>
           {lines.map((html, index) => {
             const lineNumber = index + 1;

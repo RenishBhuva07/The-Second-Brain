@@ -2348,8 +2348,11 @@ test("17. Neural Links heading rename and extended On This Page TOC conditional 
     plainText: "Definition Quick Revision",
     codeExamples: 0,
     toc: opts.withToc ?? baseToc,
-    contentBlocks: [
-      { type: "heading", level: 2, id: "definition", text: "Definition" },
+    contentBlocks:
+      opts.withToc?.length === 0
+        ? [{ type: "paragraph", text: "No headings." }]
+        : [
+            { type: "heading", level: 2, id: "definition", text: "Definition" },
       {
         type: "neuralTabs",
         items: [
@@ -2594,7 +2597,10 @@ test("18. TOC heading ID collision safety, active indicator, and bottom-of-page 
     }),
   );
   assert.equal((tocMarkup.match(/aria-current="location"/g) ?? []).length, 1);
-  assert.ok(tocMarkup.includes('href="#neural-links" aria-current="location"'));
+  assert.match(
+    tocMarkup,
+    /<a\b(?=[^>]*\bhref="#neural-links")(?=[^>]*\baria-current="location")[^>]*>/,
+  );
   assert.ok(tocMarkup.includes("border-accent font-medium text-accent"));
 
   // Bottom-of-page Scrollspy progression

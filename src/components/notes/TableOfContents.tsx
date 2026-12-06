@@ -315,6 +315,7 @@ export function TableOfContents({
                     }
                   }}
                   href={`#${item.id}`}
+                  aria-current={isActive ? 'location' : undefined}
                   title={item.text}
                   onClick={(event) => {
                     if (typeof window === 'undefined') return;
@@ -327,7 +328,6 @@ export function TableOfContents({
                     }
                     onSelectHeading?.();
                   }}
-                  aria-current={isActive ? 'location' : undefined}
                   className={`-ml-px block border-l-2 py-1.5 text-sm leading-snug transition-colors ${
                     item.tabGroupIndex !== undefined
                       ? item.level === 3
