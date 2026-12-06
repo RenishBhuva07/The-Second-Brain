@@ -246,20 +246,20 @@ export function getRevisionIntervalDays(revisionCount: number): number {
  */
 export function computeDueRevisionItems(params: {
   store: RevisionStore;
+  learnedAtBySlug?: Record<string, number>;
   recentViews?: Array<{ slug: string; viewedAt: number }>;
   now?: number;
   limit?: number;
 }): DueRevisionItem[] {
-  const { store, recentViews = [], now = Date.now(), limit = 6 } = params;
+  const { store, learnedAtBySlug, recentViews = [], now = Date.now(), limit = 6 } = params;
   const nowDate = new Date(now);
   const startOfToday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
   const endOfToday = startOfToday + ONE_DAY_MS;
 
   const viewsMap = new Map(recentViews.map((v) => [v.slug, v.viewedAt]));
-  const candidateSlugs = new Set<string>([
-    ...Object.keys(store),
-    ...recentViews.map((v) => v.slug),
-  ]);
+  const candidateSlugs = learnedAtBySlug
+    ? new Set<string>(Object.keys(learnedAtBySlug))
+    : new Set<string>(Object.keys(store));
 
   const items: DueRevisionItem[] = [];
 
@@ -268,6 +268,7 @@ export function computeDueRevisionItems(params: {
     const count = records.length;
     const lastRevisedAt = records.length > 0 ? records[0].revisedAt : null;
     const lastViewedAt = viewsMap.get(slug) ?? null;
+    const learnedAt = learnedAtBySlug?.[slug] ?? null;
 
     let dueDate: number;
     let intervalDays: number;
@@ -275,9 +276,9 @@ export function computeDueRevisionItems(params: {
     if (lastRevisedAt !== null) {
       intervalDays = getRevisionIntervalDays(count + 1);
       dueDate = lastRevisedAt + intervalDays * ONE_DAY_MS;
-    } else if (lastViewedAt !== null) {
-      intervalDays = REVISION_INTERVALS_DAYS[0]; // 1 day after reading
-      dueDate = lastViewedAt + intervalDays * ONE_DAY_MS;
+    } else if (learnedAt !== null) {
+      intervalDays = REVISION_INTERVALS_DAYS[0]; // 1 day after learning
+      dueDate = learnedAt + intervalDays * ONE_DAY_MS;
     } else {
       continue;
     }
@@ -285,7 +286,7 @@ export function computeDueRevisionItems(params: {
     let urgency: SpacedRepetitionUrgency;
     let daysOverdue = 0;
 
-    if (now >= dueDate + ONE_DAY_MS) {
+    if (now >= dueDate && dueDate < startOfToday) {
       urgency = 'overdue';
       daysOverdue = Math.max(1, Math.floor((now - dueDate) / ONE_DAY_MS));
     } else if (now >= dueDate && now < endOfToday) {
@@ -384,11 +385,18 @@ export function computeLearningStreak(params: {
  */
 export function computeRetentionMetrics(params: {
   store: RevisionStore;
+  learnedAtBySlug?: Record<string, number>;
   recentViews?: Array<{ slug: string; viewedAt: number }>;
   now?: number;
 }): RetentionMetrics {
-  const { store, recentViews = [], now = Date.now() } = params;
-  const dueItems = computeDueRevisionItems({ store, recentViews, now, limit: 100 });
+  const { store, learnedAtBySlug, recentViews = [], now = Date.now() } = params;
+  const dueItems = computeDueRevisionItems({
+    store,
+    learnedAtBySlug,
+    recentViews,
+    now,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
 
   let masteredCount = 0;
   let inProgressCount = 0;

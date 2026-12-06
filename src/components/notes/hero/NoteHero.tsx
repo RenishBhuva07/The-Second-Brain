@@ -27,6 +27,9 @@ export interface NoteHeroProps {
   onEdit: () => void;
   onDelete: () => void;
   onRevise: (slug: string, remarks?: string) => Promise<unknown>;
+  isLearned?: boolean;
+  isLearningHydrated?: boolean;
+  onMarkLearned?: () => Promise<void>;
   onOpenRevisionHistory: () => void;
 }
 
@@ -51,6 +54,9 @@ export function NoteHero({
   onEdit,
   onDelete,
   onRevise,
+  isLearned,
+  isLearningHydrated,
+  onMarkLearned,
   onOpenRevisionHistory,
 }: NoteHeroProps) {
   return (
@@ -75,6 +81,7 @@ export function NoteHero({
           readingTime={readingTime}
           updatedAt={updatedAt}
           revisionCount={revisionCount}
+          isLearned={isLearned}
           onOpenRevisionHistory={onOpenRevisionHistory}
         />
       </div>
@@ -96,6 +103,9 @@ export function NoteHero({
           onEdit={onEdit}
           onDelete={onDelete}
           deleteTitle={deleteTitle}
+          isLearned={isLearned}
+          isLearningHydrated={isLearningHydrated}
+          onMarkLearned={onMarkLearned}
           onRevise={onRevise}
           onOpenHistory={onOpenRevisionHistory}
         />

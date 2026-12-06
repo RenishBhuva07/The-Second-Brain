@@ -434,7 +434,7 @@ export async function saveCategoryRoadmap(
       const { data, error } = await client.rpc('save_category_roadmap', {
         p_category_id: categoryId,
         p_sections: normalizedSections as unknown as Json,
-        p_expected_version: options?.expectedVersion ?? null,
+        p_expected_version: options?.expectedVersion ?? undefined,
       });
 
       if (!error && data) {
@@ -625,7 +625,7 @@ export async function toggleRoadmapTopicCompletion(
         p_category_id: categoryId,
         p_topic_id: topicId,
         p_completed: completed,
-        p_completed_at: completedAt ?? null,
+        p_completed_at: completedAt ?? undefined,
       });
 
       if (!error && data) {
@@ -657,7 +657,7 @@ export async function toggleRoadmapTopicCompletion(
         const { data: saveData, error: saveError } = await client.rpc('save_category_roadmap', {
           p_category_id: categoryId,
           p_sections: optimistic.sections as unknown as Json,
-          p_expected_version: null,
+          p_expected_version: undefined,
         });
 
         if (!saveError && saveData) {
@@ -763,7 +763,7 @@ export async function linkRoadmapTopicNote(
       const { data, error } = await client.rpc('link_roadmap_topic_note', {
         p_category_id: categoryId,
         p_topic_id: topicId,
-        p_note_id: noteId,
+        p_note_id: noteId ?? undefined,
       });
 
       if (!error && data) {

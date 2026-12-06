@@ -52,7 +52,19 @@ function TopicView({ slug }: { slug: string }) {
     isProgressLoading,
   } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
-  const { getTopicRevisions, markAsRevised, deleteRevision } = useRevision();
+  const {
+    getTopicRevisions,
+    markAsRevised,
+    deleteRevision,
+    isNoteLearned,
+    isLearningHydrated,
+    markAsLearned,
+    unmarkAsLearned,
+  } = useRevision();
+  const [undoLearnToast, setUndoLearnToast] = useState<{
+    noteId: string;
+    operationId: string;
+  } | null>(null);
   const noteContentRef = useRef<HTMLDivElement>(null);
   const {
     progress,
@@ -274,9 +286,51 @@ function TopicView({ slug }: { slug: string }) {
             onToggleBookmark={() => toggleBookmark(slug, topic.id)}
             onEdit={handleOpenEdit}
             onDelete={() => setDeleteModalOpen(true)}
-            onRevise={(targetSlug, remarks) => markAsRevised(targetSlug, remarks, topic.id)}
+            onRevise={(targetSlug, remarks) =>
+              markAsRevised(targetSlug, remarks, topic.id, topic.meta.title)
+            }
+            isLearned={isNoteLearned(topic.id || slug)}
+            isLearningHydrated={isLearningHydrated}
+            onMarkLearned={async () => {
+              const { operationId } = await markAsLearned({
+                noteId: topic.id || slug,
+                slug,
+                noteTitle: topic.meta.title,
+                contentVersion: topic.meta.version ?? null,
+              });
+              setUndoLearnToast({ noteId: topic.id || slug, operationId });
+            }}
             onOpenRevisionHistory={() => setHistoryModalOpen(true)}
           />
+
+          {undoLearnToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink shadow-lg"
+            >
+              <span>Marked as learned</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = undoLearnToast;
+                  setUndoLearnToast(null);
+                  await unmarkAsLearned(target.noteId, target.operationId);
+                }}
+                className="font-semibold text-accent hover:underline focus:outline-none"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setUndoLearnToast(null)}
+                className="text-muted hover:text-ink focus:outline-none"
+              >
+                ×
+              </button>
+            </div>
+          )}
 
           <div
             ref={noteContentRef}

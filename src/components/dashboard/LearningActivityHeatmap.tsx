@@ -223,10 +223,25 @@ function HeatmapFloatingTooltip({
                 • {day.readingCount} {day.readingCount === 1 ? 'note' : 'notes'} read
               </li>
             )}
+            {(day.learnedCount ?? 0) > 0 && (
+              <li>
+                • {day.learnedCount} {day.learnedCount === 1 ? 'topic' : 'topics'} learned
+              </li>
+            )}
             {day.revisionCount > 0 && (
               <li>
                 • {day.revisionCount}{' '}
-                {day.revisionCount === 1 ? 'revision' : 'revisions'} completed
+                {day.revisionCount === 1 ? 'topic' : 'topics'} revised
+              </li>
+            )}
+            {(day.createdCount ?? 0) > 0 && (
+              <li>
+                • {day.createdCount} {day.createdCount === 1 ? 'note' : 'notes'} created
+              </li>
+            )}
+            {(day.refactoredCount ?? 0) > 0 && (
+              <li>
+                • {day.refactoredCount} {day.refactoredCount === 1 ? 'note' : 'notes'} refactored
               </li>
             )}
             {day.completionCount > 0 && (

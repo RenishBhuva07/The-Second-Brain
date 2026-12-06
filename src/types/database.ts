@@ -1,857 +1,1123 @@
-/**
- * Database schema definition for Supabase PostgreSQL.
- * Matches migrations in `supabase/migrations/`.
- */
-
 export type Json =
   | string
   | number
   | boolean
   | null
   | { [key: string]: Json | undefined }
-  | Json[];
+  | Json[]
 
-export interface Database {
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       canonical_notes: {
         Row: {
-          id: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory: string | null;
-          description: string;
-          tags: string[];
-          reading_time: number;
-          featured: boolean;
-          order_index: number;
-          related_slugs: string[];
-          content_blocks: Json;
-          plain_text: string;
-          code_examples: number;
-          toc: Json;
-          version: number;
-          created_at: string;
-          updated_at: string;
-        };
+          category: string
+          code_examples: number
+          content_blocks: NonNullable<Json>
+          created_at: string
+          description: string
+          featured: boolean
+          id: string
+          order_index: number
+          plain_text: string
+          reading_time: number
+          related_slugs: string[]
+          slug: string
+          subcategory: string | null
+          tags: string[]
+          title: string
+          toc: NonNullable<Json>
+          updated_at: string
+          version: number
+        }
+        ComputedFields: never
         Insert: {
-          id?: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          version?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
+          category: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id: string
+          order_index?: number
+          plain_text?: string
+          reading_time?: number
+          related_slugs?: string[]
+          slug: string
+          subcategory?: string | null
+          tags?: string[]
+          title: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          version?: number
+        }
         Update: {
-          id?: string;
-          slug?: string;
-          title?: string;
-          category?: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          version?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_notes: {
-        Row: {
-          id: string;
-          user_id: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory: string | null;
-          description: string;
-          tags: string[];
-          reading_time: number;
-          featured: boolean;
-          order_index: number | null;
-          related_slugs: string[];
-          content_blocks: Json;
-          plain_text: string;
-          code_examples: number;
-          toc: Json;
-          raw_markdown: string | null;
-          is_archived: boolean;
-          version: number;
-          client_updated_at: string;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number | null;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          raw_markdown?: string | null;
-          is_archived?: boolean;
-          version?: number;
-          client_updated_at?: string;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          slug?: string;
-          title?: string;
-          category?: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number | null;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          raw_markdown?: string | null;
-          is_archived?: boolean;
-          version?: number;
-          client_updated_at?: string;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_note_overrides: {
-        Row: {
-          id: string;
-          user_id: string;
-          canonical_note_id: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory: string | null;
-          description: string;
-          tags: string[];
-          reading_time: number;
-          featured: boolean;
-          order_index: number | null;
-          related_slugs: string[];
-          content_blocks: Json;
-          plain_text: string;
-          code_examples: number;
-          toc: Json;
-          raw_markdown: string | null;
-          is_archived: boolean;
-          version: number;
-          client_updated_at: string;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          canonical_note_id: string;
-          slug: string;
-          title: string;
-          category: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number | null;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          raw_markdown?: string | null;
-          is_archived?: boolean;
-          version?: number;
-          client_updated_at?: string;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          canonical_note_id?: string;
-          slug?: string;
-          title?: string;
-          category?: string;
-          subcategory?: string | null;
-          description?: string;
-          tags?: string[];
-          reading_time?: number;
-          featured?: boolean;
-          order_index?: number | null;
-          related_slugs?: string[];
-          content_blocks?: Json;
-          plain_text?: string;
-          code_examples?: number;
-          toc?: Json;
-          raw_markdown?: string | null;
-          is_archived?: boolean;
-          version?: number;
-          client_updated_at?: string;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_note_tombstones: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string;
-          slug: string;
-          deleted_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id: string;
-          slug: string;
-          deleted_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string;
-          slug?: string;
-          deleted_at?: string;
-        };
-        Relationships: [];
-      };
+          category?: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id?: string
+          order_index?: number
+          plain_text?: string
+          reading_time?: number
+          related_slugs?: string[]
+          slug?: string
+          subcategory?: string | null
+          tags?: string[]
+          title?: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
       note_revisions: {
         Row: {
-          id: string;
-          user_id: string;
-          note_id: string;
-          slug: string | null;
-          version: number;
-          title: string;
-          content_blocks: Json;
-          plain_text: string;
-          raw_markdown: string | null;
-          remarks: string | null;
-          created_at: string;
-        };
+          content_blocks: NonNullable<Json>
+          created_at: string
+          id: string
+          note_id: string
+          plain_text: string
+          raw_markdown: string | null
+          remarks: string | null
+          slug: string | null
+          title: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
         Insert: {
-          id?: string;
-          user_id: string;
-          note_id: string;
-          slug?: string | null;
-          version: number;
-          title: string;
-          content_blocks?: Json;
-          plain_text?: string;
-          raw_markdown?: string | null;
-          remarks?: string | null;
-          created_at?: string;
-        };
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          note_id: string
+          plain_text?: string
+          raw_markdown?: string | null
+          remarks?: string | null
+          slug?: string | null
+          title: string
+          user_id: string
+          version: number
+        }
         Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string;
-          slug?: string | null;
-          version?: number;
-          title?: string;
-          content_blocks?: Json;
-          plain_text?: string;
-          remarks?: string | null;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      user_favorites: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string | null;
-          slug: string;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id?: string | null;
-          slug: string;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string | null;
-          slug?: string;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      user_bookmarks: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string | null;
-          slug: string;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id?: string | null;
-          slug: string;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string | null;
-          slug?: string;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      user_recent_views: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string | null;
-          slug: string;
-          viewed_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id?: string | null;
-          slug: string;
-          viewed_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string | null;
-          slug?: string;
-          viewed_at?: string;
-        };
-        Relationships: [];
-      };
-      user_reading_progress: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string | null;
-          slug: string;
-          progress: number;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id?: string | null;
-          slug: string;
-          progress: number;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string | null;
-          slug?: string;
-          progress?: number;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_study_reviews: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string | null;
-          topic_slug: string;
-          revised_at: string;
-          remarks: string | null;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id?: string | null;
-          topic_slug: string;
-          revised_at?: string;
-          remarks?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string | null;
-          topic_slug?: string;
-          revised_at?: string;
-          remarks?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_settings: {
-        Row: {
-          user_id: string;
-          theme: 'light' | 'dark' | 'system';
-          color_scheme: 'classic' | 'arctic';
-          font_size: 'small' | 'medium' | 'large';
-          reading_width: 'narrow' | 'comfortable' | 'wide';
-          code_size: 'small' | 'medium' | 'large';
-          sidebar_collapsed: boolean;
-          sidebar_expanded_categories: string[];
-          reading_tracking_started_at: string | null;
-          updated_at: string;
-        };
-        Insert: {
-          user_id: string;
-          theme?: 'light' | 'dark' | 'system';
-          color_scheme?: 'classic' | 'arctic';
-          font_size?: 'small' | 'medium' | 'large';
-          reading_width?: 'narrow' | 'comfortable' | 'wide';
-          code_size?: 'small' | 'medium' | 'large';
-          sidebar_collapsed?: boolean;
-          sidebar_expanded_categories?: string[];
-          reading_tracking_started_at?: string | null;
-          updated_at?: string;
-        };
-        Update: {
-          user_id?: string;
-          theme?: 'light' | 'dark' | 'system';
-          color_scheme?: 'classic' | 'arctic';
-          font_size?: 'small' | 'medium' | 'large';
-          reading_width?: 'narrow' | 'comfortable' | 'wide';
-          code_size?: 'small' | 'medium' | 'large';
-          sidebar_collapsed?: boolean;
-          sidebar_expanded_categories?: string[];
-          reading_tracking_started_at?: string | null;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      user_learning_activity_events: {
-        Row: {
-          id: string;
-          user_id: string;
-          note_id: string;
-          slug: string;
-          note_title: string | null;
-          event_type: 'reading_session' | 'note_completed';
-          activity_date: string;
-          occurred_at: string;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          note_id: string;
-          slug: string;
-          note_title?: string | null;
-          event_type: 'reading_session' | 'note_completed';
-          activity_date: string;
-          occurred_at?: string;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          note_id?: string;
-          slug?: string;
-          note_title?: string | null;
-          event_type?: 'reading_session' | 'note_completed';
-          activity_date?: string;
-          occurred_at?: string;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      owner_security_config: {
-        Row: {
-          id: string;
-          user_id: string;
-          owner_email: string;
-          pin_hash: string | null;
-          failed_attempts: number;
-          locked_until: string | null;
-          current_challenge: string | null;
-          challenge_expires_at: string | null;
-          recovery_in_progress: boolean;
-          recovery_requested_at: string | null;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          owner_email?: string;
-          pin_hash?: string | null;
-          failed_attempts?: number;
-          locked_until?: string | null;
-          current_challenge?: string | null;
-          challenge_expires_at?: string | null;
-          recovery_in_progress?: boolean;
-          recovery_requested_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          owner_email?: string;
-          pin_hash?: string | null;
-          failed_attempts?: number;
-          locked_until?: string | null;
-          current_challenge?: string | null;
-          challenge_expires_at?: string | null;
-          recovery_in_progress?: boolean;
-          recovery_requested_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      owner_passkeys: {
-        Row: {
-          id: string;
-          user_id: string;
-          credential_id: string;
-          public_key: string;
-          counter: number;
-          device_label: string;
-          transports: string[];
-          rp_id: string;
-          origin: string | null;
-          created_at: string;
-          last_used_at: string | null;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          credential_id: string;
-          public_key: string;
-          counter?: number;
-          device_label: string;
-          transports?: string[];
-          rp_id: string;
-          origin?: string | null;
-          created_at?: string;
-          last_used_at?: string | null;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          credential_id?: string;
-          public_key?: string;
-          counter?: number;
-          device_label?: string;
-          transports?: string[];
-          rp_id?: string;
-          origin?: string | null;
-          created_at?: string;
-          last_used_at?: string | null;
-        };
-        Relationships: [];
-      };
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          note_id?: string
+          plain_text?: string
+          raw_markdown?: string | null
+          remarks?: string | null
+          slug?: string | null
+          title?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: []
+      }
       owner_authorized_sessions: {
         Row: {
-          session_id: string;
-          user_id: string;
-          auth_method: 'pin' | 'passkey';
-          created_at: string;
-        };
+          auth_method: string
+          created_at: string
+          session_id: string
+          user_id: string
+        }
+        ComputedFields: never
         Insert: {
-          session_id: string;
-          user_id: string;
-          auth_method: 'pin' | 'passkey';
-          created_at?: string;
-        };
+          auth_method: string
+          created_at?: string
+          session_id: string
+          user_id: string
+        }
         Update: {
-          session_id?: string;
-          user_id?: string;
-          auth_method?: 'pin' | 'passkey';
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      owner_webauthn_challenges: {
-        Row: {
-          id: string;
-          user_id: string;
-          session_id: string | null;
-          purpose: 'registration' | 'authentication';
-          challenge: string;
-          origin: string;
-          rp_id: string;
-          expires_at: string;
-          consumed_at: string | null;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          session_id?: string | null;
-          purpose: 'registration' | 'authentication';
-          challenge: string;
-          origin: string;
-          rp_id: string;
-          expires_at: string;
-          consumed_at?: string | null;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          session_id?: string | null;
-          purpose?: 'registration' | 'authentication';
-          challenge?: string;
-          origin?: string;
-          rp_id?: string;
-          expires_at?: string;
-          consumed_at?: string | null;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
+          auth_method?: string
+          created_at?: string
+          session_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       owner_migration_state: {
         Row: {
-          user_id: string;
-          migration_completed: boolean;
-          migrated_at: string | null;
-          verified_at: string | null;
-          record_counts: Json;
-          lock_token: string | null;
-          locked_at: string | null;
-          created_at: string;
-          updated_at: string;
-        };
+          created_at: string
+          lock_token: string | null
+          locked_at: string | null
+          migrated_at: string | null
+          migration_completed: boolean
+          record_counts: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          verified_at: string | null
+        }
+        ComputedFields: never
         Insert: {
-          user_id: string;
-          migration_completed?: boolean;
-          migrated_at?: string | null;
-          verified_at?: string | null;
-          record_counts?: Json;
-          lock_token?: string | null;
-          locked_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
+          created_at?: string
+          lock_token?: string | null
+          locked_at?: string | null
+          migrated_at?: string | null
+          migration_completed?: boolean
+          record_counts?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+          verified_at?: string | null
+        }
         Update: {
-          user_id?: string;
-          migration_completed?: boolean;
-          migrated_at?: string | null;
-          verified_at?: string | null;
-          record_counts?: Json;
-          lock_token?: string | null;
-          locked_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
+          created_at?: string
+          lock_token?: string | null
+          locked_at?: string | null
+          migrated_at?: string | null
+          migration_completed?: boolean
+          record_counts?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
+      owner_passkeys: {
+        Row: {
+          counter: number
+          created_at: string
+          credential_id: string
+          device_label: string
+          id: string
+          last_used_at: string | null
+          origin: string | null
+          public_key: string
+          rp_id: string
+          transports: string[]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          counter?: number
+          created_at?: string
+          credential_id: string
+          device_label: string
+          id?: string
+          last_used_at?: string | null
+          origin?: string | null
+          public_key: string
+          rp_id?: string
+          transports?: string[]
+          user_id: string
+        }
+        Update: {
+          counter?: number
+          created_at?: string
+          credential_id?: string
+          device_label?: string
+          id?: string
+          last_used_at?: string | null
+          origin?: string | null
+          public_key?: string
+          rp_id?: string
+          transports?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      owner_security_config: {
+        Row: {
+          challenge_expires_at: string | null
+          created_at: string
+          current_challenge: string | null
+          failed_attempts: number
+          id: string
+          locked_until: string | null
+          owner_email: string
+          pin_hash: string | null
+          recovery_in_progress: boolean
+          recovery_requested_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          challenge_expires_at?: string | null
+          created_at?: string
+          current_challenge?: string | null
+          failed_attempts?: number
+          id?: string
+          locked_until?: string | null
+          owner_email?: string
+          pin_hash?: string | null
+          recovery_in_progress?: boolean
+          recovery_requested_at?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          challenge_expires_at?: string | null
+          created_at?: string
+          current_challenge?: string | null
+          failed_attempts?: number
+          id?: string
+          locked_until?: string | null
+          owner_email?: string
+          pin_hash?: string | null
+          recovery_in_progress?: boolean
+          recovery_requested_at?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      owner_webauthn_challenges: {
+        Row: {
+          challenge: string
+          consumed_at: string | null
+          created_at: string
+          expires_at: string
+          id: string
+          origin: string
+          purpose: string
+          rp_id: string
+          session_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          challenge: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at: string
+          id?: string
+          origin: string
+          purpose: string
+          rp_id: string
+          session_id?: string | null
+          user_id: string
+        }
+        Update: {
+          challenge?: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          origin?: string
+          purpose?: string
+          rp_id?: string
+          session_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_bookmarks: {
+        Row: {
+          created_at: string
+          id: string
+          note_id: string | null
+          slug: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          slug: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          slug?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_category_roadmaps: {
         Row: {
-          id: string;
-          user_id: string;
-          category_id: string;
-          sections: Json;
-          version: number;
-          created_at: string;
-          updated_at: string;
-        };
+          category_id: string
+          created_at: string
+          id: string
+          sections: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
         Insert: {
-          id?: string;
-          user_id: string;
-          category_id: string;
-          sections?: Json;
-          version?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
+          category_id: string
+          created_at?: string
+          id?: string
+          sections?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
         Update: {
-          id?: string;
-          user_id?: string;
-          category_id?: string;
-          sections?: Json;
-          version?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-    };
+          category_id?: string
+          created_at?: string
+          id?: string
+          sections?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: []
+      }
+      user_favorites: {
+        Row: {
+          created_at: string
+          id: string
+          note_id: string | null
+          slug: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          slug: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          slug?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_learning_activity_events: {
+        Row: {
+          activity_date: string
+          created_at: string
+          event_type: string
+          id: string
+          note_id: string
+          note_title: string | null
+          occurred_at: string
+          slug: string
+          source_event_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          activity_date: string
+          created_at?: string
+          event_type: string
+          id?: string
+          note_id: string
+          note_title?: string | null
+          occurred_at?: string
+          slug: string
+          source_event_id?: string | null
+          user_id: string
+        }
+        Update: {
+          activity_date?: string
+          created_at?: string
+          event_type?: string
+          id?: string
+          note_id?: string
+          note_title?: string | null
+          occurred_at?: string
+          slug?: string
+          source_event_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_note_learning_states: {
+        Row: {
+          content_version_at_learn: number | null
+          created_at: string
+          id: string
+          learned_at: string
+          learning_source: string
+          note_id: string
+          operation_id: string | null
+          slug: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_version_at_learn?: number | null
+          created_at?: string
+          id?: string
+          learned_at?: string
+          learning_source?: string
+          note_id: string
+          operation_id?: string | null
+          slug: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content_version_at_learn?: number | null
+          created_at?: string
+          id?: string
+          learned_at?: string
+          learning_source?: string
+          note_id?: string
+          operation_id?: string | null
+          slug?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_note_overrides: {
+        Row: {
+          canonical_note_id: string
+          category: string
+          client_updated_at: string
+          code_examples: number
+          content_blocks: NonNullable<Json>
+          created_at: string
+          description: string
+          featured: boolean
+          id: string
+          is_archived: boolean
+          order_index: number | null
+          plain_text: string
+          raw_markdown: string | null
+          reading_time: number
+          related_slugs: string[]
+          slug: string
+          subcategory: string | null
+          tags: string[]
+          title: string
+          toc: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          canonical_note_id: string
+          category: string
+          client_updated_at?: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id?: string
+          is_archived?: boolean
+          order_index?: number | null
+          plain_text?: string
+          raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
+          slug: string
+          subcategory?: string | null
+          tags?: string[]
+          title: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          canonical_note_id?: string
+          category?: string
+          client_updated_at?: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id?: string
+          is_archived?: boolean
+          order_index?: number | null
+          plain_text?: string
+          raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
+          slug?: string
+          subcategory?: string | null
+          tags?: string[]
+          title?: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_note_overrides_canonical_note_id_fkey"
+            columns: ["canonical_note_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_note_tombstones: {
+        Row: {
+          deleted_at: string
+          id: string
+          note_id: string
+          slug: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          deleted_at?: string
+          id?: string
+          note_id: string
+          slug: string
+          user_id: string
+        }
+        Update: {
+          deleted_at?: string
+          id?: string
+          note_id?: string
+          slug?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_note_undone_operations: {
+        Row: {
+          note_id: string
+          operation_id: string
+          undone_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          note_id: string
+          operation_id: string
+          undone_at?: string
+          user_id: string
+        }
+        Update: {
+          note_id?: string
+          operation_id?: string
+          undone_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_notes: {
+        Row: {
+          category: string
+          client_updated_at: string
+          code_examples: number
+          content_blocks: NonNullable<Json>
+          created_at: string
+          description: string
+          featured: boolean
+          id: string
+          is_archived: boolean
+          order_index: number | null
+          plain_text: string
+          raw_markdown: string | null
+          reading_time: number
+          related_slugs: string[]
+          slug: string
+          subcategory: string | null
+          tags: string[]
+          title: string
+          toc: NonNullable<Json>
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          client_updated_at?: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id?: string
+          is_archived?: boolean
+          order_index?: number | null
+          plain_text?: string
+          raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
+          slug: string
+          subcategory?: string | null
+          tags?: string[]
+          title: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          category?: string
+          client_updated_at?: string
+          code_examples?: number
+          content_blocks?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          featured?: boolean
+          id?: string
+          is_archived?: boolean
+          order_index?: number | null
+          plain_text?: string
+          raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
+          slug?: string
+          subcategory?: string | null
+          tags?: string[]
+          title?: string
+          toc?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: []
+      }
+      user_reading_progress: {
+        Row: {
+          id: string
+          note_id: string | null
+          progress: number
+          slug: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          note_id?: string | null
+          progress: number
+          slug: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          note_id?: string | null
+          progress?: number
+          slug?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_recent_views: {
+        Row: {
+          id: string
+          note_id: string | null
+          slug: string
+          user_id: string
+          viewed_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          note_id?: string | null
+          slug: string
+          user_id: string
+          viewed_at?: string
+        }
+        Update: {
+          id?: string
+          note_id?: string | null
+          slug?: string
+          user_id?: string
+          viewed_at?: string
+        }
+        Relationships: []
+      }
+      user_settings: {
+        Row: {
+          code_size: string
+          color_scheme: string
+          font_size: string
+          reading_tracking_started_at: string | null
+          reading_width: string
+          sidebar_collapsed: boolean
+          sidebar_expanded_categories: string[]
+          theme: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          code_size?: string
+          color_scheme?: string
+          font_size?: string
+          reading_tracking_started_at?: string | null
+          reading_width?: string
+          sidebar_collapsed?: boolean
+          sidebar_expanded_categories?: string[]
+          theme?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          code_size?: string
+          color_scheme?: string
+          font_size?: string
+          reading_tracking_started_at?: string | null
+          reading_width?: string
+          sidebar_collapsed?: boolean
+          sidebar_expanded_categories?: string[]
+          theme?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_study_reviews: {
+        Row: {
+          content_version_at_revision: number | null
+          created_at: string
+          id: string
+          note_id: string | null
+          remarks: string | null
+          revised_at: string
+          topic_slug: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_version_at_revision?: number | null
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          remarks?: string | null
+          revised_at?: string
+          topic_slug: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content_version_at_revision?: number | null
+          created_at?: string
+          id?: string
+          note_id?: string | null
+          remarks?: string | null
+          revised_at?: string
+          topic_slug?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+    }
     Views: {
-      [_ in never]: never;
-    };
+      [_ in never]: never
+    }
     Functions: {
-      acquire_migration_lock: {
-        Args: {
-          p_token: string;
-        };
-        Returns: boolean;
-      };
-      release_migration_lock: {
-        Args: {
-          p_token: string;
-        };
-        Returns: boolean;
-      };
+      acquire_migration_lock: { Args: { p_token: string }; Returns: boolean }
+      acquire_note_lifecycle_lock: {
+        Args: { p_note_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      cleanup_expired_webauthn_challenges: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      clear_topic_study_reviews: {
+        Args: { p_topic_slug: string }
+        Returns: number
+      }
       complete_owner_migration: {
-        Args: {
-          p_token: string;
-          p_counts: Json;
-        };
-        Returns: boolean;
-      };
-      get_owner_migration_status: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json;
-      };
-      get_owner_user_id: {
-        Args: Record<PropertyKey, never>;
-        Returns: string | null;
-      };
-      is_owner: {
-        Args: Record<PropertyKey, never>;
-        Returns: boolean;
-      };
-      save_note_with_revision: {
-        Args: {
-          p_target_id_or_slug: string;
-          p_expected_version?: number | null;
-          p_title?: string | null;
-          p_slug?: string | null;
-          p_category?: string | null;
-          p_subcategory?: string | null;
-          p_description?: string;
-          p_tags?: string[];
-          p_reading_time?: number;
-          p_featured?: boolean;
-          p_order_index?: number | null;
-          p_related_slugs?: string[];
-          p_raw_markdown?: string;
-          p_plain_text?: string;
-          p_code_examples?: number;
-          p_toc?: Json;
-          p_remarks?: string | null;
-          p_is_archived?: boolean;
-          p_clear_subcategory?: boolean;
-        };
-        Returns: Json;
-      };
-      get_note_revision_history: {
-        Args: {
-          p_note_id_or_slug: string;
-        };
-        Returns: {
-          id: string;
-          note_id: string;
-          slug: string;
-          version: number;
-          title: string;
-          plain_text: string;
-          raw_markdown: string | null;
-          remarks: string | null;
-          created_at: string;
-        }[];
-      };
-      reserve_pin_attempt: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json;
-      };
-      reset_pin_attempts: {
-        Args: Record<PropertyKey, never>;
-        Returns: void;
-      };
-      verify_and_update_passkey_counter: {
-        Args: {
-          p_credential_id: string;
-          p_new_counter: number;
-        };
-        Returns: Json;
-      };
+        Args: { p_counts: Json; p_token: string }
+        Returns: boolean
+      }
       consume_webauthn_challenge: {
         Args: {
-          p_challenge_id: string;
-          p_user_id: string;
-          p_purpose: string;
-          p_session_id?: string | null;
-        };
-        Returns: Json;
-      };
-      cleanup_expired_webauthn_challenges: {
-        Args: Record<PropertyKey, never>;
-        Returns: number;
-      };
-      upsert_reading_progress: {
+          p_challenge_id: string
+          p_purpose: string
+          p_session_id?: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      delete_study_revision: { Args: { p_id: string }; Returns: boolean }
+      get_note_revision_history: {
+        Args: { p_note_id_or_slug: string }
+        Returns: {
+          created_at: string
+          id: string
+          note_id: string
+          plain_text: string
+          raw_markdown: string
+          remarks: string
+          slug: string
+          title: string
+          version: number
+        }[]
+      }
+      get_owner_migration_status: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      get_owner_user_id: { Args: Record<PropertyKey, never>; Returns: string }
+      is_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_valid_roadmap_sections: {
+        Args: { p_sections: Json }
+        Returns: boolean
+      }
+      link_roadmap_topic_note: {
+        Args: { p_category_id: string; p_note_id?: string; p_topic_id: string }
+        Returns: Json
+      }
+      mark_note_as_learned: {
         Args: {
-          p_slug: string;
-          p_progress: number;
-          p_note_id?: string | null;
-        };
-        Returns: Json;
-      };
+          p_activity_date: string
+          p_content_version?: number
+          p_learned_at?: string
+          p_note_id: string
+          p_note_title?: string
+          p_operation_id?: string
+          p_slug: string
+        }
+        Returns: Json
+      }
+      record_study_revision: {
+        Args: {
+          p_activity_date: string
+          p_content_version?: number
+          p_id: string
+          p_note_id: string
+          p_note_title?: string
+          p_remarks?: string
+          p_revised_at: string
+          p_topic_slug: string
+        }
+        Returns: Json
+      }
+      release_migration_lock: { Args: { p_token: string }; Returns: boolean }
+      reserve_pin_attempt: { Args: Record<PropertyKey, never>; Returns: Json }
+      reset_pin_attempts: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       save_category_roadmap: {
         Args: {
-          p_category_id: string;
-          p_sections: Json;
-          p_expected_version?: number | null;
-        };
-        Returns: Json;
-      };
+          p_category_id: string
+          p_expected_version?: number
+          p_sections: Json
+        }
+        Returns: Json
+      }
+      save_note_with_revision: {
+        Args: {
+          p_category?: string
+          p_clear_subcategory?: boolean
+          p_code_examples?: number
+          p_description?: string
+          p_expected_version?: number
+          p_featured?: boolean
+          p_is_archived?: boolean
+          p_order_index?: number
+          p_plain_text?: string
+          p_raw_markdown?: string
+          p_reading_time?: number
+          p_related_slugs?: string[]
+          p_remarks?: string
+          p_slug?: string
+          p_subcategory?: string
+          p_tags?: string[]
+          p_target_id_or_slug: string
+          p_title?: string
+          p_toc?: Json
+        }
+        Returns: Json
+      }
       toggle_roadmap_topic_completion: {
         Args: {
-          p_category_id: string;
-          p_topic_id: string;
-          p_completed: boolean;
-          p_completed_at?: string | null;
-        };
-        Returns: Json;
-      };
-      link_roadmap_topic_note: {
-        Args: {
-          p_category_id: string;
-          p_topic_id: string;
-          p_note_id?: string | null;
-        };
-        Returns: Json;
-      };
-    };
-  };
+          p_category_id: string
+          p_completed: boolean
+          p_completed_at?: string
+          p_topic_id: string
+        }
+        Returns: Json
+      }
+      unmark_note_as_learned: {
+        Args: { p_expected_operation_id: string; p_note_id: string }
+        Returns: Json
+      }
+      upsert_reading_progress: {
+        Args: { p_note_id?: string; p_progress: number; p_slug: string }
+        Returns: Json
+      }
+      validate_owner_note_identity: {
+        Args: { p_note_id: string; p_user_id: string }
+        Returns: {
+          resolved_slug: string
+          resolved_title: string
+        }[]
+      }
+      verify_and_update_passkey_counter: {
+        Args: { p_credential_id: string; p_new_counter: number }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
 }
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
+  public: {
+    Enums: {},
+  },
+} as const

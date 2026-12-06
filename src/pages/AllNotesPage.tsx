@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import { ArrowUpDown, FileSearch, Plus, Search, Sparkles } from 'lucide-react';
 import { PageHeader, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard, TopicRow } from '@/components/notes/TopicCard';
+import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
+import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import { categories } from '@/data/categories';
@@ -41,7 +43,7 @@ export function AllNotesPage() {
 
   const activeNotes = useMemo(() => notes.filter((n) => !n.meta.isArchived), [notes]);
 
-  const filtered = useMemo(() => {
+  const filteredBeforeStatus = useMemo(() => {
     const trimmed = query.trim();
     const baseList = trimmed ? searchTopics(trimmed, activeNotes) : activeNotes;
     const matches = baseList.filter((topic) => {
@@ -53,6 +55,14 @@ export function AllNotesPage() {
         : b.meta.createdAt.localeCompare(a.meta.createdAt),
     );
   }, [query, category, sort, activeNotes]);
+
+  const {
+    filterValue: learningStatus,
+    setFilterValue: setLearningStatus,
+    clearFilter: clearLearningStatus,
+    options: learningStatusOptions,
+    filteredTopics: filtered,
+  } = useLearningStatusFilter(filteredBeforeStatus);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -94,6 +104,11 @@ export function AllNotesPage() {
           categories={categories}
           topics={notes}
         />
+        <LearningStatusFilter
+          value={learningStatus}
+          options={learningStatusOptions}
+          onChange={setLearningStatus}
+        />
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-hidden="true">
             <ArrowUpDown className="h-3.5 w-3.5" />
@@ -124,6 +139,7 @@ export function AllNotesPage() {
               onClick={() => {
                 setQuery('');
                 setCategory('all');
+                clearLearningStatus();
               }}
               className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
             >

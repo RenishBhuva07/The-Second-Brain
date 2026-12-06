@@ -90,7 +90,7 @@ export function useReadingActivityTracker({
       mountStabilizedRef.current = true;
       initialProgressRef.current = latestProgressRef.current;
       maxProgressRef.current = latestProgressRef.current;
-    }, 350);
+    }, 450);
 
     const interactionEvents = ['pointerdown', 'keydown', 'mousemove', 'touchstart', 'wheel'] as const;
     for (const evtName of interactionEvents) {

@@ -110,6 +110,21 @@ function createMockSupabaseClient() {
 
   return {
     from: (table: string) => createTableQuery(table),
+    rpc: async (fnName: string, params: any) => {
+      if (fnName === 'delete_study_revision') {
+        tables.user_study_reviews = (tables.user_study_reviews || []).filter(
+          (row: any) => row.id !== params?.p_id
+        );
+        return { data: true, error: null };
+      }
+      if (fnName === 'clear_topic_study_reviews') {
+        tables.user_study_reviews = (tables.user_study_reviews || []).filter(
+          (row: any) => row.topic_slug !== params?.p_topic_slug
+        );
+        return { data: 1, error: null };
+      }
+      return { data: null, error: null };
+    },
     _getTables: () => tables,
   };
 }

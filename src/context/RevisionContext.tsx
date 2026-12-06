@@ -26,6 +26,19 @@ import {
   saveRevisionStore,
   type RevisionStore,
 } from '@/lib/revisionService';
+import {
+  enqueueLifecycleMutation,
+  fetchRemoteLearningStates,
+  flushLifecycleMutationQueue,
+  loadLocalLearningStates,
+  markNoteAsLearnedRemote,
+  recordStudyRevisionRemote,
+  saveLocalLearningStates,
+  unmarkNoteAsLearnedRemote,
+  type LearningStateMap,
+  type NoteLearningState,
+} from '@/lib/learningStateService';
+import { toLocalDateKey } from '@/lib/dateUtils';
 import { useUserData } from '@/context/UserDataContext';
 import { AuthContext } from './AuthContext';
 import {
@@ -34,13 +47,25 @@ import {
   fetchRemoteStudyReviews,
   isPersonalDataSyncEnabled,
   isPhase5MigrationCompleted,
-  upsertRemoteStudyReview,
 } from '@/lib/supabase/personalDataService';
+
+export interface MarkAsLearnedInput {
+  noteId: string;
+  slug: string;
+  noteTitle?: string;
+  contentVersion?: number | null;
+}
 
 export interface RevisionContextValue {
   revisions: RevisionStore;
+  learningStates: LearningStateMap;
+  isLearningHydrated: boolean;
+  isNoteLearned: (noteIdOrSlug: string) => boolean;
+  getLearningState: (noteIdOrSlug: string) => NoteLearningState | null;
+  markAsLearned: (input: MarkAsLearnedInput) => Promise<{ state: NoteLearningState; operationId: string }>;
+  unmarkAsLearned: (noteId: string, expectedOperationId?: string) => Promise<boolean>;
   getTopicRevisions: (slug: string) => TopicRevisionInfo;
-  markAsRevised: (slug: string, remarks?: string, noteId?: string | null) => Promise<RevisionRecord>;
+  markAsRevised: (slug: string, remarks?: string, noteId?: string | null, noteTitle?: string) => Promise<RevisionRecord>;
   deleteRevision: (slug: string, revisionId: string) => Promise<boolean>;
   clearTopicRevisions: (slug: string) => void;
   overviewStats: RevisionOverviewStats;
@@ -53,49 +78,216 @@ const RevisionContext = createContext<RevisionContextValue | null>(null);
 
 export function RevisionProvider({ children }: { children: ReactNode }) {
   const [revisions, setRevisions] = useState<RevisionStore>(loadRevisionStore);
+  const [learningStates, setLearningStates] = useState<LearningStateMap>(() =>
+    loadLocalLearningStates(null)
+  );
+  const [isLearningHydrated, setIsLearningHydrated] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const hasHydratedRef = useRef(false);
-  const deletedRevisionIdsRef = useRef<Set<string>>(new Set());
-  const deletedTopicsRef = useRef<Set<string>>(new Set());
 
   const auth = useContext(AuthContext);
+  const userId = auth?.user?.id ?? null;
   const isAuthenticated = auth?.isAuthenticated ?? false;
-  const userId = auth?.user?.id;
-
   const { recent } = useUserData();
 
-  // Hydrate from Supabase when authenticated
+  const revisionsRef = useRef(revisions);
+  revisionsRef.current = revisions;
+  const learningStatesRef = useRef(learningStates);
+  learningStatesRef.current = learningStates;
+
+  const hydrateFromRemote = useCallback(async (uid: string) => {
+    setIsSyncing(true);
+    try {
+      await flushLifecycleMutationQueue(uid);
+      const [remoteRevisions, remoteLearning] = await Promise.all([
+        fetchRemoteStudyReviews(uid),
+        fetchRemoteLearningStates(uid),
+      ]);
+      setRevisions(remoteRevisions);
+      saveRevisionStore(remoteRevisions);
+      setLearningStates(remoteLearning);
+      saveLocalLearningStates(remoteLearning, uid);
+      setIsLearningHydrated(true);
+    } catch {
+      // Keep local cache on offline/network error
+      setIsLearningHydrated(true);
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated || !userId) {
-      if (!isAuthenticated) {
-        hasHydratedRef.current = false;
-      }
+      hasHydratedRef.current = false;
+      setLearningStates(loadLocalLearningStates(null));
+      setIsLearningHydrated(true);
       return;
     }
 
     if (hasHydratedRef.current) return;
     hasHydratedRef.current = true;
 
-    let isMounted = true;
-    setIsSyncing(true);
+    const cachedLearning = loadLocalLearningStates(userId);
+    if (Object.keys(cachedLearning).length > 0) {
+      setLearningStates(cachedLearning);
+    }
 
-    fetchRemoteStudyReviews(userId)
-      .then((remoteStore) => {
-        if (!isMounted) return;
-        // Authoritative source: Supabase is the single source of truth
-        setRevisions(remoteStore);
-      })
-      .catch((err) => {
-        console.warn('[RevisionContext] Notice: Remote study reviews hydration skipped:', err);
-      })
-      .finally(() => {
-        if (isMounted) setIsSyncing(false);
-      });
+    if (isPersonalDataSyncEnabled() && isPhase5MigrationCompleted()) {
+      void hydrateFromRemote(userId);
+    } else {
+      setIsLearningHydrated(true);
+    }
+  }, [isAuthenticated, userId, hydrateFromRemote]);
 
-    return () => {
-      isMounted = false;
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return;
+    const onOnline = () => {
+      void hydrateFromRemote(userId);
     };
-  }, [isAuthenticated, userId]);
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [isAuthenticated, userId, hydrateFromRemote]);
+
+  const learningStatesBySlug = useMemo(() => {
+    const map = new Map<string, NoteLearningState>();
+    for (const state of Object.values(learningStates)) {
+      map.set(state.slug, state);
+    }
+    return map;
+  }, [learningStates]);
+
+  const getLearningState = useCallback(
+    (noteIdOrSlug: string): NoteLearningState | null => {
+      return learningStates[noteIdOrSlug] ?? learningStatesBySlug.get(noteIdOrSlug) ?? null;
+    },
+    [learningStates, learningStatesBySlug]
+  );
+
+  const isNoteLearned = useCallback(
+    (noteIdOrSlug: string): boolean => {
+      return getLearningState(noteIdOrSlug) !== null;
+    },
+    [getLearningState]
+  );
+
+  const markAsLearned = useCallback(
+    async (input: MarkAsLearnedInput) => {
+      const existing = learningStatesRef.current[input.noteId];
+      if (existing) {
+        return { state: existing, operationId: existing.operationId ?? crypto.randomUUID() };
+      }
+
+      const now = Date.now();
+      const operationId = crypto.randomUUID();
+      const activityDate = toLocalDateKey(now);
+      const optimisticState: NoteLearningState = {
+        noteId: input.noteId,
+        slug: input.slug,
+        learnedAt: now,
+        learningSource: 'manual',
+        operationId,
+        contentVersionAtLearn: input.contentVersion ?? null,
+      };
+
+      const nextMap: LearningStateMap = {
+        ...learningStatesRef.current,
+        [input.noteId]: optimisticState,
+      };
+      setLearningStates(nextMap);
+      saveLocalLearningStates(nextMap, userId);
+
+      if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
+        try {
+          const synced = await markNoteAsLearnedRemote({
+            noteId: input.noteId,
+            slug: input.slug,
+            learnedAt: now,
+            activityDate,
+            operationId,
+            contentVersion: input.contentVersion,
+            noteTitle: input.noteTitle,
+          });
+          const reconciled: LearningStateMap = {
+            ...learningStatesRef.current,
+            [input.noteId]: synced,
+          };
+          setLearningStates(reconciled);
+          saveLocalLearningStates(reconciled, userId);
+          return { state: synced, operationId: synced.operationId ?? operationId };
+        } catch {
+          enqueueLifecycleMutation(userId, {
+            mutationId: crypto.randomUUID(),
+            kind: 'mark_learned',
+            userId,
+            noteId: input.noteId,
+            slug: input.slug,
+            noteTitle: input.noteTitle,
+            learnedAt: now,
+            activityDate,
+            operationId,
+            contentVersion: input.contentVersion,
+            createdAt: now,
+          });
+        }
+      }
+
+      return { state: optimisticState, operationId };
+    },
+    [isAuthenticated, userId]
+  );
+
+  const unmarkAsLearned = useCallback(
+    async (noteId: string, expectedOperationId?: string): Promise<boolean> => {
+      const existing = learningStatesRef.current[noteId];
+      if (!existing) return false;
+      if (
+        expectedOperationId &&
+        existing.operationId &&
+        existing.operationId !== expectedOperationId
+      ) {
+        return false;
+      }
+
+      const existingRevisions = revisionsRef.current[existing.slug] ?? [];
+      if (existingRevisions.length > 0) {
+        return false;
+      }
+
+      const previousMap = learningStatesRef.current;
+      const nextMap = { ...previousMap };
+      delete nextMap[noteId];
+      setLearningStates(nextMap);
+      saveLocalLearningStates(nextMap, userId);
+
+      if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
+        try {
+          const result = await unmarkNoteAsLearnedRemote({
+            noteId,
+            expectedOperationId,
+          });
+          return result.unmarked;
+        } catch (err: unknown) {
+          const code = (err as { code?: string })?.code;
+          if (code === 'P0001') {
+            setLearningStates(previousMap);
+            saveLocalLearningStates(previousMap, userId);
+            return false;
+          }
+          enqueueLifecycleMutation(userId, {
+            mutationId: crypto.randomUUID(),
+            kind: 'unmark_learned',
+            userId,
+            noteId,
+            expectedOperationId,
+            createdAt: Date.now(),
+          });
+        }
+      }
+
+      return true;
+    },
+    [isAuthenticated, userId]
+  );
 
   const getTopicRevisions = useCallback(
     (slug: string): TopicRevisionInfo => {
@@ -108,109 +300,149 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     async (
       slug: string,
       remarks?: string,
-      noteId?: string | null
+      noteId?: string | null,
+      noteTitle?: string
     ): Promise<RevisionRecord> => {
-      let created: RevisionRecord;
-      const previousRevisions = { ...revisions };
+      const learningState =
+        (noteId ? learningStatesRef.current[noteId] : undefined) ??
+        learningStatesBySlug.get(slug);
 
-      setRevisions((prev) => {
-        const { updatedStore, newRecord } = addTopicRevision(prev, slug, { remarks });
-        if (noteId) {
-          newRecord.noteId = noteId;
-        }
-        created = newRecord;
-        return updatedStore;
-      });
-
-      // Optimistic remote write with rollback tracking
-      if (isAuthenticated && userId) {
-        upsertRemoteStudyReview(userId, created!).then((success) => {
-          if (!success) {
-            console.warn('[RevisionContext] Remote review queued for offline retry.');
-          }
-        }).catch((err) => {
-          console.error('[RevisionContext] Remote study review error:', err);
-          setRevisions(previousRevisions);
-        });
+      if (!learningState) {
+        throw new Error('Cannot revise a note before it has been marked as learned.');
       }
 
-      return created!;
+      const resolvedNoteId = noteId ?? learningState.noteId;
+      const previousStore = revisionsRef.current;
+      const { updatedStore: nextStore, newRecord: created } = addTopicRevision(
+        previousStore,
+        slug,
+        { remarks }
+      );
+      created.noteId = resolvedNoteId;
+
+      setRevisions(nextStore);
+      saveRevisionStore(nextStore);
+
+      if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
+        const activityDate = toLocalDateKey(created.revisedAt);
+        try {
+          await recordStudyRevisionRemote({
+            id: created.id,
+            noteId: resolvedNoteId,
+            topicSlug: slug,
+            revisedAt: created.revisedAt,
+            activityDate,
+            remarks: created.remarks,
+            noteTitle,
+          });
+        } catch (err: unknown) {
+          const code = (err as { code?: string })?.code;
+          if (code === 'P0001') {
+            setRevisions(previousStore);
+            saveRevisionStore(previousStore);
+            throw err;
+          }
+          enqueueLifecycleMutation(userId, {
+            mutationId: crypto.randomUUID(),
+            kind: 'record_revision',
+            userId,
+            revisionId: created.id,
+            noteId: resolvedNoteId,
+            slug,
+            noteTitle,
+            revisedAt: created.revisedAt,
+            activityDate,
+            remarks: created.remarks,
+            createdAt: Date.now(),
+          });
+        }
+      }
+
+      return created;
     },
-    [revisions, isAuthenticated, userId]
+    [isAuthenticated, userId, learningStatesBySlug]
   );
 
   const deleteRevision = useCallback(
     async (slug: string, revisionId: string): Promise<boolean> => {
-      let isDeleted = false;
-      const previousRevisions = { ...revisions };
-      deletedRevisionIdsRef.current.add(revisionId);
+      const previousStore = revisionsRef.current;
+      const { updatedStore: nextStore, deleted } = deleteTopicRevision(
+        previousStore,
+        slug,
+        revisionId
+      );
+      if (!deleted) return false;
 
-      setRevisions((prev) => {
-        const { updatedStore, deleted } = deleteTopicRevision(prev, slug, revisionId);
-        isDeleted = deleted;
-        return updatedStore;
-      });
+      setRevisions(nextStore);
+      saveRevisionStore(nextStore);
 
-      // Optimistic remote delete
-      if (isAuthenticated && userId) {
-        deleteRemoteStudyReview(userId, revisionId).then((success) => {
-          if (!success) {
-            console.warn('[RevisionContext] Remote delete review queued for offline retry.');
-          }
-        }).catch(() => {
-          setRevisions(previousRevisions);
+      if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
+        deleteRemoteStudyReview(userId, revisionId).catch(() => {
+          setRevisions(previousStore);
+          saveRevisionStore(previousStore);
         });
       }
-
-      return isDeleted;
+      return true;
     },
-    [revisions, isAuthenticated, userId]
+    [isAuthenticated, userId]
   );
 
   const clearTopicRevisions = useCallback(
     (slug: string) => {
-      deletedTopicsRef.current.add(slug);
-      const previousRevisions = { ...revisions };
+      const previousStore = revisionsRef.current;
+      const nextStore = { ...previousStore };
+      delete nextStore[slug];
+      setRevisions(nextStore);
+      saveRevisionStore(nextStore);
 
-      setRevisions((prev) => {
-        if (!(slug in prev)) return prev;
-        const rest = { ...prev };
-        delete rest[slug];
-        return rest;
-      });
-
-      // Optimistic remote clear for topic
-      if (isAuthenticated && userId) {
+      if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
         clearRemoteTopicStudyReviews(userId, slug).catch(() => {
-          setRevisions(previousRevisions);
+          setRevisions(previousStore);
+          saveRevisionStore(previousStore);
         });
       }
     },
-    [revisions, isAuthenticated, userId]
+    [isAuthenticated, userId]
   );
 
-  const overviewStats = useMemo(() => {
-    return computeRevisionOverviewStats(revisions);
-  }, [revisions]);
+  const learnedAtBySlug = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const state of Object.values(learningStates)) {
+      map[state.slug] = state.learnedAt;
+    }
+    return map;
+  }, [learningStates]);
 
-  const dueRevisions = useMemo(() => {
-    return computeDueRevisionItems({
-      store: revisions,
-      recentViews: recent,
-      limit: 6,
-    });
-  }, [revisions, recent]);
-
-  const retentionMetrics = useMemo(() => {
-    return computeRetentionMetrics({
-      store: revisions,
-      recentViews: recent,
-    });
-  }, [revisions, recent]);
+  const overviewStats = useMemo(() => computeRevisionOverviewStats(revisions), [revisions]);
+  const dueRevisions = useMemo(
+    () =>
+      computeDueRevisionItems({
+        store: revisions,
+        learnedAtBySlug,
+        recentViews: recent,
+        limit: 6,
+      }),
+    [revisions, learnedAtBySlug, recent]
+  );
+  const retentionMetrics = useMemo(
+    () =>
+      computeRetentionMetrics({
+        store: revisions,
+        learnedAtBySlug,
+        recentViews: recent,
+      }),
+    [revisions, learnedAtBySlug, recent]
+  );
 
   const value = useMemo<RevisionContextValue>(
     () => ({
       revisions,
+      learningStates,
+      isLearningHydrated,
+      isNoteLearned,
+      getLearningState,
+      markAsLearned,
+      unmarkAsLearned,
       getTopicRevisions,
       markAsRevised,
       deleteRevision,
@@ -222,6 +454,12 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     }),
     [
       revisions,
+      learningStates,
+      isLearningHydrated,
+      isNoteLearned,
+      getLearningState,
+      markAsLearned,
+      unmarkAsLearned,
       getTopicRevisions,
       markAsRevised,
       deleteRevision,
@@ -237,9 +475,9 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
 }
 
 export function useRevision(): RevisionContextValue {
-  const context = useContext(RevisionContext);
-  if (!context) {
-    throw new Error('useRevision must be used inside a RevisionProvider');
+  const ctx = useContext(RevisionContext);
+  if (!ctx) {
+    throw new Error('useRevision must be used within a RevisionProvider');
   }
-  return context;
+  return ctx;
 }

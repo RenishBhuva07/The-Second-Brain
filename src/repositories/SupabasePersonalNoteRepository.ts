@@ -540,7 +540,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       featured: Boolean(input.featured),
       order_index: input.order ?? null,
       related_slugs: input.related ? [...input.related] : [],
-      content_blocks: contentBlocks as unknown as Json,
+      content_blocks: (contentBlocks ?? []) as unknown as NonNullable<Json>,
       plain_text: plainText,
       code_examples: codeExamples,
       toc: toc as any,
@@ -582,10 +582,10 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     try {
       const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_revision', {
         p_target_id_or_slug: idOrSlug,
-        p_title: input.title ? input.title.trim() : null,
-        p_slug: input.slug ? input.slug.trim() : null,
-        p_category: input.category ? input.category.trim() : null,
-        p_subcategory: rpcSubcategory,
+        p_title: input.title ? input.title.trim() : undefined,
+        p_slug: input.slug ? input.slug.trim() : undefined,
+        p_category: input.category ? input.category.trim() : undefined,
+        p_subcategory: rpcSubcategory as unknown as string | undefined,
         p_clear_subcategory: clearSubcategory,
         p_description: input.description,
         p_tags: input.tags,
@@ -645,7 +645,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
           const blocksToPersist = mergePracticeProblemsIntoBlocks(baseBodyBlocks, effectiveChallenges);
           let lastSyncError: Error | null = null;
           let synced = false;
-          const payload = { content_blocks: blocksToPersist as unknown as Json };
+          const payload = { content_blocks: (blocksToPersist ?? []) as unknown as NonNullable<Json> };
 
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
@@ -769,7 +769,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : existing.featured,
         order_index: input.order !== undefined ? input.order : existing.order_index,
         related_slugs: input.related !== undefined ? [...input.related] : existing.related_slugs,
-        content_blocks: contentBlocks,
+        content_blocks: (contentBlocks ?? []) as NonNullable<Json>,
         raw_markdown: newContent,
         plain_text: plainText,
         code_examples: codeExamples,
@@ -846,7 +846,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : existingOverride.featured,
         order_index: input.order !== undefined ? input.order : existingOverride.order_index,
         related_slugs: input.related !== undefined ? [...input.related] : existingOverride.related_slugs,
-        content_blocks: contentBlocks,
+        content_blocks: (contentBlocks ?? []) as NonNullable<Json>,
         raw_markdown: newContent,
         plain_text: plainText,
         code_examples: codeExamples,
@@ -904,14 +904,14 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         featured: input.featured !== undefined ? input.featured : Boolean(canonicalNote.meta.featured),
         order_index: input.order !== undefined ? input.order : (canonicalNote.meta.order ?? null),
         related_slugs: input.related ? [...input.related] : (canonicalNote.meta.related || []),
-        content_blocks: mergePracticeProblemsIntoBlocks(
+        content_blocks: (mergePracticeProblemsIntoBlocks(
           contentChanged
             ? parseMarkdownToStructuredBlocks(newContent)
             : stripNeuralChallengesBlocks(canonicalNote.contentBlocks || []),
           input.practiceProblems !== undefined
             ? input.practiceProblems
             : canonicalNote.practiceProblems
-        ) as unknown as Json,
+        ) ?? []) as unknown as NonNullable<Json>,
         plain_text: plainText,
         code_examples: codeExamples,
         toc: toc as any,

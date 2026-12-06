@@ -11,6 +11,9 @@ interface NoteActionToolbarProps {
   onEdit: () => void;
   onDelete: () => void;
   deleteTitle?: string;
+  isLearned?: boolean;
+  isLearningHydrated?: boolean;
+  onMarkLearned?: () => Promise<void>;
   onRevise: (slug: string, remarks?: string) => Promise<unknown>;
   onOpenHistory: () => void;
 }
@@ -25,6 +28,9 @@ export function NoteActionToolbar({
   onEdit,
   onDelete,
   deleteTitle,
+  isLearned,
+  isLearningHydrated,
+  onMarkLearned,
   onRevise,
   onOpenHistory,
 }: NoteActionToolbarProps) {
@@ -43,6 +49,9 @@ export function NoteActionToolbar({
       <NoteRevisionActions
         topicSlug={topicSlug}
         topicTitle={topicTitle}
+        isLearned={isLearned}
+        isLearningHydrated={isLearningHydrated}
+        onMarkLearned={onMarkLearned}
         onRevise={onRevise}
         onOpenHistory={onOpenHistory}
       />

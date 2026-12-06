@@ -1,10 +1,11 @@
-import { Brain, CalendarDays, Clock } from 'lucide-react';
+import { Brain, CalendarDays, CheckCircle2, Clock } from 'lucide-react';
 import { formatDate } from '@/lib/format';
 
 interface NoteMetadataProps {
   readingTime: number;
   updatedAt: string;
   revisionCount: number;
+  isLearned?: boolean;
   onOpenRevisionHistory?: () => void;
 }
 
@@ -12,6 +13,7 @@ export function NoteMetadata({
   readingTime,
   updatedAt,
   revisionCount,
+  isLearned = false,
   onOpenRevisionHistory,
 }: NoteMetadataProps) {
   const revisionLabel = `${revisionCount} ${revisionCount === 1 ? 'revision' : 'revisions'}`;
@@ -31,6 +33,18 @@ export function NoteMetadata({
         <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Updated {formatDate(updatedAt)}</span>
       </span>
+
+      {isLearned && (
+        <>
+          <span aria-hidden="true" className="text-line select-none">
+            |
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Learned</span>
+          </span>
+        </>
+      )}
 
       {revisionCount > 0 && (
         <>

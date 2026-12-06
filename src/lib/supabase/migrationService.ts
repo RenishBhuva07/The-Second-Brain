@@ -636,10 +636,10 @@ export async function executeMigration(
         featured: Boolean(note.meta.featured),
         order_index: note.meta.order ?? null,
         related_slugs: note.meta.related || [],
-        content_blocks: mergePracticeProblemsIntoBlocks(
+        content_blocks: (mergePracticeProblemsIntoBlocks(
           bodyBlocks,
           note.practiceProblems
-        ) as unknown as Json,
+        ) ?? []) as unknown as NonNullable<Json>,
         plain_text: note.plainText || '',
         code_examples: note.codeExamples || 0,
         toc: (note.toc || []) as any,
@@ -704,10 +704,10 @@ export async function executeMigration(
         featured: Boolean(override.meta.featured),
         order_index: override.meta.order ?? null,
         related_slugs: override.meta.related || [],
-        content_blocks: mergePracticeProblemsIntoBlocks(
+        content_blocks: (mergePracticeProblemsIntoBlocks(
           overrideBodyBlocks,
           override.practiceProblems
-        ) as unknown as Json,
+        ) ?? []) as unknown as NonNullable<Json>,
         plain_text: override.plainText || '',
         code_examples: override.codeExamples || 0,
         toc: (override.toc || []) as any,

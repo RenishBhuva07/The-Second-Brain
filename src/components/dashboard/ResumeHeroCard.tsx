@@ -15,6 +15,7 @@ import {
 import { getCategory } from '@/data/categories';
 import { formatRelativeTime } from '@/lib/format';
 import { isReadingCompleted } from '@/lib/readingProgress';
+import { useRevision } from '@/context/RevisionContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import type { Topic } from '@/types/content';
 
@@ -41,6 +42,7 @@ export function ResumeHeroCard({
 }: ResumeHeroCardProps) {
   const [revising, setRevising] = useState(false);
   const [revisedSuccess, setRevisedSuccess] = useState(false);
+  const { isNoteLearned, isLearningHydrated, markAsLearned } = useRevision();
   const favoritesContext = useFavorites();
   const isFav = topic ? (favorited ?? favoritesContext.isFavorited(topic.meta.slug)) : false;
   const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
@@ -79,10 +81,28 @@ export function ResumeHeroCard({
     );
   }
 
+  const isLearned = isNoteLearned(topic.id || topic.meta.slug);
+
   const category = getCategory(topic.meta.category);
   const completed = isReadingCompleted(progress);
   const percent = Math.round(progress * 100);
   const estimatedMinLeft = Math.max(1, Math.round(topic.meta.readingTime * (1 - progress)));
+
+  const handleMarkLearned = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (revising) return;
+    setRevising(true);
+    try {
+      await markAsLearned({
+        noteId: topic.id || topic.meta.slug,
+        slug: topic.meta.slug,
+        noteTitle: topic.meta.title,
+        contentVersion: topic.meta.version ?? null,
+      });
+    } finally {
+      setRevising(false);
+    }
+  };
 
   const handleQuickRevise = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -183,7 +203,7 @@ export function ResumeHeroCard({
           <div
             className="h-full rounded-full transition-all duration-500 ease-out"
             style={{
-              width: `${Math.max(5, percent)}%`,
+              width: `${percent}%`,
               backgroundColor: category?.accent ?? 'var(--color-accent)',
             }}
           />
@@ -200,21 +220,37 @@ export function ResumeHeroCard({
           <ArrowRight className="h-4 w-4" />
         </Link>
 
-        <button
-          type="button"
-          onClick={handleQuickRevise}
-          disabled={revising}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/40 active:scale-95 disabled:opacity-50"
-        >
-          {revising ? (
-            <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
-          ) : revisedSuccess ? (
-            <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-          ) : (
-            <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
-          )}
-          <span>{revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}</span>
-        </button>
+        {isLearningHydrated && !isLearned ? (
+          <button
+            type="button"
+            onClick={handleMarkLearned}
+            disabled={revising}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-medium text-accent transition hover:bg-accent/15 active:scale-95 disabled:opacity-50"
+          >
+            {revising ? (
+              <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
+            ) : (
+              <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
+            )}
+            <span>Mark as Learned</span>
+          </button>
+        ) : isLearningHydrated ? (
+          <button
+            type="button"
+            onClick={handleQuickRevise}
+            disabled={revising}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/40 active:scale-95 disabled:opacity-50"
+          >
+            {revising ? (
+              <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
+            ) : revisedSuccess ? (
+              <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
+            )}
+            <span>{revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}</span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

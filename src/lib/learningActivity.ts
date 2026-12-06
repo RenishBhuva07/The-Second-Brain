@@ -46,7 +46,13 @@ export const MEANINGFUL_READING_CONFIG = {
   shortNoteOverflowPx: SHORT_NOTE_OVERFLOW_PX,
 } as const;
 
-export type LearningActivityEventType = 'reading_session' | 'note_completed';
+export type LearningActivityEventType =
+  | 'reading_session'
+  | 'note_completed'
+  | 'topic_learned'
+  | 'topic_revised'
+  | 'note_created'
+  | 'note_refactored';
 
 export interface LearningActivityEvent {
   id: string;
@@ -75,6 +81,9 @@ export interface ActivityDaySummary {
   readingCount: number;
   revisionCount: number;
   completionCount: number;
+  learnedCount?: number;
+  createdCount?: number;
+  refactoredCount?: number;
   level: ActivityIntensityLevel;
   isFuture: boolean;
   hasFullTracking: boolean;
@@ -175,6 +184,9 @@ export function extractAvailableActivityYears(params: {
 interface DayBucket {
   readingByNoteId: Map<string, LearningActivityEvent>;
   completionByNoteId: Map<string, LearningActivityEvent>;
+  learnedByNoteId: Map<string, LearningActivityEvent>;
+  createdByNoteId: Map<string, LearningActivityEvent>;
+  refactoredByNoteId: Map<string, LearningActivityEvent>;
   revisions: ActivityDayItem[];
 }
 
@@ -400,6 +412,9 @@ export function buildActivityCalendar(params: {
       b = {
         readingByNoteId: new Map(),
         completionByNoteId: new Map(),
+        learnedByNoteId: new Map(),
+        createdByNoteId: new Map(),
+        refactoredByNoteId: new Map(),
         revisions: [],
       };
       buckets.set(dateKey, b);
@@ -419,6 +434,18 @@ export function buildActivityCalendar(params: {
     } else if (event.eventType === 'note_completed') {
       if (!bucket.completionByNoteId.has(event.noteId)) {
         bucket.completionByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'topic_learned') {
+      if (!bucket.learnedByNoteId.has(event.noteId)) {
+        bucket.learnedByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'note_created') {
+      if (!bucket.createdByNoteId.has(event.noteId)) {
+        bucket.createdByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'note_refactored') {
+      if (!bucket.refactoredByNoteId.has(event.noteId)) {
+        bucket.refactoredByNoteId.set(event.noteId, event);
       }
     }
   }
@@ -515,9 +542,17 @@ export function buildActivityCalendar(params: {
 
     const readingCount = bucket.readingByNoteId.size;
     const completionCount = bucket.completionByNoteId.size;
+    const learnedCount = bucket.learnedByNoteId.size;
+    const createdCount = bucket.createdByNoteId.size;
+    const refactoredCount = bucket.refactoredByNoteId.size;
     const revisionCount = bucket.revisions.length;
     // Deduplicate reading + completion for the same note on the same day
-    const totalActivities = readingAndCompletionNoteIds.size + revisionCount;
+    const totalActivities =
+      readingAndCompletionNoteIds.size +
+      revisionCount +
+      learnedCount +
+      createdCount +
+      refactoredCount;
 
     return {
       dateKey,
@@ -525,6 +560,9 @@ export function buildActivityCalendar(params: {
       readingCount,
       revisionCount,
       completionCount,
+      learnedCount,
+      createdCount,
+      refactoredCount,
       level: getActivityIntensityLevel(totalActivities),
       isFuture: false,
       hasFullTracking,

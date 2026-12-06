@@ -2,10 +2,11 @@ import type { NoteTombstone, StoredUserNote } from '../types/content.ts';
 import type { CategoryRoadmap } from '../types/roadmap.ts';
 
 const DB_NAME = 'notely_notes_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_USER_NOTES = 'user_notes';
 const STORE_TOMBSTONES = 'tombstones';
 const STORE_ROADMAPS = 'user_category_roadmaps';
+const STORE_LIFECYCLE_QUEUE = 'lifecycle_mutations';
 
 interface StoredCategoryRoadmapRecord {
   cacheKey: string;
@@ -33,6 +34,8 @@ export interface INotesDb {
   getAllCategoryRoadmaps(userId: string): Promise<CategoryRoadmap[]>;
   putCategoryRoadmap(roadmap: CategoryRoadmap): Promise<void>;
   deleteCategoryRoadmap(userId: string, categoryId: string): Promise<boolean>;
+  getLifecycleQueue<T>(userId: string): Promise<T[]>;
+  saveLifecycleQueue<T>(userId: string, queue: T[]): Promise<void>;
   clearAll(): Promise<void>;
 }
 
@@ -43,6 +46,7 @@ class MemoryNotesDb implements INotesDb {
   private userNotes = new Map<string, StoredUserNote>();
   private tombstones = new Map<string, NoteTombstone>();
   private roadmaps = new Map<string, StoredCategoryRoadmapRecord>();
+  private lifecycleQueues = new Map<string, unknown[]>();
 
   async getAllUserNotes(): Promise<StoredUserNote[]> {
     return Array.from(this.userNotes.values());
@@ -118,10 +122,19 @@ class MemoryNotesDb implements INotesDb {
     return this.roadmaps.delete(getRoadmapCacheKey(userId, categoryId));
   }
 
+  async getLifecycleQueue<T>(userId: string): Promise<T[]> {
+    return (this.lifecycleQueues.get(userId) as T[] | undefined) ?? [];
+  }
+
+  async saveLifecycleQueue<T>(userId: string, queue: T[]): Promise<void> {
+    this.lifecycleQueues.set(userId, queue);
+  }
+
   async clearAll(): Promise<void> {
     this.userNotes.clear();
     this.tombstones.clear();
     this.roadmaps.clear();
+    this.lifecycleQueues.clear();
   }
 }
 
@@ -162,6 +175,11 @@ class IndexedDbNotesDb implements INotesDb {
         if (!db.objectStoreNames.contains(STORE_ROADMAPS)) {
           const roadmapStore = db.createObjectStore(STORE_ROADMAPS, { keyPath: 'cacheKey' });
           roadmapStore.createIndex('userId', 'userId', { unique: false });
+        }
+
+        // Durable lifecycle mutation queue (v3)
+        if (!db.objectStoreNames.contains(STORE_LIFECYCLE_QUEUE)) {
+          db.createObjectStore(STORE_LIFECYCLE_QUEUE, { keyPath: 'userId' });
         }
       };
 
@@ -361,6 +379,28 @@ class IndexedDbNotesDb implements INotesDb {
       const store = tx.objectStore(STORE_ROADMAPS);
       const req = store.delete(getRoadmapCacheKey(userId, categoryId));
       req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async getLifecycleQueue<T>(userId: string): Promise<T[]> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_LIFECYCLE_QUEUE, 'readonly');
+      const store = tx.objectStore(STORE_LIFECYCLE_QUEUE);
+      const req = store.get(userId);
+      req.onsuccess = () => resolve((req.result?.queue as T[] | undefined) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async saveLifecycleQueue<T>(userId: string, queue: T[]): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_LIFECYCLE_QUEUE, 'readwrite');
+      const store = tx.objectStore(STORE_LIFECYCLE_QUEUE);
+      const req = store.put({ userId, queue });
+      req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
   }

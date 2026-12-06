@@ -10,6 +10,8 @@ import { useFavorites } from '@/context/FavoritesContext';
 import { RoadmapContext } from '@/context/RoadmapContext';
 import { CategoryHero } from '@/components/categories/CategoryHero';
 import { CategoryPageTabs, type CategoryPageTabId } from '@/components/categories/CategoryPageTabs';
+import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
+import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { CategoryArtwork } from '@/components/categories/artwork/CategoryArtwork';
 import { NeuralRoadmapView } from '@/components/roadmap/NeuralRoadmapView';
 import { calculateRoadmapStats } from '@/lib/roadmap';
@@ -99,6 +101,14 @@ export function CategoryDetailPage() {
     [category, topics]
   );
 
+  const {
+    filterValue: learningStatus,
+    setFilterValue: setLearningStatus,
+    clearFilter: clearLearningStatus,
+    options: learningStatusOptions,
+    filteredTopics: learningFilteredTopics,
+  } = useLearningStatusFilter(taxonomy ? taxonomy.allTopics : []);
+
   const relatedCategories = useMemo(
     () => (category ? getRelatedCategories(category, categories, notes) : []),
     [category, notes]
@@ -126,10 +136,24 @@ export function CategoryDetailPage() {
       ? selectedSubcategory
       : 'all';
 
-  const displayedGroups =
+  const baseGroups =
     effectiveSelectedSubcategory === 'all'
       ? taxonomy.focusAreas
       : [taxonomy.byKey.get(effectiveSelectedSubcategory)!];
+
+  const allowedSlugs =
+    learningStatus === 'all'
+      ? null
+      : new Set(learningFilteredTopics.map((t) => t.meta.slug));
+
+  const displayedGroups = !allowedSlugs
+    ? baseGroups
+    : baseGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) => allowedSlugs.has(item.meta.slug)),
+        }))
+        .filter((group) => group.items.length > 0);
 
   return (
     <>
@@ -145,15 +169,24 @@ export function CategoryDetailPage() {
         onSelectSubcategory={handleSelectSubcategory}
       />
 
-      <CategoryPageTabs
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        accent={category.accent}
-        notesCount={taxonomy.totalCount}
-        roadmapTopicCount={roadmapTopicCount}
-        tabIds={tabIds}
-        panelIds={panelIds}
-      />
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <CategoryPageTabs
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          accent={category.accent}
+          notesCount={taxonomy.totalCount}
+          roadmapTopicCount={roadmapTopicCount}
+          tabIds={tabIds}
+          panelIds={panelIds}
+        />
+        {activeTab === 'notes' && taxonomy.totalCount > 0 && (
+          <LearningStatusFilter
+            value={learningStatus}
+            options={learningStatusOptions}
+            onChange={setLearningStatus}
+          />
+        )}
+      </div>
 
       {pendingTabSwitch && activeTab === 'roadmap' && roadmapOrganizeDirty && (
         <div
@@ -206,7 +239,18 @@ export function CategoryDetailPage() {
             <EmptyState
               icon={Layers}
               title="No matching topics"
-              description="Try selecting a different subtopic above or click 'All' to browse all topics."
+              description="Try selecting a different subtopic or clearing the Learning Status filter."
+              action={
+                learningStatus !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={clearLearningStatus}
+                    className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
+                  >
+                    Clear filter
+                  </button>
+                ) : undefined
+              }
             />
           ) : (
             <>

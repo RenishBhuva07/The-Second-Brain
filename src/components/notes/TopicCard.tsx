@@ -33,13 +33,14 @@ export function TopicCard({
   index = 0,
   showReadingProgress = false,
 }: TopicCardProps) {
-  const { getTopicRevisions } = useRevision();
+  const { getTopicRevisions, isNoteLearned } = useRevision();
   const favoritesContext = useFavorites();
   const { readingProgress, isHydrated } = useUserData();
   const category = showReadingProgress ? getCategory(topic.meta.category) : undefined;
   const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
   const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
   const revisionInfo = getTopicRevisions(topic.meta.slug);
+  const isLearned = isNoteLearned(topic.id || topic.meta.slug);
   const isMastered = revisionInfo.revisionCount >= 3;
 
   return (
@@ -56,9 +57,13 @@ export function TopicCard({
       <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
         <CategoryBadge category={topic.meta.category} asLink />
         <div className="flex items-center gap-1.5">
-          {revisionInfo.revisionCount > 0 && (
+          {revisionInfo.revisionCount > 0 ? (
             <RevisionBadge count={revisionInfo.revisionCount} size="xs" />
-          )}
+          ) : isLearned ? (
+            <span className="inline-flex items-center rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+              Learned
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={(e) => {

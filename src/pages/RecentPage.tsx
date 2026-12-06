@@ -7,6 +7,8 @@ import { useNotes } from '@/context/NotesContext';
 import { formatRelativeTime } from '@/lib/format';
 import { getCategory } from '@/data/categories';
 import type { Topic } from '@/types/content';
+import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
+import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 
 export function RecentPage() {
   const { getNoteBySlug } = useNotes();
@@ -28,12 +30,35 @@ export function RecentPage() {
     [recent, readingProgress, getNoteBySlug],
   );
 
+  const recentTopics = useMemo(() => entries.map((e) => e.topic), [entries]);
+  const {
+    filterValue: learningStatus,
+    setFilterValue: setLearningStatus,
+    clearFilter: clearLearningStatus,
+    options: learningStatusOptions,
+    filteredTopics,
+  } = useLearningStatusFilter(recentTopics);
+
+  const filteredEntries = useMemo(() => {
+    const allowedSlugs = new Set(filteredTopics.map((t) => t.meta.slug));
+    return entries.filter((e) => allowedSlugs.has(e.topic.meta.slug));
+  }, [entries, filteredTopics]);
+
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
         eyebrow="Pick up where you left off"
         title="Recently Viewed"
         description="Your reading history on this device, newest first."
+        actions={
+          entries.length > 0 ? (
+            <LearningStatusFilter
+              value={learningStatus}
+              options={learningStatusOptions}
+              onChange={setLearningStatus}
+            />
+          ) : undefined
+        }
       />
 
       {entries.length === 0 ? (
@@ -51,9 +76,24 @@ export function RecentPage() {
             </Link>
           }
         />
+      ) : filteredEntries.length === 0 ? (
+        <EmptyState
+          icon={History}
+          title="No matching recent notes"
+          description="No recently viewed topics match the selected Learning Status filter."
+          action={
+            <button
+              type="button"
+              onClick={clearLearningStatus}
+              className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
+            >
+              Clear filter
+            </button>
+          }
+        />
       ) : (
         <ol className="space-y-3">
-          {entries.map(({ topic, viewedAt, progress }) => {
+          {filteredEntries.map(({ topic, viewedAt, progress }) => {
             const category = getCategory(topic.meta.category);
             return (
               <li key={topic.meta.slug}>

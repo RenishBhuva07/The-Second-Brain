@@ -1066,7 +1066,7 @@ async function executeUpsertReadingProgress(
         const { data: rpcData, error: rpcError } = await client.rpc('upsert_reading_progress', {
           p_slug: slug,
           p_progress: clampedProgress,
-          p_note_id: resolvedId,
+          p_note_id: resolvedId ?? undefined,
         });
 
         if (!rpcError && rpcData && typeof rpcData === 'object') {
@@ -1439,11 +1439,10 @@ export async function deleteRemoteStudyReview(
   if (!userId || !revisionId) return false;
   beginSyncOperation();
   try {
-    const { error } = await client
-      .from('user_study_reviews')
-      .delete()
-      .eq('user_id', userId)
-      .eq('id', revisionId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (client as any).rpc('delete_study_revision', {
+      p_id: revisionId,
+    });
 
     if (error) {
       console.warn('[PersonalDataService] Failed to delete remote study review:', error.message);
@@ -1468,11 +1467,10 @@ export async function clearRemoteTopicStudyReviews(
 ): Promise<boolean> {
   if (!userId || !topicSlug) return false;
   try {
-    const { error } = await client
-      .from('user_study_reviews')
-      .delete()
-      .eq('user_id', userId)
-      .eq('topic_slug', topicSlug);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (client as any).rpc('clear_topic_study_reviews', {
+      p_topic_slug: topicSlug,
+    });
 
     if (error) {
       console.warn('[PersonalDataService] Failed to clear remote topic reviews:', error.message);
@@ -1523,11 +1521,11 @@ export async function fetchRemoteUserSettings(
 
     return {
       settings: {
-        theme: data.theme,
-        colorScheme: data.color_scheme,
-        fontSize: data.font_size,
-        readingWidth: data.reading_width,
-        codeSize: data.code_size,
+        theme: data.theme as Settings['theme'],
+        colorScheme: data.color_scheme as Settings['colorScheme'],
+        fontSize: data.font_size as Settings['fontSize'],
+        readingWidth: data.reading_width as Settings['readingWidth'],
+        codeSize: data.code_size as Settings['codeSize'],
         sidebarCollapsed: data.sidebar_collapsed,
       },
       sidebarExpandedCategories: Array.isArray(data.sidebar_expanded_categories)

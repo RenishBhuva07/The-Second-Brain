@@ -347,7 +347,7 @@ export async function fetchRemoteLearningActivityEvents(
       noteId: row.note_id,
       slug: row.slug,
       ...(row.note_title ? { noteTitle: row.note_title } : {}),
-      eventType: row.event_type,
+      eventType: row.event_type as LearningActivityEventType,
       activityDate: row.activity_date,
       occurredAt: new Date(row.occurred_at).getTime(),
     }));
@@ -380,7 +380,7 @@ export async function upsertRemoteLearningActivityEvent(
         note_id: event.noteId,
         slug: event.slug,
         note_title: event.noteTitle ?? null,
-        event_type: event.eventType,
+        event_type: event.eventType as 'reading_session' | 'note_completed',
         activity_date: event.activityDate,
         occurred_at: new Date(event.occurredAt).toISOString(),
       },

@@ -4,6 +4,9 @@ import { Brain, Check, Loader2, MessageSquarePlus } from 'lucide-react';
 interface NoteRevisionActionsProps {
   topicSlug: string;
   topicTitle: string;
+  isLearned?: boolean;
+  isLearningHydrated?: boolean;
+  onMarkLearned?: () => Promise<void>;
   onRevise: (slug: string, remarks?: string) => Promise<unknown>;
   onOpenHistory: () => void;
 }
@@ -11,6 +14,9 @@ interface NoteRevisionActionsProps {
 export function NoteRevisionActions({
   topicSlug,
   topicTitle,
+  isLearned = true,
+  isLearningHydrated = true,
+  onMarkLearned,
   onRevise,
   onOpenHistory,
 }: NoteRevisionActionsProps) {
@@ -71,6 +77,45 @@ export function NoteRevisionActions({
       setSubmitting(false);
     }
   };
+
+  const handleMarkLearned = async () => {
+    if (submitting || !onMarkLearned) return;
+    setSubmitting(true);
+    try {
+      await onMarkLearned();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!isLearningHydrated) {
+    return (
+      <div
+        className="note-hero-revision-group flex h-8 w-36 animate-pulse items-center rounded-lg bg-surface-2"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (!isLearned) {
+    return (
+      <div className="note-hero-revision-group flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handleMarkLearned}
+          disabled={submitting}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm font-medium text-accent transition hover:bg-accent/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95 disabled:opacity-50"
+        >
+          {submitting ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>Mark as Learned</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div ref={popoverRef} className="note-hero-revision-group relative flex flex-wrap items-center gap-2">
