@@ -16,6 +16,10 @@ import {
 import { LearningStatusBadges } from '@/components/ui/LearningStatusBadge';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { RankWatermark } from '@/components/ui/CardWatermark';
+import {
+  DASHBOARD_CARD_SURFACE_CLASSES,
+  DashboardCardFooter,
+} from '@/components/dashboard/DashboardCardPrimitives';
 
 interface RevisionOverviewProps {
   stats: RevisionOverviewStats;
@@ -84,83 +88,125 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
       </div>
 
       {/* Most Revised Topics */}
-      {mostRevised.length > 0 && (
-        <div className="mt-6 rounded-2xl border border-line bg-surface p-5 shadow-soft">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
-                <Flame className="h-4 w-4" />
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-ink">Most Revised Topics</h3>
-                <p className="text-xs text-muted">Concepts with highest revision cadence</p>
+      {(() => {
+        const rankedTopics = mostRevised
+          .map((item, index) => ({
+            item,
+            topic: getNoteBySlug(item.slug),
+            rank: index + 1,
+          }))
+          .filter(
+            (entry): entry is { item: (typeof mostRevised)[number]; topic: NonNullable<ReturnType<typeof getNoteBySlug>>; rank: number } =>
+              Boolean(entry.topic)
+          );
+
+        if (rankedTopics.length === 0) return null;
+
+        const isSingleFeatured = rankedTopics.length === 1;
+        const gridColsClass =
+          rankedTopics.length === 1
+            ? 'grid-cols-1'
+            : rankedTopics.length === 2
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3';
+
+        return (
+          <div className="mt-6 rounded-2xl border border-line bg-surface p-4 shadow-soft sm:p-5">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
+                  <Flame className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Most Revised Topics</h3>
+                  <p className="text-xs text-muted">Concepts with highest revision cadence</p>
+                </div>
               </div>
+              {/* 3D Strip Ribbon Highlight Badge */}
+              <MasteredConceptsBadge />
             </div>
-            {/* 3D Strip Ribbon Highlight Badge */}
-            <MasteredConceptsBadge />
-          </div>
 
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-            {mostRevised.map((item, index) => {
-              const topic = getNoteBySlug(item.slug);
-              if (!topic) return null;
+            <div className={`grid gap-4 sm:gap-5 ${gridColsClass}`}>
+              {rankedTopics.map(({ item, topic, rank }) => {
+                const isMastered = item.count >= 5;
+                const isProficient = item.count >= 3;
 
-              const rank = index + 1;
-              const isMastered = item.count >= 5;
-              const isProficient = item.count >= 3;
-
-              const rankLabel =
-                isMastered
+                const rankLabel = isMastered
                   ? `Rank #${rank} Master`
                   : isProficient
-                  ? `Rank #${rank} Expert`
-                  : `Rank #${rank}`;
+                    ? `Rank #${rank} Expert`
+                    : `Rank #${rank}`;
 
-              return (
-                <Link
-                  key={item.slug}
-                  to={`/notes/${item.slug}`}
-                  className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-line/90 bg-surface p-5 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
-                >
-                  <RankWatermark rank={rank} />
+                return (
+                  <Link
+                    key={item.slug}
+                    to={`/notes/${item.slug}`}
+                    className={`${DASHBOARD_CARD_SURFACE_CLASSES} border-line/90`}
+                  >
+                    <RankWatermark rank={rank} />
 
-                  <div className="relative z-10">
-                    {/* Top Row: 3D Crown Rank Badge & Category Badge */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CrownRankBadge3D rank={rank} label={rankLabel} size="sm" />
-                      <CategoryBadge category={topic.meta.category} />
+                    <div className="relative z-10 flex-1">
+                      {isSingleFeatured ? (
+                        <>
+                          {/* Featured Row 1: Rank badge left, Learning & Revision badges right */}
+                          <div className="flex flex-wrap items-center justify-between gap-2.5">
+                            <CrownRankBadge3D rank={rank} label={rankLabel} size="sm" />
+                            <LearningStatusBadges
+                              isLearned={item.count > 0}
+                              revisionCount={item.count}
+                            />
+                          </div>
+
+                          {/* Featured Row 2: Category badge */}
+                          <div className="mt-3">
+                            <CategoryBadge category={topic.meta.category} />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {/* Multi-column Row 1: Rank badge & Category badge */}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <CrownRankBadge3D rank={rank} label={rankLabel} size="sm" />
+                            <CategoryBadge category={topic.meta.category} />
+                          </div>
+
+                          {/* Multi-column Row 2: Learning & Revision badges */}
+                          <div className="mt-3">
+                            <LearningStatusBadges
+                              isLearned={item.count > 0}
+                              revisionCount={item.count}
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      <h4
+                        className={`mt-3.5 font-semibold leading-snug text-ink transition-colors group-hover:text-accent ${
+                          isSingleFeatured ? 'text-base sm:text-lg' : 'text-base'
+                        }`}
+                      >
+                        {topic.meta.title}
+                      </h4>
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted sm:text-sm">
+                        {topic.meta.description}
+                      </p>
                     </div>
 
-                    {/* Learning Status Row */}
-                    <div className="mt-2.5">
-                      <LearningStatusBadges
-                        isLearned={item.count > 0}
-                        revisionCount={item.count}
-                      />
-                    </div>
-
-                    <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
-                      {topic.meta.title}
-                    </p>
-                    <p className="mt-1.5 line-clamp-2 text-xs text-muted leading-relaxed">
-                      {topic.meta.description}
-                    </p>
-                  </div>
-
-                  {item.lastRevisedAt && (
-                    <div className="relative z-10 mt-4 flex items-center justify-between border-t border-line/60 pt-2.5 text-[11px] text-muted">
-                      <span>Last revised: {formatRelativeTime(item.lastRevisedAt)}</span>
-                      <span className="font-medium text-accent/80 group-hover:text-accent">
-                        {topic.meta.readingTime} min read
-                      </span>
-                    </div>
-                  )}
-                </Link>
-              );
-            })}
+                    {item.lastRevisedAt && (
+                      <DashboardCardFooter className="text-[11px] sm:text-xs">
+                        <span>Last revised: {formatRelativeTime(item.lastRevisedAt)}</span>
+                        <span className="shrink-0 font-medium text-accent/80 group-hover:text-accent">
+                          {topic.meta.readingTime} min read
+                        </span>
+                      </DashboardCardFooter>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }

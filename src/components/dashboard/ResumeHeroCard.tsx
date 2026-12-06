@@ -1,3 +1,4 @@
+import { BookmarkActionButton, FavoriteActionButton } from '@/components/ui/NeuralActionButton';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -144,36 +145,28 @@ export function ResumeHeroCard({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <FavoriteActionButton
+            favorited={isFav}
+            presentation="compact"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               handleToggleFavorite(topic.meta.slug);
             }}
             aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
-            aria-pressed={isFav}
-            className={`rounded-xl p-2 transition-colors ${
-              isFav ? 'text-amber-500 bg-amber-500/10' : 'text-muted hover:bg-surface-2 hover:text-ink'
-            }`}
-          >
-            <Star className={`h-5 w-5 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
-          </button>
-          <button
-            type="button"
+            title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+          />
+          <BookmarkActionButton
+            bookmarked={bookmarked}
+            presentation="compact"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onToggleBookmark(topic.meta.slug);
             }}
             aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark topic'}
-            aria-pressed={bookmarked}
-            className={`rounded-xl p-2 transition-colors ${
-              bookmarked ? 'text-accent bg-accent/10' : 'text-muted hover:bg-surface-2 hover:text-ink'
-            }`}
-          >
-            {bookmarked ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
-          </button>
+            title={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
+          />
         </div>
       </div>
 

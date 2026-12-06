@@ -23,6 +23,13 @@ import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
 import { useSearch } from '@/context/SearchContext';
 import { RevisionOverview } from '@/components/revision/RevisionOverview';
+import { getCategory } from '@/data/categories';
+import { NoteReadingProgress } from '@/components/notes/NoteReadingProgress';
+import { LearningStatusBadges } from '@/components/ui/LearningStatusBadge';
+import {
+  DASHBOARD_CARD_SURFACE_CLASSES,
+  DASHBOARD_GRID_CLASSES,
+} from '@/components/dashboard/DashboardCardPrimitives';
 import { formatRelativeTime } from '@/lib/format';
 import { calculateLibraryReadingStats } from '@/lib/readingProgress';
 import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
@@ -109,7 +116,14 @@ export function DashboardPage() {
     retryProgressSync,
   } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
-  const { overviewStats, dueRevisions, retentionMetrics, markAsRevised } = useRevision();
+  const {
+    overviewStats,
+    dueRevisions,
+    retentionMetrics,
+    markAsRevised,
+    getTopicRevisions,
+    isNoteLearned,
+  } = useRevision();
   const { openSearch } = useSearch();
 
   const [greetingFlow, setGreetingFlow] = useState<GreetingFlowInfo>(() => getGreetingFlow());
@@ -322,7 +336,7 @@ export function DashboardPage() {
           {/* 2. Secondary Continue Reading */}
           {secondaryRecent.length > 0 && (
             <section aria-labelledby="continue-reading-heading">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-5 flex items-center justify-between">
                 <h3 id="continue-reading-heading" className="text-lg font-bold text-ink">
                   Continue Reading
                 </h3>
@@ -335,31 +349,59 @@ export function DashboardPage() {
                 </Link>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                {secondaryRecent.map(({ topic, viewedAt, progress }) => (
-                  <Link
-                    key={topic.meta.slug}
-                    to={`/notes/${topic.meta.slug}`}
-                    className="group rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift"
-                  >
-                    <CategoryBadge category={topic.meta.category} />
-                    <p className="mt-2.5 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">
-                      {topic.meta.title}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">
-                      {topic.meta.description}
-                    </p>
-                    <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                      <div
-                        className="h-full rounded-full bg-accent transition-all duration-300"
-                        style={{ width: `${Math.round(progress * 100)}%` }}
-                      />
-                    </div>
-                    <p className="mt-2 text-[11px] text-muted">
-                      {Math.round(progress * 100)}% read · Viewed {formatRelativeTime(viewedAt)}
-                    </p>
-                  </Link>
-                ))}
+              <div className={DASHBOARD_GRID_CLASSES}>
+                {secondaryRecent.map(({ topic, viewedAt, progress }, index) => {
+                  const category = getCategory(topic.meta.category);
+                  const isLearned = isNoteLearned(topic.id || topic.meta.slug);
+                  const revisionInfo = getTopicRevisions(topic.meta.slug);
+                  const rowStart = Math.floor(index / 2) * 2;
+                  const rowHasLearned = secondaryRecent
+                    .slice(rowStart, rowStart + 2)
+                    .some((entry) => isNoteLearned(entry.topic.id || entry.topic.meta.slug));
+
+                  return (
+                    <Link
+                      key={topic.meta.slug}
+                      to={`/notes/${topic.meta.slug}`}
+                      className={DASHBOARD_CARD_SURFACE_CLASSES}
+                    >
+                      <div className="relative z-10 flex-1">
+                        <div>
+                          <CategoryBadge category={topic.meta.category} />
+                        </div>
+
+                        {isLearned ? (
+                          <div className="mt-3">
+                            <LearningStatusBadges
+                              isLearned={isLearned}
+                              revisionCount={revisionInfo.revisionCount}
+                            />
+                          </div>
+                        ) : rowHasLearned ? (
+                          <div className="mt-3 hidden h-6 sm:block" aria-hidden="true" />
+                        ) : null}
+
+                        <h4 className="mt-3.5 text-base font-semibold leading-snug text-ink transition-colors group-hover:text-accent">
+                          {topic.meta.title}
+                        </h4>
+                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted sm:text-sm">
+                          {topic.meta.description}
+                        </p>
+                      </div>
+
+                      <div className="relative z-10 mt-auto pt-4">
+                        <NoteReadingProgress
+                          progress={progress}
+                          accentColor={category?.accent ?? '#8067F5'}
+                          className="border-t border-line/70 pt-4"
+                        />
+                        <p className="mt-2.5 text-[11px] text-muted sm:text-xs">
+                          Viewed {formatRelativeTime(viewedAt)}
+                        </p>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -390,18 +432,27 @@ export function DashboardPage() {
               </Link>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {recentlyAdded.map((topic, index) => (
-                <TopicCard
-                  key={topic.meta.slug}
-                  topic={topic}
-                  index={index}
-                  bookmarked={isBookmarked(topic.meta.slug)}
-                  onToggleBookmark={toggleBookmark}
-                  favorited={isFavorited(topic.meta.slug)}
-                  onToggleFavorite={toggleFavorite}
-                />
-              ))}
+            <div className={DASHBOARD_GRID_CLASSES}>
+              {recentlyAdded.map((topic, index) => {
+                const rowStart = Math.floor(index / 2) * 2;
+                const rowHasLearned = recentlyAdded
+                  .slice(rowStart, rowStart + 2)
+                  .some((item) => isNoteLearned(item.id || item.meta.slug));
+
+                return (
+                  <TopicCard
+                    key={topic.meta.slug}
+                    topic={topic}
+                    index={index}
+                    bookmarked={isBookmarked(topic.meta.slug)}
+                    onToggleBookmark={toggleBookmark}
+                    favorited={isFavorited(topic.meta.slug)}
+                    onToggleFavorite={toggleFavorite}
+                    dashboardLayout
+                    reserveStatusSpace={rowHasLearned}
+                  />
+                );
+              })}
             </div>
           </section>
         </div>

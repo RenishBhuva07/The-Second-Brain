@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Brain, Check, Loader2, MessageSquarePlus } from 'lucide-react';
+import { Brain, Check, CheckCircle2, History, Loader2, MessageSquarePlus } from 'lucide-react';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 
 interface NoteRevisionActionsProps {
   topicSlug: string;
@@ -91,7 +92,7 @@ export function NoteRevisionActions({
   if (!isLearningHydrated) {
     return (
       <div
-        className="note-hero-revision-group flex h-8 w-36 animate-pulse items-center rounded-lg bg-surface-2"
+        className="note-hero-revision-group flex h-9 w-36 animate-pulse items-center rounded-[10px] bg-surface-2"
         aria-hidden="true"
       />
     );
@@ -100,19 +101,15 @@ export function NoteRevisionActions({
   if (!isLearned) {
     return (
       <div className="note-hero-revision-group flex flex-wrap items-center gap-2">
-        <button
-          type="button"
+        <NeuralActionButton
+          variant="learn"
+          presentation="full"
+          loading={submitting}
           onClick={handleMarkLearned}
-          disabled={submitting}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm font-medium text-accent transition hover:bg-accent/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95 disabled:opacity-50"
+          icon={<CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />}
         >
-          {submitting ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-          ) : (
-            <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
-          )}
-          <span>Mark as Learned</span>
-        </button>
+          Mark as Learned
+        </NeuralActionButton>
       </div>
     );
   }
@@ -120,47 +117,48 @@ export function NoteRevisionActions({
   return (
     <div ref={popoverRef} className="note-hero-revision-group relative flex flex-wrap items-center gap-2">
       {/* Add revision note */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+      <NeuralActionButton
+        variant="revision-note"
+        presentation="full"
         disabled={submitting}
+        onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Add revision note"
         aria-expanded={isOpen}
         title="Add revision notes / remarks"
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95 disabled:opacity-50"
+        icon={<MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden="true" />}
       >
-        <MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="note-hero-revision-note-label">Revision Note</span>
-      </button>
+      </NeuralActionButton>
 
       {/* Revision Sessions */}
-      <button
-        type="button"
+      <NeuralActionButton
+        variant="sessions"
+        presentation="full"
         onClick={onOpenHistory}
         title="View revision sessions"
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95"
+        icon={<History className="h-4 w-4 shrink-0" aria-hidden="true" />}
       >
-        <Brain className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-        <span>Sessions</span>
-      </button>
+        Sessions
+      </NeuralActionButton>
 
       {/* Primary action: Mark as Revised */}
-      <button
-        type="button"
+      <NeuralActionButton
+        variant="revise"
+        presentation="full"
+        loading={submitting}
         onClick={handleQuickRevise}
-        disabled={submitting}
         title="Quickly record revision session for this topic"
-        className="note-hero-primary-action inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-accent/25 bg-accent/15 px-3 text-sm font-semibold text-accent transition hover:bg-accent/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95 disabled:opacity-50"
+        className="note-hero-primary-action"
+        icon={
+          showSuccess ? (
+            <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
+          ) : (
+            <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )
+        }
       >
-        {submitting ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-        ) : showSuccess ? (
-          <Check className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-        ) : (
-          <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
-        )}
-        <span>{showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}</span>
-      </button>
+        {showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}
+      </NeuralActionButton>
 
       {/* Popover dialog for optional remarks */}
       {isOpen && (

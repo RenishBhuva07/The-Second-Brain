@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 
 interface NoteMoreActionsProps {
   onEdit: () => void;
@@ -43,18 +44,18 @@ export function NoteMoreActions({
 
   return (
     <div ref={containerRef} className="relative inline-flex">
-      <button
+      <NeuralActionButton
         ref={triggerRef}
-        type="button"
+        variant="neutral"
+        presentation="full"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-label="More note actions"
         title="More actions"
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface text-muted transition hover:border-line hover:bg-surface-2 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-95"
-      >
-        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-      </button>
+        icon={<MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
+        className="!w-9 !px-0"
+      />
 
       {isOpen && (
         <div

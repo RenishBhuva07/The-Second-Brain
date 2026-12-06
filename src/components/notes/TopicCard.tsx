@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, Clock, Code2, Star } from 'lucide-react';
+import { Clock, Code2 } from 'lucide-react';
+import { BookmarkActionButton, FavoriteActionButton } from '@/components/ui/NeuralActionButton';
 import { getCategory } from '@/data/categories';
 import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
@@ -21,6 +22,10 @@ interface TopicCardProps {
   watermark?: TopicWatermarkVariant;
   index?: number;
   showReadingProgress?: boolean;
+  /** Scopes Dashboard-specific padding, equal-height alignment, and status-row synchronization. */
+  dashboardLayout?: boolean;
+  /** Reserves status-row height on multi-column viewports when a sibling card in the same row has status badges. */
+  reserveStatusSpace?: boolean;
 }
 
 export function TopicCard({
@@ -32,6 +37,8 @@ export function TopicCard({
   watermark,
   index = 0,
   showReadingProgress = false,
+  dashboardLayout = false,
+  reserveStatusSpace = false,
 }: TopicCardProps) {
   const { getTopicRevisions, isNoteLearned } = useRevision();
   const favoritesContext = useFavorites();
@@ -48,20 +55,33 @@ export function TopicCard({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.3), ease: [0.22, 1, 0.36, 1] }}
-      className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface p-5 shadow-soft transition-all duration-300 hover:shadow-lift ${
+      className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface shadow-soft transition-all duration-300 hover:shadow-lift ${
+        dashboardLayout ? 'h-full p-4 sm:p-5' : 'p-5'
+      } ${
         isMastered ? 'border-amber-400/40 hover:border-amber-500/60' : 'border-line hover:border-accent/40'
       }`}
     >
       {watermark && <TopicWatermark variant={watermark} />}
 
       {/* First Row: Category (left) & Actions (top-right) */}
-      <div className="relative z-10 mb-2.5 flex items-center justify-between gap-2">
+      <div
+        className={`relative z-10 flex items-center justify-between gap-2 ${
+          dashboardLayout
+            ? isLearned
+              ? 'mb-3'
+              : reserveStatusSpace
+                ? 'mb-4 sm:mb-3'
+                : 'mb-4'
+            : 'mb-2.5'
+        }`}
+      >
         <div className="min-w-0">
           <CategoryBadge category={topic.meta.category} asLink />
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
+        <div className="flex shrink-0 items-center gap-1.5">
+          <FavoriteActionButton
+            favorited={isFav}
+            presentation="compact"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -72,40 +92,33 @@ export function TopicCard({
                 ? `Remove ${topic.meta.title} from favorites`
                 : `Add ${topic.meta.title} to favorites`
             }
-            aria-pressed={isFav}
-            className={`rounded-lg p-1.5 transition-colors ${
-              isFav ? 'text-amber-500 hover:text-amber-600' : 'text-muted hover:text-ink'
-            }`}
-          >
-            <Star
-              className={`h-[18px] w-[18px] ${isFav ? 'fill-amber-400 text-amber-500' : ''}`}
-            />
-          </button>
-          <button
-            type="button"
+            title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+          />
+          <BookmarkActionButton
+            bookmarked={bookmarked}
+            presentation="compact"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onToggleBookmark(topic.meta.slug);
             }}
             aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
-            aria-pressed={bookmarked}
-            className={`rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}
-          >
-            {bookmarked ? <BookmarkCheck className="h-[18px] w-[18px]" /> : <Bookmark className="h-[18px] w-[18px]" />}
-          </button>
+            title={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
+          />
         </div>
       </div>
 
       {/* Second Row: Learning Status Badges */}
-      {isLearned && (
-        <div className="relative z-10 mb-2.5">
+      {isLearned ? (
+        <div className={`relative z-10 ${dashboardLayout ? 'mb-3' : 'mb-2.5'}`}>
           <LearningStatusBadges
             isLearned={isLearned}
             revisionCount={revisionInfo.revisionCount}
           />
         </div>
-      )}
+      ) : dashboardLayout && reserveStatusSpace ? (
+        <div className="relative z-10 mb-3 hidden h-6 sm:block" aria-hidden="true" />
+      ) : null}
 
       <Link to={`/notes/${topic.meta.slug}`} className="relative z-10 block">
         <h3 className="text-balance text-lg font-semibold leading-snug text-ink transition-colors group-hover:text-accent">
@@ -114,7 +127,7 @@ export function TopicCard({
         <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted">{topic.meta.description}</p>
       </Link>
 
-      <div className="relative z-10 mt-3 flex flex-wrap gap-1.5">
+      <div className={`relative z-10 mt-3 flex flex-wrap gap-1.5 ${dashboardLayout ? 'mb-4' : ''}`}>
         {topic.meta.tags.slice(0, 3).map((tag) => (
           <span key={tag} className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
             {tag}
@@ -131,7 +144,9 @@ export function TopicCard({
         />
       )}
 
-      <div className="relative z-10 mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
+      <div className={`relative z-10 flex items-center gap-4 border-t border-line text-xs text-muted ${
+        dashboardLayout ? 'mt-auto pt-3.5' : 'mt-4 pt-3'
+      }`}>
         <span className="inline-flex items-center gap-1">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           {topic.meta.readingTime} min read
@@ -185,8 +200,9 @@ export function TopicRow({
         className="hidden md:inline-flex shrink-0"
       />
       <span className="hidden w-20 shrink-0 text-right text-xs text-muted md:inline">{topic.meta.readingTime} min</span>
-      <button
-        type="button"
+      <FavoriteActionButton
+        favorited={isFav}
+        presentation="compact"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -197,28 +213,19 @@ export function TopicRow({
             ? `Remove ${topic.meta.title} from favorites`
             : `Add ${topic.meta.title} to favorites`
         }
-        aria-pressed={isFav}
-        className={`shrink-0 rounded-lg p-1.5 transition-colors ${
-          isFav ? 'text-amber-500 hover:text-amber-600' : 'text-muted hover:text-ink'
-        }`}
-      >
-        <Star
-          className={`h-[18px] w-[18px] ${isFav ? 'fill-amber-400 text-amber-500' : ''}`}
-        />
-      </button>
-      <button
-        type="button"
+        title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+      />
+      <BookmarkActionButton
+        bookmarked={bookmarked}
+        presentation="compact"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
           onToggleBookmark(topic.meta.slug);
         }}
         aria-label={bookmarked ? `Remove bookmark from ${topic.meta.title}` : `Bookmark ${topic.meta.title}`}
-        aria-pressed={bookmarked}
-        className={`shrink-0 rounded-lg p-1.5 transition-colors ${bookmarked ? 'text-accent' : 'text-muted hover:text-ink'}`}
-      >
-        {bookmarked ? <BookmarkCheck className="h-[18px] w-[18px]" /> : <Bookmark className="h-[18px] w-[18px]" />}
-      </button>
+        title={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
+      />
     </article>
   );
 }
