@@ -179,3 +179,56 @@ export function buildContentTocFromBlocks(
 
   return items;
 }
+
+/**
+ * Dynamically calculates sticky header + sticky Neural Tabs heights and scrolls
+ * smoothly (respecting reduced motion) to the target heading without overlap.
+ */
+export function scrollToHeadingWithOffset(
+  headingId: string,
+  options: { updateHash?: boolean } = {}
+): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !headingId) {
+    return false;
+  }
+  const target = document.getElementById(headingId);
+  if (!target) return false;
+
+  const prefersReduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let offset = 16; // comfortable top breathing room
+  if (window.innerWidth < 1024) {
+    const mobileHeader = document.querySelector('header');
+    if (mobileHeader) {
+      const headerRect = mobileHeader.getBoundingClientRect();
+      if (headerRect.height > 0 && headerRect.top <= 1) {
+        offset += headerRect.height;
+      }
+    }
+  }
+
+  const tabsGroup = target.closest('[data-neural-tabs-group]');
+  if (tabsGroup) {
+    const stickyNav = tabsGroup.querySelector('[data-neural-tabs-sticky]');
+    if (stickyNav) {
+      const navHeight = stickyNav.getBoundingClientRect().height;
+      if (navHeight > 0) {
+        offset += navHeight;
+      }
+    }
+  }
+
+  const targetTop = target.getBoundingClientRect().top + window.scrollY;
+  window.scrollTo({
+    top: Math.max(0, targetTop - offset),
+    behavior: prefersReduced ? 'auto' : 'smooth',
+  });
+
+  if (options.updateHash !== false && window.location.hash !== `#${headingId}`) {
+    window.history.replaceState(null, '', `#${headingId}`);
+  }
+
+  return true;
+}

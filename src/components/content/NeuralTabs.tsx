@@ -15,6 +15,7 @@ import { motion } from 'framer-motion';
 import { Layers } from 'lucide-react';
 import { NoteRenderContext } from './NoteRenderContext.tsx';
 import { findTabIdForHeading, resolveUniqueTabId } from '../../lib/neuralTabs.ts';
+import { scrollToHeadingWithOffset } from '../../lib/toc.ts';
 import type { ContentBlock } from '../../types/structuredContent.ts';
 
 export interface TabItemProps {
@@ -202,15 +203,9 @@ export function NeuralTabs({
 
       setSelectedTabId(matchedTabId);
       if (shouldScroll && typeof window !== 'undefined' && typeof document !== 'undefined') {
-        const prefersReduced =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
-            document.getElementById(headingId)?.scrollIntoView({
-              behavior: prefersReduced ? 'auto' : 'smooth',
-              block: 'start',
-            });
+            scrollToHeadingWithOffset(headingId);
           });
         });
       }
@@ -337,6 +332,7 @@ export function NeuralTabs({
       {/* Container-scoped sticky, borderless, full-width horizontal tab navigation */}
       <div
         ref={stickyNavRef}
+        data-neural-tabs-sticky=""
         className={`sticky top-14 z-10 border-b bg-canvas transition-shadow duration-150 lg:top-0 ${
           isStuck
             ? 'border-accent/25 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)]'

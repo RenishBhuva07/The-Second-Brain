@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Layers, ListTree } from 'lucide-react';
+import { ChevronDown, Layers, ListTree } from 'lucide-react';
 import { resolveContentHeadingId, slugify, textOf } from '@/lib/text';
-import { resolveActiveHeadingId, type HeadingPosition, type TocItem } from '@/lib/toc';
+import {
+  resolveActiveHeadingId,
+  scrollToHeadingWithOffset,
+  type HeadingPosition,
+  type TocItem,
+} from '@/lib/toc';
 
 export type { TocItem, HeadingPosition };
 
@@ -178,9 +183,35 @@ export function useActiveHeading(ids: string[]): string {
   return activeId;
 }
 
-export function TableOfContents({ items, activeId }: { items: TocItem[]; activeId: string }) {
+export function TableOfContents({
+  items,
+  activeId,
+  onSelectHeading,
+}: {
+  items: TocItem[];
+  activeId: string;
+  onSelectHeading?: () => void;
+}) {
   const navRef = useRef<HTMLElement>(null);
   const linkRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
+
+  // Count tabs per Neural Tabs group
+  const tabCountByGroup = useMemo(() => {
+    const tabsPerGroup = new Map<number, Set<string>>();
+    for (const item of items) {
+      if (item.tabGroupIndex !== undefined && item.tabId) {
+        let set = tabsPerGroup.get(item.tabGroupIndex);
+        if (!set) {
+          set = new Set<string>();
+          tabsPerGroup.set(item.tabGroupIndex, set);
+        }
+        set.add(item.tabId);
+      }
+    }
+    const counts = new Map<number, number>();
+    tabsPerGroup.forEach((set, groupIdx) => counts.set(groupIdx, set.size));
+    return counts;
+  }, [items]);
 
   useEffect(() => {
     if (!activeId || typeof window === 'undefined') return;
@@ -224,13 +255,17 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
         <ListTree className="h-4 w-4" aria-hidden="true" />
         On this page
       </p>
-      <ul className="space-y-1 border-l border-line">
+      <ul className="space-y-0.5 border-l border-line">
         {items.map((item, idx) => {
           const prev = idx > 0 ? items[idx - 1] : null;
+          const isNewTabGroup =
+            item.tabGroupIndex !== undefined && prev?.tabGroupIndex !== item.tabGroupIndex;
           const isNewTabHeader =
             item.tabGroupIndex !== undefined &&
             item.tabId &&
             (prev?.tabGroupIndex !== item.tabGroupIndex || prev?.tabId !== item.tabId);
+          const groupTabCount =
+            item.tabGroupIndex !== undefined ? (tabCountByGroup.get(item.tabGroupIndex) ?? 0) : 0;
 
           const isHiddenInactiveHeading =
             item.tabGroupIndex !== undefined && item.isActiveTab === false;
@@ -239,6 +274,17 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
 
           return (
             <li key={item.id}>
+              {isNewTabGroup && (
+                <div className="mb-1 mt-2.5 flex items-center justify-between gap-2 pl-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <Layers className="h-3 w-3 text-info" aria-hidden="true" />
+                    <span>Neural Tabs</span>
+                  </span>
+                  <span className="font-medium normal-case tracking-normal text-muted/80">
+                    {groupTabCount} {groupTabCount === 1 ? 'view' : 'views'}
+                  </span>
+                </div>
+              )}
               {isNewTabHeader && (
                 <button
                   type="button"
@@ -249,10 +295,10 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
                     );
                   }}
                   aria-expanded={item.isActiveTab !== false}
-                  className={`-ml-px flex w-full items-center gap-1.5 border-l-2 py-1 pl-3 text-left text-xs transition-colors ${
+                  className={`my-0.5 ml-2 flex w-[calc(100%-0.5rem)] items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     item.isActiveTab
-                      ? 'border-accent/60 font-semibold text-accent'
-                      : 'border-transparent font-medium text-muted hover:border-line hover:text-ink'
+                      ? 'border-info/30 bg-info/10 font-semibold text-info'
+                      : 'border-transparent bg-surface-2/50 font-medium text-muted hover:bg-surface-2 hover:text-ink'
                   }`}
                 >
                   <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -269,30 +315,24 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
                     }
                   }}
                   href={`#${item.id}`}
+                  title={item.text}
                   onClick={(event) => {
                     if (typeof window === 'undefined') return;
                     window.dispatchEvent(
                       new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
                     );
 
-                    const target = document.getElementById(item.id);
-                    if (target) {
+                    if (scrollToHeadingWithOffset(item.id)) {
                       event.preventDefault();
-                      target.scrollIntoView({
-                        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-                        block: 'start',
-                      });
-                      if (window.location.hash !== `#${item.id}`) {
-                        window.history.replaceState(null, '', `#${item.id}`);
-                      }
                     }
+                    onSelectHeading?.();
                   }}
                   aria-current={isActive ? 'location' : undefined}
                   className={`-ml-px block border-l-2 py-1.5 text-sm leading-snug transition-colors ${
                     item.tabGroupIndex !== undefined
                       ? item.level === 3
-                        ? 'pl-10'
-                        : 'pl-6'
+                        ? 'pl-9'
+                        : 'pl-5'
                       : item.level === 3
                         ? 'pl-8'
                         : 'pl-4'
@@ -302,7 +342,7 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
                       : 'border-transparent text-muted hover:border-line hover:text-ink'
                   }`}
                 >
-                  {item.text}
+                  <span className="line-clamp-2">{item.text}</span>
                 </a>
               )}
             </li>
@@ -310,5 +350,57 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
         })}
       </ul>
     </nav>
+  );
+}
+
+export function MobileTableOfContents({
+  items,
+  activeId,
+}: {
+  items: TocItem[];
+  activeId: string;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (items.length === 0) return null;
+
+  const activeItem = items.find((item) => item.id === activeId);
+
+  return (
+    <div className="mb-6 rounded-xl border border-line bg-surface/60 xl:hidden">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-surface-2/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <ListTree className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <span className="shrink-0 font-semibold uppercase tracking-[0.12em] text-muted">
+            On this page
+          </span>
+          {activeItem && (
+            <span className="truncate font-medium text-ink">
+              · {activeItem.text}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+      {isOpen && (
+        <div className="border-t border-line px-3.5 py-3">
+          <TableOfContents
+            items={items}
+            activeId={activeId}
+            onSelectHeading={() => setIsOpen(false)}
+          />
+        </div>
+      )}
+    </div>
   );
 }

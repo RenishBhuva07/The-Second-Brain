@@ -7,6 +7,7 @@ import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
 import { LinkedFromSection } from '@/components/notes/LinkedFromSection';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
 import {
+  MobileTableOfContents,
   TableOfContents,
   useActiveHeading,
   useTableOfContents,
@@ -281,7 +282,8 @@ function TopicView({ slug }: { slug: string }) {
             data-testid="note-content-body"
             className="flow-root [&>.brain-prose>*:last-child]:mb-0 [&_.brain-prose>.brain-prose>*:last-child]:mb-0"
           >
-            <NoteBody note={topic} revealTabId={revealTabId} />
+            <MobileTableOfContents items={tocItems} activeId={activeId} />
+          <NoteBody note={topic} revealTabId={revealTabId} />
           </div>
 
           <NeuralChallengesSection challenges={topic.practiceProblems} />
