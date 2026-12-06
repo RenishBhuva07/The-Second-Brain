@@ -142,6 +142,7 @@ export function AllNotesPage() {
               onToggleBookmark={toggleBookmark}
               favorited={isFavorited(topic.meta.slug)}
               onToggleFavorite={toggleFavorite}
+              showReadingProgress
             />
           ))}
         </div>

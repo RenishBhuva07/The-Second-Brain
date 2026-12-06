@@ -5,9 +5,11 @@ import { getCategory } from '@/data/categories';
 import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useUserData } from '@/context/UserDataContext';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { TopicWatermark, type TopicWatermarkVariant } from '@/components/ui/CardWatermark';
+import { NoteReadingProgress } from '@/components/notes/NoteReadingProgress';
 import type { Topic } from '@/types/content';
 
 interface TopicCardProps {
@@ -18,6 +20,7 @@ interface TopicCardProps {
   onToggleFavorite?: (slug: string) => void;
   watermark?: TopicWatermarkVariant;
   index?: number;
+  showReadingProgress?: boolean;
 }
 
 export function TopicCard({
@@ -28,9 +31,12 @@ export function TopicCard({
   onToggleFavorite,
   watermark,
   index = 0,
+  showReadingProgress = false,
 }: TopicCardProps) {
   const { getTopicRevisions } = useRevision();
   const favoritesContext = useFavorites();
+  const { readingProgress, isHydrated } = useUserData();
+  const category = showReadingProgress ? getCategory(topic.meta.category) : undefined;
   const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
   const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
   const revisionInfo = getTopicRevisions(topic.meta.slug);
@@ -104,6 +110,15 @@ export function TopicCard({
           </span>
         ))}
       </div>
+
+      {showReadingProgress && (
+        <NoteReadingProgress
+          progress={readingProgress[topic.meta.slug]}
+          accentColor={category?.accent ?? '#8067F5'}
+          isHydrated={isHydrated}
+          className="relative z-10 mt-4 border-t border-line pt-3"
+        />
+      )}
 
       <div className="relative z-10 mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
         <span className="inline-flex items-center gap-1">

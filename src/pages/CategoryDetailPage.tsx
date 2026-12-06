@@ -301,6 +301,7 @@ function TopicGroup({
             onToggleBookmark={onToggleBookmark}
             favorited={isFavorited(topic.meta.slug)}
             onToggleFavorite={onToggleFavorite}
+            showReadingProgress
           />
         ))}
       </div>
