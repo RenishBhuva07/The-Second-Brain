@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Brain, Check, CheckCircle2, History, Loader2, MessageSquarePlus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Brain, Check, CheckCircle2, History, MessageSquarePlus, X } from 'lucide-react';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NeuralModal } from '@/components/ui/NeuralModal';
 
 interface NoteRevisionActionsProps {
   topicSlug: string;
@@ -24,44 +25,26 @@ export function NoteRevisionActions({
   const [isOpen, setIsOpen] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (submitting) return;
 
     setSubmitting(true);
+    setSaveError(null);
     try {
       await onRevise(topicSlug, remarks.trim() ? remarks.trim() : undefined);
       setRemarks('');
       setIsOpen(false);
       setShowSuccess(true);
       setTimeout(() => setShowSuccess(false), 3000);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Failed to save revision note. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -115,7 +98,7 @@ export function NoteRevisionActions({
   }
 
   return (
-    <div ref={popoverRef} className="note-hero-revision-group relative flex flex-wrap items-center gap-2">
+    <div className="note-hero-revision-group relative flex flex-wrap items-center gap-2">
       {/* Add revision note */}
       <NeuralActionButton
         variant="revision-note"
@@ -160,57 +143,107 @@ export function NoteRevisionActions({
         {showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}
       </NeuralActionButton>
 
-      {/* Popover dialog for optional remarks */}
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-label="Add revision note"
-          className="absolute left-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-4 shadow-xl sm:left-auto sm:right-0"
-        >
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Add Revision Note
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="text-xs text-muted hover:text-ink"
+      {/* Add Revision Note Modal */}
+      <NeuralModal
+        open={isOpen}
+        onClose={() => {
+          if (!submitting) {
+            setSaveError(null);
+            setIsOpen(false);
+          }
+        }}
+        ariaLabelledBy="add-revision-note-title"
+        ariaDescribedBy="add-revision-note-subtitle"
+        maxWidthClassName="max-w-[460px]"
+        initialFocusRef={textareaRef}
+        preventClose={submitting}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-purple-300/60 bg-purple-500/10 text-purple-600 dark:border-purple-400/30 dark:bg-purple-500/15 dark:text-purple-300">
+              <MessageSquarePlus className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="add-revision-note-title" className="text-base font-bold text-ink sm:text-lg">
+                Add Revision Note
+              </h2>
+              <p id="add-revision-note-subtitle" className="mt-0.5 text-xs text-muted">
+                Record your revision session
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            disabled={submitting}
+            aria-label="Close Add Revision Note dialog"
+            className="rounded-xl p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
+            <div className="rounded-xl border border-purple-200/70 bg-purple-50/60 px-3.5 py-2.5 dark:border-purple-500/25 dark:bg-purple-950/30">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700/80 dark:text-purple-300/80">
+                Note being revised
+              </p>
+              <p className="mt-0.5 line-clamp-1 text-sm font-semibold text-ink">
+                {topicTitle}
+              </p>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="revision-note-textarea" className="text-xs font-semibold text-ink">
+                  Revision Note
+                </label>
+                <span className="text-[11px] font-medium text-muted">Optional</span>
+              </div>
+              <textarea
+                ref={textareaRef}
+                id="revision-note-textarea"
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="What did you focus on or revise? (Optional)"
+                rows={4}
+                disabled={submitting}
+                className="w-full resize-none rounded-xl border border-purple-200/80 bg-purple-50/30 p-3 text-sm text-ink outline-none transition placeholder:text-muted/80 focus:border-purple-500 focus:bg-surface focus:ring-2 focus:ring-purple-500/20 disabled:opacity-60 dark:border-purple-500/30 dark:bg-purple-950/20 dark:focus:border-purple-400 dark:focus:bg-surface dark:focus:ring-purple-400/20"
+              />
+            </div>
+
+            {saveError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                {saveError}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2/40 px-4 py-3.5 sm:px-6 sm:py-4">
+            <NeuralActionButton
+              variant="neutral"
+              presentation="full"
+              disabled={submitting}
+              onClick={() => {
+                setSaveError(null);
+                setIsOpen(false);
+              }}
             >
               Cancel
-            </button>
+            </NeuralActionButton>
+            <NeuralActionButton
+              type="submit"
+              variant="revise"
+              presentation="full"
+              loading={submitting}
+            >
+              Save Revision
+            </NeuralActionButton>
           </div>
-          <p className="mb-3 text-xs text-muted">
-            Recording session for <strong className="text-ink">{topicTitle}</strong>.
-          </p>
-          <form onSubmit={handleSubmit}>
-            <textarea
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              placeholder="What did you focus on or revise? (Optional)"
-              rows={3}
-              className="w-full resize-none rounded-xl border border-line bg-surface-2 p-2.5 text-xs text-ink outline-none transition placeholder:text-muted focus:border-accent focus:bg-surface"
-              autoFocus
-            />
-            <div className="mt-3 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg px-2.5 py-1 text-xs font-medium text-muted hover:text-ink"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-canvas shadow-soft transition hover:opacity-90 disabled:opacity-50"
-              >
-                {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                Save Revision
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </NeuralModal>
     </div>
   );
 }

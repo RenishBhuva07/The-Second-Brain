@@ -8,7 +8,8 @@ export type NeuralActionVariant =
   | 'revision-note'
   | 'sessions'
   | 'revise'
-  | 'neutral';
+  | 'neutral'
+  | 'danger';
 
 export type NeuralActionPresentation = 'full' | 'compact';
 
@@ -155,6 +156,23 @@ const VARIANT_STYLES: Record<Exclude<NeuralActionVariant, 'neutral'>, VariantSty
     active:
       'active:shadow-[0_1px_3px_rgba(88,28,135,0.42),inset_0_1.5px_2.5px_rgba(59,7,100,0.58)]',
     focusRing: 'focus-visible:ring-purple-400/80',
+    specular: 'from-white/45 via-white/15 to-transparent',
+  },
+  danger: {
+    base: [
+      'bg-gradient-to-b from-rose-500 via-red-600 to-red-700 text-white border-rose-300/75',
+      'dark:from-rose-600 dark:via-red-700 dark:to-red-900 dark:text-white dark:border-rose-400/50',
+      'shadow-[0_3px_10px_-2px_rgba(225,29,72,0.42),inset_0_1px_0.5px_rgba(255,255,255,0.72),inset_0_-1.5px_2px_rgba(136,19,55,0.48)]',
+      'dark:shadow-[0_3px_12px_-2px_rgba(225,29,72,0.46),inset_0_1px_0.5px_rgba(255,255,255,0.4),inset_0_-1.5px_2px_rgba(76,5,25,0.65)]',
+    ].join(' '),
+    hover: [
+      'hover:from-rose-400 hover:via-red-500 hover:to-red-700',
+      'dark:hover:from-rose-500 dark:hover:via-red-600 dark:hover:to-red-800',
+      'hover:shadow-[0_5px_14px_-2px_rgba(225,29,72,0.5),inset_0_1px_0.5px_rgba(255,255,255,0.78),inset_0_-1.5px_2px_rgba(136,19,55,0.48)]',
+    ].join(' '),
+    active:
+      'active:shadow-[0_1px_3px_rgba(136,19,55,0.42),inset_0_1.5px_2.5px_rgba(76,5,25,0.58)]',
+    focusRing: 'focus-visible:ring-rose-400/80',
     specular: 'from-white/45 via-white/15 to-transparent',
   },
 };

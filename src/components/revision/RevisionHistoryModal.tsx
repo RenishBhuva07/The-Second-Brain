@@ -1,21 +1,27 @@
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useMemo, useState } from 'react';
 import {
+  Brain,
+  CheckCircle2,
   Clock,
   History,
+  Info,
   Trash2,
-  AlertCircle,
   X,
 } from 'lucide-react';
 import type { TopicRevisionInfo } from '@/types/revision';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
-import { RevisionBadge } from '@/components/ui/RevisionBadge';
+import { useRevision } from '@/context/RevisionContext';
+import { buildLearningHistoryTimeline } from '@/lib/learningHistory';
+import { LearningStatusBadge } from '@/components/ui/LearningStatusBadge';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NeuralModal } from '@/components/ui/NeuralModal';
+import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
 
 interface RevisionHistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   revisionInfo: TopicRevisionInfo;
+  topicSlug?: string;
   topicTitle: string;
   onDeleteRevision: (revisionId: string) => Promise<boolean>;
 }
@@ -24,235 +30,246 @@ export function RevisionHistoryModal({
   isOpen,
   onClose,
   revisionInfo,
+  topicSlug = '',
   topicTitle,
   onDeleteRevision,
 }: RevisionHistoryModalProps) {
-  const { revisionCount, lastRevisedAt, history } = revisionInfo;
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const { revisionCount, lastRevisedAt } = revisionInfo;
+  const { getLearningState, isLearningHydrated } = useRevision();
+  const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<{
+    id: string;
+    revisionNumber: number;
+    timestamp: number;
+  } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Close modal on Escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const learningState = topicSlug ? getLearningState(topicSlug) : null;
+  const isLearned = learningState !== null;
 
-  // Prevent background scrolling when open
-  useEffect(() => {
-    if (isOpen) {
-      const prevOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = prevOverflow;
-      };
-    }
-  }, [isOpen]);
+  const timeline = useMemo(
+    () =>
+      buildLearningHistoryTimeline({
+        slug: topicSlug,
+        revisionInfo,
+        isLearned,
+        learnedAt: learningState?.learnedAt ?? null,
+        learningSource: learningState?.learningSource ?? null,
+      }),
+    [topicSlug, revisionInfo, isLearned, learningState?.learnedAt, learningState?.learningSource]
+  );
 
-  const handleDelete = async (id: string) => {
-    setDeletingId(id);
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteEntry || deletingId) return;
+    setDeletingId(confirmDeleteEntry.id);
     try {
-      await onDeleteRevision(id);
-      setConfirmDeleteId(null);
+      await onDeleteRevision(confirmDeleteEntry.id);
+      setConfirmDeleteEntry(null);
     } finally {
       setDeletingId(null);
     }
   };
 
-  const modalContent = (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="revision-modal-title"
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
-        >
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-ink/50 backdrop-blur-sm transition-opacity"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-
-          {/* Modal Dialog Card */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 flex max-h-[85vh] w-full max-w-2xl flex-col rounded-3xl border border-line bg-surface shadow-2xl"
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-line px-6 py-5">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                  <History className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="revision-modal-title" className="text-lg font-bold text-ink">
-                    Revision Sessions
-                  </h2>
-                  <p className="line-clamp-1 text-xs text-muted">
-                    {topicTitle}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <RevisionBadge count={revisionCount} />
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close revision sessions dialog"
-                  className="rounded-xl p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
+  return (
+    <>
+      <NeuralModal
+        open={isOpen}
+        onClose={onClose}
+        ariaLabelledBy="revision-modal-title"
+        maxWidthClassName="max-w-[680px]"
+      >
+        {/* Header */}
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-purple-300/60 bg-purple-500/10 text-purple-600 dark:border-purple-400/30 dark:bg-purple-500/15 dark:text-purple-300">
+              <History className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="revision-modal-title" className="text-base font-bold text-ink sm:text-lg">
+                Learning &amp; Revision History
+              </h2>
+              <p className="mt-0.5 line-clamp-1 text-xs font-medium text-muted">
+                {topicTitle}
+              </p>
             </div>
+          </div>
 
-            {/* Scrollable Content */}
-            <div className="flex-1 overflow-y-auto px-6 py-6">
-              {history.length === 0 ? (
-                <div className="py-12 text-center">
-                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-muted">
-                    <History className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <h3 className="text-sm font-semibold text-ink">No revisions recorded yet</h3>
-                  <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
-                    When you complete a revision session of "{topicTitle}", click &ldquo;Mark as Revised&rdquo;
-                    to track your memory retention and spaced repetition.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <div className="mb-4 flex items-center justify-between text-xs text-muted">
-                    <span>All revision sessions (newest first)</span>
-                    {lastRevisedAt && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        Last revised: {formatRelativeTime(lastRevisedAt)}
+          <div className="flex items-center gap-2">
+            {isLearningHydrated && isLearned && (
+              <LearningStatusBadge variant="learned" />
+            )}
+            {isLearningHydrated && revisionCount > 0 && (
+              <LearningStatusBadge variant="revision" count={revisionCount} />
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Learning & Revision History dialog"
+              className="rounded-xl p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2/40 px-4 py-2.5 text-xs text-muted sm:px-6">
+          <div className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-purple-500 dark:text-purple-400" aria-hidden="true" />
+            <span>
+              Last revised:{' '}
+              <strong className="font-semibold text-ink">
+                {!isLearningHydrated
+                  ? 'Loading...'
+                  : lastRevisedAt
+                    ? formatDateTime(lastRevisedAt)
+                    : 'Not Yet Revised'}
+              </strong>
+            </span>
+          </div>
+          {isLearningHydrated && (
+            <span className="font-medium">
+              {revisionCount} {revisionCount === 1 ? 'Revision' : 'Revisions'}
+            </span>
+          )}
+        </div>
+
+        {/* Scrollable Timeline Body */}
+        <div className="neural-scroll flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          {!isLearningHydrated ? (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading learning history">
+              <div className="h-20 animate-pulse rounded-2xl bg-surface-2" />
+              <div className="h-20 animate-pulse rounded-2xl bg-surface-2" />
+            </div>
+          ) : timeline.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line py-10 text-center">
+              <History className="mb-2.5 h-8 w-8 text-muted/60" aria-hidden="true" />
+              <p className="text-sm font-semibold text-ink">No learning history yet</p>
+              <p className="mt-1 max-w-xs text-xs text-muted">
+                Mark this note as learned to start tracking your learning and revision timeline.
+              </p>
+            </div>
+          ) : (
+            <ol className="relative space-y-4 before:absolute before:bottom-3 before:left-[15px] before:top-3 before:w-px before:bg-line">
+              {timeline.map((event) => {
+                if (event.type === 'initial_learning') {
+                  return (
+                    <li key={event.id} className="relative pl-10">
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-emerald-300/80 bg-emerald-500/15 text-emerald-600 shadow-sm dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
                       </span>
-                    )}
-                  </div>
 
-                  <div className="relative pl-6 sm:pl-7">
-                    {/* Timeline connector line */}
-                    <div
-                      className="absolute bottom-3 left-2.5 top-3 w-0.5 bg-line sm:left-3"
+                      <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-3.5 dark:border-emerald-500/25 dark:bg-emerald-950/25">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                            Initial Learning
+                          </span>
+                          <span className="text-xs text-muted" title={formatDateTime(event.timestamp)}>
+                            {formatDateTime(event.timestamp)} · {formatRelativeTime(event.timestamp)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm text-ink">{event.description}</p>
+                        {event.isLegacy && (
+                          <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700/80 dark:text-emerald-300/80">
+                            <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>Inferred from historical revision records</span>
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  );
+                }
+
+                return (
+                  <li key={event.id} className="relative pl-10">
+                    <span
                       aria-hidden="true"
-                    />
+                      className="absolute left-0 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-purple-300/80 bg-purple-500/15 text-purple-600 shadow-sm dark:border-purple-400/40 dark:bg-purple-500/20 dark:text-purple-300"
+                    >
+                      <Brain className="h-4 w-4" />
+                    </span>
 
-                    <ul className="space-y-4">
-                      {history.map((record, index) => {
-                        const revisionNumber = history.length - index;
-                        const isConfirming = confirmDeleteId === record.id;
-                        const isDeleting = deletingId === record.id;
+                    <div className="rounded-2xl border border-purple-200/80 bg-purple-50/50 p-3.5 dark:border-purple-500/25 dark:bg-purple-950/25">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                            Revision #{event.revisionNumber}
+                          </span>
+                          <span className="text-xs text-muted" title={formatDateTime(event.timestamp)}>
+                            {formatDateTime(event.timestamp)} · {formatRelativeTime(event.timestamp)}
+                          </span>
+                        </div>
 
-                        return (
-                          <li key={record.id} className="group relative">
-                            {/* Timeline bullet */}
-                            <div className="absolute -left-6 top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-accent bg-surface sm:-left-7">
-                              <div className="h-1.5 w-1.5 rounded-full bg-accent" />
-                            </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteEntry({
+                              id: event.id,
+                              revisionNumber: event.revisionNumber,
+                              timestamp: event.timestamp,
+                            })
+                          }
+                          aria-label={`Delete Revision #${event.revisionNumber}`}
+                          title="Delete this revision"
+                          className="rounded-lg p-1 text-muted transition hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
 
-                            <div className="rounded-2xl border border-line bg-surface-2 p-4 transition-colors group-hover:border-accent/40">
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-bold text-accent">
-                                      Revision #{revisionNumber}
-                                    </span>
-                                    <span className="text-xs text-muted">
-                                      {formatDateTime(record.revisedAt)}
-                                    </span>
-                                    <span className="text-[11px] text-muted">
-                                      ({formatRelativeTime(record.revisedAt)})
-                                    </span>
-                                  </div>
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm text-ink">
+                        {event.remarks?.trim()
+                          ? event.remarks
+                          : 'Standard revision session completed without remarks.'}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
 
-                                  {record.remarks ? (
-                                    <p className="mt-2.5 rounded-xl border border-line/60 bg-surface/80 p-3 text-xs leading-relaxed text-ink">
-                                      {record.remarks}
-                                    </p>
-                                  ) : (
-                                    <p className="mt-1 text-xs italic text-muted">
-                                      Standard revision session recorded.
-                                    </p>
-                                  )}
-                                </div>
+        {/* Footer */}
+        <div className="flex items-center justify-end border-t border-line bg-surface-2/40 px-4 py-3.5 sm:px-6 sm:py-4">
+          <NeuralActionButton variant="neutral" presentation="full" onClick={onClose}>
+            Close
+          </NeuralActionButton>
+        </div>
+      </NeuralModal>
 
-                                {/* Undo / Delete Revision */}
-                                <div className="mt-1 shrink-0 self-end sm:self-start">
-                                  {isConfirming ? (
-                                    <div className="flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs text-red-600 dark:text-red-400">
-                                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                      <span className="font-medium">Delete #{revisionNumber}?</span>
-                                      <button
-                                        type="button"
-                                        disabled={isDeleting}
-                                        onClick={() => handleDelete(record.id)}
-                                        className="ml-1 rounded px-1.5 py-0.5 font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
-                                      >
-                                        {isDeleting ? 'Deleting...' : 'Confirm'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={isDeleting}
-                                        onClick={() => setConfirmDeleteId(null)}
-                                        className="rounded px-1.5 py-0.5 font-medium hover:bg-red-500/20"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteId(record.id)}
-                                      aria-label={`Delete revision #${revisionNumber}`}
-                                      title="Delete revision record"
-                                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted transition hover:bg-red-500/10 hover:text-red-500"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      <span className="hidden sm:inline">Delete</span>
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-end border-t border-line px-6 py-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-line bg-surface-2 px-4 py-2 text-xs font-semibold text-ink transition hover:bg-surface hover:border-accent/40"
-              >
-                Close
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      {/* Nested Delete Revision Confirmation */}
+      <NeuralConfirmDialog
+        open={confirmDeleteEntry !== null}
+        onClose={() => {
+          if (!deletingId) setConfirmDeleteEntry(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        title={
+          confirmDeleteEntry
+            ? `Delete Revision #${confirmDeleteEntry.revisionNumber}?`
+            : 'Delete Revision?'
+        }
+        subtitle={
+          confirmDeleteEntry
+            ? `${topicTitle} · ${formatDateTime(confirmDeleteEntry.timestamp)}`
+            : topicTitle
+        }
+        description={
+          <p>
+            This will remove{' '}
+            <strong className="text-ink">
+              Revision #{confirmDeleteEntry?.revisionNumber}
+            </strong>{' '}
+            from your revision history and recalculate your revision count. Your{' '}
+            <strong className="text-ink">Learned</strong> status will be preserved.
+          </p>
+        }
+        confirmLabel="Delete Revision"
+        loading={deletingId !== null}
+      />
+    </>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(modalContent, document.body);
 }

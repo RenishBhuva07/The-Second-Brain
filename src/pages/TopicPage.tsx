@@ -349,6 +349,7 @@ function TopicView({ slug }: { slug: string }) {
             isOpen={historyModalOpen}
             onClose={() => setHistoryModalOpen(false)}
             revisionInfo={revisionInfo}
+            topicSlug={slug}
             topicTitle={topic.meta.title}
             onDeleteRevision={(revId) => deleteRevision(slug, revId)}
           />
