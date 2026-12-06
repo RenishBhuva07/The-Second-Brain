@@ -13,7 +13,7 @@ import {
   CrownRankBadge3D,
   MasteredConceptsBadge,
 } from '@/components/ui/RichBadge';
-import { RevisionBadge } from '@/components/ui/RevisionBadge';
+import { LearningStatusBadges } from '@/components/ui/LearningStatusBadge';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { RankWatermark } from '@/components/ui/CardWatermark';
 
@@ -125,15 +125,18 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
                   <RankWatermark rank={rank} />
 
                   <div className="relative z-10">
-                    {/* Top Row: 3D Crown Rank Badge on Left, 3D Brain Revision Badge on Right */}
+                    {/* Top Row: 3D Crown Rank Badge & Category Badge */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <CrownRankBadge3D rank={rank} label={rankLabel} size="sm" />
-                      <RevisionBadge count={item.count} size="sm" />
+                      <CategoryBadge category={topic.meta.category} />
                     </div>
 
-                    {/* Standard Category Badge */}
-                    <div className="mt-3">
-                      <CategoryBadge category={topic.meta.category} />
+                    {/* Learning Status Row */}
+                    <div className="mt-2.5">
+                      <LearningStatusBadges
+                        isLearned={item.count > 0}
+                        revisionCount={item.count}
+                      />
                     </div>
 
                     <p className="mt-2 font-semibold text-ink transition-colors group-hover:text-accent line-clamp-1">

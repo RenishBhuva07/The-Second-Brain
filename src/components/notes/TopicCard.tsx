@@ -6,7 +6,7 @@ import { formatDate } from '@/lib/format';
 import { useRevision } from '@/context/RevisionContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useUserData } from '@/context/UserDataContext';
-import { RevisionBadge } from '@/components/ui/RevisionBadge';
+import { LearningStatusBadges } from '@/components/ui/LearningStatusBadge';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { TopicWatermark, type TopicWatermarkVariant } from '@/components/ui/CardWatermark';
 import { NoteReadingProgress } from '@/components/notes/NoteReadingProgress';
@@ -54,16 +54,12 @@ export function TopicCard({
     >
       {watermark && <TopicWatermark variant={watermark} />}
 
-      <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
-        <CategoryBadge category={topic.meta.category} asLink />
-        <div className="flex items-center gap-1.5">
-          {revisionInfo.revisionCount > 0 ? (
-            <RevisionBadge count={revisionInfo.revisionCount} size="xs" />
-          ) : isLearned ? (
-            <span className="inline-flex items-center rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-              Learned
-            </span>
-          ) : null}
+      {/* First Row: Category (left) & Actions (top-right) */}
+      <div className="relative z-10 mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <CategoryBadge category={topic.meta.category} asLink />
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={(e) => {
@@ -100,6 +96,16 @@ export function TopicCard({
           </button>
         </div>
       </div>
+
+      {/* Second Row: Learning Status Badges */}
+      {isLearned && (
+        <div className="relative z-10 mb-2.5">
+          <LearningStatusBadges
+            isLearned={isLearned}
+            revisionCount={revisionInfo.revisionCount}
+          />
+        </div>
+      )}
 
       <Link to={`/notes/${topic.meta.slug}`} className="relative z-10 block">
         <h3 className="text-balance text-lg font-semibold leading-snug text-ink transition-colors group-hover:text-accent">
@@ -150,11 +156,12 @@ export function TopicRow({
   onToggleFavorite,
 }: Omit<TopicCardProps, 'index' | 'watermark'>) {
   const category = getCategory(topic.meta.category);
-  const { getTopicRevisions } = useRevision();
+  const { getTopicRevisions, isNoteLearned } = useRevision();
   const favoritesContext = useFavorites();
   const isFav = favorited ?? favoritesContext.isFavorited(topic.meta.slug);
   const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
   const revisionInfo = getTopicRevisions(topic.meta.slug);
+  const isLearned = isNoteLearned(topic.id || topic.meta.slug);
   return (
     <article className="group relative flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition-shadow duration-300 hover:shadow-lift sm:px-5">
       <span
@@ -172,13 +179,11 @@ export function TopicRow({
         category={topic.meta.category}
         className="hidden shrink-0 sm:inline-flex"
       />
-      {revisionInfo.revisionCount > 0 && (
-        <RevisionBadge
-          count={revisionInfo.revisionCount}
-          size="xs"
-          className="hidden md:inline-flex shrink-0"
-        />
-      )}
+      <LearningStatusBadges
+        isLearned={isLearned}
+        revisionCount={revisionInfo.revisionCount}
+        className="hidden md:inline-flex shrink-0"
+      />
       <span className="hidden w-20 shrink-0 text-right text-xs text-muted md:inline">{topic.meta.readingTime} min</span>
       <button
         type="button"

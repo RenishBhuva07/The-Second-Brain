@@ -107,7 +107,7 @@ export function RevisionHistoryModal({
               </div>
 
               <div className="flex items-center gap-2">
-                <RevisionBadge count={revisionCount} size="sm" />
+                <RevisionBadge count={revisionCount} />
                 <button
                   type="button"
                   onClick={onClose}

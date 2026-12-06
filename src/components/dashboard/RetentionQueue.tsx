@@ -99,7 +99,7 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
                   </div>
 
                   {item.revisionCount > 0 && (
-                    <RevisionBadge count={item.revisionCount} size="xs" />
+                    <RevisionBadge count={item.revisionCount} />
                   )}
                 </div>
 

@@ -1282,7 +1282,7 @@ test("15. Rendering Compatibility: Most Revised Topics renders dynamic RankWater
     { slug: "caching", count: 2, lastRevisedAt: now - 10800_000 },
   ]);
 
-  assert.ok(threeRankHtml.includes("Top mastered concepts"));
+  assert.ok(threeRankHtml.includes("Top revised concepts"));
   assert.ok(threeRankHtml.includes("Rank #1 Master"));
   assert.ok(threeRankHtml.includes("Rank #2 Expert"));
   assert.ok(threeRankHtml.includes("Rank #3"));
@@ -3973,4 +3973,65 @@ Updated tab line.
   // 7. Verify NoteEditorModal and RoadmapEditorModal bundle cleanly without SSR issues
   assert.equal(typeof NoteEditorModal, "function");
   assert.equal(typeof RoadmapEditorModal, "function");
+});
+
+test("Unified 3D LearningStatusBadge & RevisionBadge: universal 24px dimensions, full labels, and visibility rules", async () => {
+  const {
+    LearningStatusBadge,
+    LearningStatusBadges,
+    formatRevisionLabel,
+    UNIVERSAL_BADGE_CLASSES,
+    UNIVERSAL_BADGE_ICON_CLASSES,
+    LEARNING_STATUS_BADGE_PAIR_CLASSES,
+  } = await import("@/components/ui/LearningStatusBadge");
+  const { RevisionBadge } = await import("@/components/ui/RevisionBadge");
+
+  // Full singular/plural labels without abbreviations
+  assert.equal(formatRevisionLabel(1), "1 Revision");
+  assert.equal(formatRevisionLabel(2), "2 Revisions");
+  assert.equal(formatRevisionLabel(5), "5 Revisions");
+  assert.equal(formatRevisionLabel(125), "125 Revisions");
+
+  // Universal 24px dimensions
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("h-6"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("text-[12px]"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("font-bold"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("gap-1"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("px-2.5"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("rounded-full"));
+  assert.ok(UNIVERSAL_BADGE_CLASSES.includes("shrink-0"));
+  assert.ok(UNIVERSAL_BADGE_ICON_CLASSES.includes("h-3.5 w-3.5"));
+  assert.ok(LEARNING_STATUS_BADGE_PAIR_CLASSES.includes("gap-1.5"));
+
+  // Visibility rules & Learned -> Revision ordering
+  const unlearnedHtml = renderToStaticMarkup(
+    React.createElement(LearningStatusBadges, { isLearned: false, revisionCount: 0 }),
+  );
+  assert.equal(unlearnedHtml, "");
+
+  const learnedZeroHtml = renderToStaticMarkup(
+    React.createElement(LearningStatusBadges, { isLearned: true, revisionCount: 0 }),
+  );
+  assert.ok(learnedZeroHtml.includes("Learned"));
+  assert.ok(!learnedZeroHtml.includes("Revision"));
+
+  const learnedOneHtml = renderToStaticMarkup(
+    React.createElement(LearningStatusBadges, { isLearned: true, revisionCount: 1 }),
+  );
+  assert.ok(learnedOneHtml.includes("Learned"));
+  assert.ok(learnedOneHtml.includes("1 Revision"));
+  assert.ok(learnedOneHtml.indexOf("Learned") < learnedOneHtml.indexOf("1 Revision"));
+
+  const learnedFiveHtml = renderToStaticMarkup(
+    React.createElement(LearningStatusBadges, { isLearned: true, revisionCount: 5 }),
+  );
+  assert.ok(learnedFiveHtml.includes("Learned"));
+  assert.ok(learnedFiveHtml.includes("5 Revisions"));
+  assert.ok(learnedFiveHtml.indexOf("Learned") < learnedFiveHtml.indexOf("5 Revisions"));
+
+  // RevisionBadge delegates to LearningStatusBadge
+  const revHtml = renderToStaticMarkup(React.createElement(RevisionBadge, { count: 3 }));
+  assert.ok(revHtml.includes("3 Revisions"));
+  assert.ok(revHtml.includes("h-6"));
+  assert.ok(!revHtml.includes("3 revs"));
 });

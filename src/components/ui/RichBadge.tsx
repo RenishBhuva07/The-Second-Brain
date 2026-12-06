@@ -327,7 +327,7 @@ export function MasteredConceptsBadge({ className = '' }: { className?: string }
   return (
     <div
       className={`group relative inline-flex items-center select-none transition-transform duration-200 hover:scale-[1.02] ${className}`}
-      title="Top Mastered Concepts based on revision cadence"
+      title="Top Revised Concepts based on revision cadence"
     >
       {/* Left 3D Tail + Fold */}
       <svg
@@ -371,7 +371,7 @@ export function MasteredConceptsBadge({ className = '' }: { className?: string }
           <Crown className="h-2.5 w-2.5 text-amber-900" />
         </span>
 
-        <span className="font-extrabold tracking-wide">Top mastered concepts</span>
+        <span className="font-extrabold tracking-wide">Top revised concepts</span>
 
         <Sparkles className="h-3 w-3 text-amber-800" />
       </div>
