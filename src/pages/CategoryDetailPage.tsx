@@ -12,6 +12,7 @@ import { CategoryHero } from '@/components/categories/CategoryHero';
 import { CategoryPageTabs, type CategoryPageTabId } from '@/components/categories/CategoryPageTabs';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
+import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 import { CategoryArtwork } from '@/components/categories/artwork/CategoryArtwork';
 import { NeuralRoadmapView } from '@/components/roadmap/NeuralRoadmapView';
 import { calculateRoadmapStats } from '@/lib/roadmap';
@@ -101,13 +102,23 @@ export function CategoryDetailPage() {
     [category, topics]
   );
 
+  const effectiveSelectedSubcategory =
+    selectedSubcategory === 'all' || (taxonomy && taxonomy.byKey.has(selectedSubcategory))
+      ? selectedSubcategory
+      : 'all';
+
+  const baseTopicsForStatusFilter =
+    effectiveSelectedSubcategory === 'all' || !taxonomy
+      ? taxonomy?.allTopics ?? []
+      : taxonomy.byKey.get(effectiveSelectedSubcategory)?.items ?? [];
+
   const {
     filterValue: learningStatus,
     setFilterValue: setLearningStatus,
     clearFilter: clearLearningStatus,
     options: learningStatusOptions,
     filteredTopics: learningFilteredTopics,
-  } = useLearningStatusFilter(taxonomy ? taxonomy.allTopics : []);
+  } = useLearningStatusFilter(baseTopicsForStatusFilter);
 
   const relatedCategories = useMemo(
     () => (category ? getRelatedCategories(category, categories, notes) : []),
@@ -130,11 +141,6 @@ export function CategoryDetailPage() {
     notes: `${baseId}-panel-notes`,
     roadmap: `${baseId}-panel-roadmap`,
   };
-
-  const effectiveSelectedSubcategory =
-    selectedSubcategory === 'all' || taxonomy.byKey.has(selectedSubcategory)
-      ? selectedSubcategory
-      : 'all';
 
   const baseGroups =
     effectiveSelectedSubcategory === 'all'
@@ -242,22 +248,36 @@ export function CategoryDetailPage() {
               description="Notes for this category have not been added. Create a new note or switch categories to browse your library."
             />
           ) : displayedGroups.length === 0 ? (
-            <EmptyState
-              icon={Layers}
-              title="No matching topics"
-              description="Try selecting a different subtopic or clearing the Learning Status filter."
-              action={
-                learningStatus !== 'all' ? (
-                  <button
-                    type="button"
-                    onClick={clearLearningStatus}
-                    className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
-                  >
-                    Clear filter
-                  </button>
-                ) : undefined
-              }
-            />
+            (() => {
+              const emptyCopy =
+                learningStatus !== 'all'
+                  ? getLearningStatusEmptyState(
+                      learningStatus,
+                      effectiveSelectedSubcategory !== 'all'
+                    )
+                  : {
+                      title: 'No matching topics',
+                      description: 'Try selecting a different subtopic or clearing the filter.',
+                    };
+              return (
+                <EmptyState
+                  icon={Layers}
+                  title={emptyCopy.title}
+                  description={emptyCopy.description}
+                  action={
+                    learningStatus !== 'all' ? (
+                      <button
+                        type="button"
+                        onClick={clearLearningStatus}
+                        className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
+                      >
+                        Clear filter
+                      </button>
+                    ) : undefined
+                  }
+                />
+              );
+            })()
           ) : (
             <>
               {displayedGroups.map((group) => (

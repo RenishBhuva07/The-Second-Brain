@@ -9,6 +9,7 @@ import { getCategory } from '@/data/categories';
 import type { Topic } from '@/types/content';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
+import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 
 export function RecentPage() {
   const { getNoteBySlug } = useNotes();
@@ -77,20 +78,25 @@ export function RecentPage() {
           }
         />
       ) : filteredEntries.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title="No matching recent notes"
-          description="No recently viewed topics match the selected Learning Status filter."
-          action={
-            <button
-              type="button"
-              onClick={clearLearningStatus}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
-            >
-              Clear filter
-            </button>
-          }
-        />
+        (() => {
+          const emptyCopy = getLearningStatusEmptyState(learningStatus, true);
+          return (
+            <EmptyState
+              icon={History}
+              title={emptyCopy.title}
+              description={emptyCopy.description}
+              action={
+                <button
+                  type="button"
+                  onClick={clearLearningStatus}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
+                >
+                  Clear filter
+                </button>
+              }
+            />
+          );
+        })()
       ) : (
         <ol className="space-y-3">
           {filteredEntries.map(({ topic, viewedAt, progress }) => {

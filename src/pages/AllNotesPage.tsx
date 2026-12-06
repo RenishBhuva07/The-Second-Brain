@@ -5,6 +5,7 @@ import { PageHeader, EmptyState } from '@/components/ui/PageHeader';
 import { TopicCard, TopicRow } from '@/components/notes/TopicCard';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
+import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import { categories } from '@/data/categories';
@@ -129,24 +130,48 @@ export function AllNotesPage() {
       </p>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          icon={FileSearch}
-          title="No notes found"
-          description="Nothing matches this search and category combination. Try a different term or clear the filters."
-          action={
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setCategory('all');
-                clearLearningStatus();
-              }}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
-            >
-              Clear filters
-            </button>
-          }
-        />
+        (() => {
+          const hasOtherFilters = Boolean(query.trim()) || category !== 'all';
+          const emptyCopy =
+            learningStatus !== 'all'
+              ? getLearningStatusEmptyState(learningStatus, hasOtherFilters)
+              : {
+                  title: 'No notes found',
+                  description:
+                    'Nothing matches this search and category combination. Try a different term or clear the filters.',
+                };
+          return (
+            <EmptyState
+              icon={FileSearch}
+              title={emptyCopy.title}
+              description={emptyCopy.description}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {learningStatus !== 'all' && hasOtherFilters && (
+                    <button
+                      type="button"
+                      onClick={clearLearningStatus}
+                      className="rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surface-2"
+                    >
+                      Clear status filter
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setCategory('all');
+                      clearLearningStatus();
+                    }}
+                    className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-canvas transition hover:opacity-90"
+                  >
+                    {learningStatus !== 'all' && !hasOtherFilters ? 'Clear filter' : 'Clear filters'}
+                  </button>
+                </div>
+              }
+            />
+          );
+        })()
       ) : layout === 'grid' ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((topic, index) => (

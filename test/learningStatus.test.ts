@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildLearningStatusOptions,
   classifyNoteLearningStatus,
+  getLearningStatusEmptyState,
+  getLearningStatusLabel,
   matchesLearningStatusFilter,
 } from '../src/lib/learningStatus.ts';
 import { computeDueRevisionItems } from '../src/lib/revisionService.ts';
@@ -81,11 +83,13 @@ test('buildLearningStatusOptions dynamically includes higher revision counts', (
 
   const byValue = new Map(options.map((o) => [o.value, o]));
   assert.equal(byValue.get('all')?.count, 5);
-  assert.equal(byValue.get('not_learned')?.count, 2);
-  assert.equal(byValue.get('ready_to_learn')?.count, 1);
-  assert.equal(byValue.get('learned')?.count, 1);
+  assert.equal(byValue.get('not_read')?.count, 4);
+  assert.equal(byValue.get('reading_completed')?.count, 1);
+  assert.equal(byValue.get('all_learned')?.count, 3);
+  assert.equal(byValue.get('all_revised')?.count, 2);
+  assert.equal(byValue.get('revised_1')?.label, '1 Revision');
   assert.equal(byValue.get('revised_1')?.count, 1);
-  assert.equal(byValue.get('revised_7')?.label, 'Revised 7 Times');
+  assert.equal(byValue.get('revised_7')?.label, '7 Revisions');
   assert.equal(byValue.get('revised_7')?.count, 1);
 });
 
@@ -243,4 +247,79 @@ test('buildActivityCalendar aggregates all 5 activity categories without double-
   assert.equal(day.refactoredCount, 1);
   // reading_session + note_completed for n1 deduplicate to 1, plus 1 learned + 1 revision + 1 created + 1 refactored = 5
   assert.equal(day.totalActivities, 5);
+});
+
+test('buildLearningStatusOptions uses simplified flat list, labels, and dynamic revision counts', () => {
+  const options = buildLearningStatusOptions([
+    { classification: 'not_learned', readingProgress: 0.2 },
+    { classification: 'ready_to_learn', readingProgress: 0.95 },
+    { classification: 'learned', readingProgress: 0.1 },
+    { classification: 'revised_1', readingProgress: 1 },
+    { classification: 'revised_10', readingProgress: 0.9 },
+  ]);
+
+  assert.deepEqual(
+    options.map((o) => o.value),
+    ['all', 'not_read', 'reading_completed', 'all_learned', 'all_revised', 'revised_1', 'revised_10']
+  );
+
+  const byValue = new Map(options.map((o) => [o.value, o]));
+  assert.equal(byValue.get('all')?.label, 'All Notes');
+  assert.equal(byValue.get('not_read')?.label, 'Not Read Yet');
+  assert.equal(byValue.get('not_read')?.count, 2);
+  assert.equal(byValue.get('reading_completed')?.label, 'Read');
+  assert.equal(byValue.get('reading_completed')?.count, 3);
+  assert.equal(byValue.get('all_learned')?.label, 'Learned');
+  assert.equal(byValue.get('all_learned')?.count, 3);
+  assert.equal(byValue.get('all_revised')?.label, 'Revised');
+  assert.equal(byValue.get('all_revised')?.count, 2);
+  assert.equal(byValue.get('revised_1')?.label, '1 Revision');
+  assert.equal(byValue.get('revised_10')?.label, '10 Revisions');
+  assert.equal(byValue.has('revised_2'), false);
+});
+
+test('buildLearningStatusOptions keeps selected zero-count exact revision filter visible', () => {
+  const options = buildLearningStatusOptions(['not_learned', 'learned'], 'revised_3');
+  const byValue = new Map(options.map((o) => [o.value, o]));
+  assert.equal(byValue.get('revised_3')?.count, 0);
+  assert.equal(byValue.get('revised_3')?.label, '3 Revisions');
+});
+
+test('31-note example dataset satisfies all count invariants and revised_1 matching', () => {
+  const classifications = [
+    ...Array.from({ length: 23 }, () => ({ classification: 'not_learned' as const, readingProgress: 0.4 })),
+    ...Array.from({ length: 7 }, () => ({ classification: 'ready_to_learn' as const, readingProgress: 0.95 })),
+    { classification: 'revised_1' as const, readingProgress: 1 },
+  ];
+
+  const options = buildLearningStatusOptions(classifications);
+  const byValue = new Map(options.map((o) => [o.value, o]));
+
+  assert.equal(byValue.get('all')?.count, 31);
+  assert.equal(byValue.get('not_read')?.count, 23);
+  assert.equal(byValue.get('reading_completed')?.count, 8);
+  assert.equal(byValue.get('all_learned')?.count, 1);
+  assert.equal(byValue.get('all_revised')?.count, 1);
+  assert.equal(byValue.get('revised_1')?.count, 1);
+
+  assert.equal(matchesLearningStatusFilter('revised_1', 'all_learned'), true);
+  assert.equal(matchesLearningStatusFilter('revised_1', 'all_revised'), true);
+  assert.equal(matchesLearningStatusFilter('revised_1', 'revised_1'), true);
+  assert.equal(matchesLearningStatusFilter('revised_1', 'learned'), false);
+  assert.equal(matchesLearningStatusFilter('not_learned', 'not_read', 0.4), true);
+  assert.equal(matchesLearningStatusFilter('revised_1', 'reading_completed', 1), true);
+});
+
+test('getLearningStatusLabel and getLearningStatusEmptyState return contextual copy', () => {
+  assert.equal(getLearningStatusLabel('not_read'), 'Not Read Yet');
+  assert.equal(getLearningStatusLabel('reading_completed'), 'Read');
+  assert.equal(getLearningStatusLabel('all_learned'), 'Learned');
+  assert.equal(getLearningStatusLabel('learned'), 'Not Yet Revised');
+  assert.equal(getLearningStatusLabel('all_revised'), 'Revised');
+  assert.equal(getLearningStatusLabel('revised_4'), '4 Revisions');
+
+  const emptyLearned = getLearningStatusEmptyState('all_learned', false);
+  assert.equal(emptyLearned.title, 'No learned notes yet');
+  const emptyFiltered = getLearningStatusEmptyState('revised_2', true);
+  assert.match(emptyFiltered.description, /current filters/);
 });

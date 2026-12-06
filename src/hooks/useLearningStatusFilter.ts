@@ -68,8 +68,15 @@ export function useLearningStatusFilter<T extends Topic>(
   }, [topicsBeforeStatusFilter, isHydrated, isNoteLearned, readingProgress, getTopicRevisions]);
 
   const options = useMemo(
-    () => buildLearningStatusOptions(classifiedTopics.map((item) => item.classification)),
-    [classifiedTopics]
+    () =>
+      buildLearningStatusOptions(
+        classifiedTopics.map((item) => ({
+          classification: item.classification,
+          readingProgress: item.progress,
+        })),
+        filterValue
+      ),
+    [classifiedTopics, filterValue]
   );
 
   const filteredTopics = useMemo(() => {
@@ -79,7 +86,7 @@ export function useLearningStatusFilter<T extends Topic>(
       .map((item) => item.topic);
   }, [classifiedTopics, filterValue, topicsBeforeStatusFilter]);
 
-  const clearFilter = useCallback(() => setFilterValue('all'), []);
+  const clearFilter = useCallback(() => setFilterValue('all'), [setFilterValue]);
 
   return {
     filterValue,
