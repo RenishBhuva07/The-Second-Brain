@@ -11,6 +11,7 @@ import {
 
 export interface UseReadingProgressOptions {
   contentRef?: RefObject<HTMLElement | null>;
+  noteKey?: string;
   plainText?: string;
   readingTime?: number;
   enabled?: boolean;
@@ -23,6 +24,23 @@ export interface ReadingProgressTrackerResult {
   isStabilized: boolean;
   shortNoteCompleted: boolean;
   activeDwellMs: number;
+}
+
+function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
+  if (typeof window === 'undefined' || !el) return null;
+  let current: HTMLElement | null = el.parentElement;
+  while (current && current !== document.body && current !== document.documentElement) {
+    const style = window.getComputedStyle(current);
+    const overflowY = style.overflowY;
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      current.scrollHeight > current.clientHeight
+    ) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
 }
 
 function getStickyHeaderHeight(): number {
@@ -47,6 +65,7 @@ export function useReadingProgressState(
 ): ReadingProgressTrackerResult {
   const {
     contentRef,
+    noteKey,
     plainText,
     readingTime,
     enabled = true,
@@ -66,20 +85,48 @@ export function useReadingProgressState(
   const activeDwellMsRef = useRef(0);
   const lastInteractionAtRef = useRef(Date.now());
   const lastMeasuredScrollYRef = useRef(0);
+  const lastProgressRef = useRef(0);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const requiredShortNoteDwellMs = computeRequiredShortNoteDwellMs(plainText, readingTime);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-    let ticking = false;
+    let rafId: number | null = null;
+    const observedContentEl = contentRef?.current ?? null;
+    const scrollContainer = findScrollContainer(observedContentEl);
+
+    const getScrollMetrics = () => {
+      if (scrollContainer) {
+        return {
+          rawScrollY: scrollContainer.scrollTop,
+          viewportHeight: scrollContainer.clientHeight || 1,
+          documentScrollHeight: scrollContainer.scrollHeight || scrollContainer.clientHeight || 1,
+          containerTop: scrollContainer.getBoundingClientRect().top,
+        };
+      }
+      const docEl = document.scrollingElement || document.documentElement;
+      const rawScrollY = window.scrollY ?? docEl.scrollTop ?? 0;
+      const viewportHeight = window.innerHeight || docEl.clientHeight || 1;
+      const documentScrollHeight = docEl.scrollHeight || viewportHeight;
+      return {
+        rawScrollY,
+        viewportHeight,
+        documentScrollHeight,
+        containerTop: 0,
+      };
+    };
+
     isStabilizedRef.current = false;
     isShortNoteRef.current = false;
     shortNoteCompletedRef.current = false;
     hasUserScrolledRef.current = false;
     activeDwellMsRef.current = 0;
     lastInteractionAtRef.current = Date.now();
-    lastMeasuredScrollYRef.current = window.scrollY || document.documentElement.scrollTop || 0;
+    lastMeasuredScrollYRef.current = getScrollMetrics().rawScrollY;
+    lastProgressRef.current = 0;
 
     setScrollProgress(0);
     setIsShortNote(false);
@@ -89,32 +136,45 @@ export function useReadingProgressState(
     setActiveDwellMs(0);
 
     const measure = () => {
-      const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
-      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 1;
-      const documentScrollHeight = document.documentElement.scrollHeight || viewportHeight;
+      rafId = null;
+      const { rawScrollY, viewportHeight, documentScrollHeight, containerTop } = getScrollMetrics();
+      const scrollY = Math.max(0, rawScrollY);
       const contentEl = contentRef?.current;
+
+      let nextShortNote = false;
+      let nextProgress = 0;
 
       if (contentEl) {
         const rect = contentEl.getBoundingClientRect();
-        const contentTop = rect.top + scrollY;
-        const contentBottom = rect.bottom + scrollY;
+        const contentTop = rect.top - containerTop + rawScrollY;
+        const contentBottom = rect.bottom - containerTop + rawScrollY;
         const result = computeContentReadingProgress({
           scrollY,
           viewportHeight,
           documentScrollHeight,
           contentTop,
           contentBottom,
-          stickyHeaderHeight: getStickyHeaderHeight(),
+          stickyHeaderHeight: scrollContainer ? 0 : getStickyHeaderHeight(),
         });
-        isShortNoteRef.current = result.isShortNote;
-        setIsShortNote(result.isShortNote);
-        setScrollProgress(result.progress);
+        nextShortNote = result.isShortNote;
+        nextProgress = result.progress;
       } else {
         const total = documentScrollHeight - viewportHeight;
-        const shortNote = total <= 80;
-        isShortNoteRef.current = shortNote;
-        setIsShortNote(shortNote);
-        setScrollProgress(total > 0 ? Math.min(1, Math.max(0, scrollY / total)) : 0);
+        nextShortNote = total <= 80;
+        nextProgress = total > 0 ? Math.min(1, Math.max(0, scrollY / total)) : 0;
+      }
+
+      if (nextShortNote !== isShortNoteRef.current) {
+        isShortNoteRef.current = nextShortNote;
+        setIsShortNote(nextShortNote);
+      }
+
+      if (
+        Math.abs(nextProgress - lastProgressRef.current) >= 0.001 ||
+        ((nextProgress === 0 || nextProgress === 1) && nextProgress !== lastProgressRef.current)
+      ) {
+        lastProgressRef.current = nextProgress;
+        setScrollProgress(nextProgress);
       }
 
       if (isStabilizedRef.current && Math.abs(scrollY - lastMeasuredScrollYRef.current) > 2) {
@@ -122,13 +182,11 @@ export function useReadingProgressState(
         setHasUserScrolled(true);
       }
       lastMeasuredScrollYRef.current = scrollY;
-      ticking = false;
     };
 
     const scheduleMeasure = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(measure);
-        ticking = true;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(measure);
       }
     };
 
@@ -147,14 +205,16 @@ export function useReadingProgressState(
 
     const stabilizeTimer = window.setTimeout(() => {
       isStabilizedRef.current = true;
-      lastMeasuredScrollYRef.current = window.scrollY || document.documentElement.scrollTop || 0;
+      lastMeasuredScrollYRef.current = Math.max(0, getScrollMetrics().rawScrollY);
       setIsStabilized(true);
       measure();
     }, READING_MOUNT_STABILIZATION_MS);
 
     measure();
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const scrollTarget: EventTarget = scrollContainer ?? window;
+    scrollTarget.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('hashchange', scheduleMeasure);
     window.addEventListener('focus', markInteraction);
 
     const interactionEvents = ['pointerdown', 'keydown', 'mousemove', 'touchstart', 'wheel'] as const;
@@ -163,7 +223,6 @@ export function useReadingProgressState(
     }
     document.addEventListener('visibilitychange', markInteraction);
 
-    const observedContentEl = contentRef?.current;
     if (observedContentEl) {
       observedContentEl.addEventListener('load', onMediaLoad, true);
     }
@@ -176,7 +235,9 @@ export function useReadingProgressState(
       if (observedContentEl) {
         resizeObserver.observe(observedContentEl);
       }
-      if (document.body) {
+      if (scrollContainer) {
+        resizeObserver.observe(scrollContainer);
+      } else if (document.body) {
         resizeObserver.observe(document.body);
       }
     }
@@ -187,7 +248,7 @@ export function useReadingProgressState(
         tickMs: 1000,
         isVisible: document.visibilityState === 'visible',
         isStabilized: isStabilizedRef.current,
-        enabled,
+        enabled: enabledRef.current,
         nowMs: Date.now(),
         lastInteractionAtMs: lastInteractionAtRef.current,
       });
@@ -207,10 +268,15 @@ export function useReadingProgressState(
     }, 1000);
 
     return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.clearTimeout(stabilizeTimer);
       window.clearInterval(dwellInterval);
-      window.removeEventListener('scroll', onScroll);
+      scrollTarget.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('hashchange', scheduleMeasure);
       window.removeEventListener('focus', markInteraction);
       for (const evtName of interactionEvents) {
         window.removeEventListener(evtName, markInteraction);
@@ -223,7 +289,7 @@ export function useReadingProgressState(
         resizeObserver.disconnect();
       }
     };
-  }, [contentRef, enabled, requiredShortNoteDwellMs]);
+  }, [contentRef, noteKey, requiredShortNoteDwellMs]);
 
   const effectiveProgress = shortNoteCompleted ? 1 : scrollProgress;
 
@@ -256,6 +322,7 @@ export function useReadingProgress(options: UseReadingProgressOptions = {}): num
 export function ReadingProgressBar({ progress }: { progress: number }) {
   const { settings } = useSettings();
   const collapsed = settings.sidebarCollapsed;
+  const clampedProgress = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
 
   if (typeof document === 'undefined') return null;
 
@@ -263,10 +330,10 @@ export function ReadingProgressBar({ progress }: { progress: number }) {
     <div
       className={`fixed top-0 right-0 z-40 h-[3px] pointer-events-none transition-[left,opacity] duration-300 ease-out left-0 ${
         collapsed ? 'lg:left-[76px]' : 'lg:left-[264px]'
-      } ${progress > 0 ? 'opacity-100' : 'opacity-0'}`}
+      } ${clampedProgress > 0 ? 'opacity-100' : 'opacity-0'}`}
       role="progressbar"
       aria-label="Reading progress"
-      aria-valuenow={Math.round(progress * 100)}
+      aria-valuenow={Math.round(clampedProgress * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
@@ -274,8 +341,8 @@ export function ReadingProgressBar({ progress }: { progress: number }) {
       <div className="absolute inset-0 bg-line/30" />
       {/* Progress fill */}
       <div
-        className="relative h-full bg-accent shadow-[0_0_8px_rgb(var(--color-accent)/0.6)] transition-[width] duration-150 ease-out"
-        style={{ width: `${progress * 100}%` }}
+        className="relative h-full w-full origin-left bg-accent shadow-[0_0_8px_rgb(var(--color-accent)/0.6)] will-change-transform"
+        style={{ transform: `scaleX(${clampedProgress})` }}
       />
     </div>,
     document.body

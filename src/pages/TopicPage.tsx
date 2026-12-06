@@ -60,6 +60,7 @@ function TopicView({ slug }: { slug: string }) {
     isShortNote,
   } = useReadingProgressState({
     contentRef: noteContentRef,
+    noteKey: slug,
     plainText: topic.plainText,
     readingTime: topic.meta.readingTime,
     enabled: !isProgressLoading,
