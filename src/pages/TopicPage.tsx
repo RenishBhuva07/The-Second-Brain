@@ -11,7 +11,7 @@ import {
   useActiveHeading,
   useTableOfContents,
 } from '@/components/notes/TableOfContents';
-import { buildTopicTocItems } from '@/lib/toc';
+import { buildContentTocFromBlocks, buildTopicTocItems } from '@/lib/toc';
 import { ReadingProgressBar, useReadingProgressState } from '@/hooks/useReadingProgress';
 import { useReadingActivityTracker } from '@/hooks/useReadingActivityTracker';
 import { getCategory } from '@/data/categories';
@@ -85,9 +85,46 @@ function TopicView({ slug }: { slug: string }) {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const handleOpenEdit = useCallback(() => setEditModalOpen(true), []);
 
+  const [activeTabsByGroup, setActiveTabsByGroup] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const syncActiveTabs = () => {
+      const groups = document.querySelectorAll('[data-neural-tabs-group]');
+      const next: Record<number, string> = {};
+      groups.forEach((el, idx) => {
+        const activeIdAttr = el.getAttribute('data-active-tab-id');
+        if (activeIdAttr) next[idx] = activeIdAttr;
+      });
+      setActiveTabsByGroup((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(next);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((k) => prev[Number(k)] === next[Number(k)])
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    syncActiveTabs();
+    window.addEventListener('second-brain:tabs-change', syncActiveTabs);
+    return () => window.removeEventListener('second-brain:tabs-change', syncActiveTabs);
+  }, [slug]);
+
   const content = topic.Content ? <topic.Content /> : null;
   const dynamicToc = useTableOfContents(content);
-  const contentToc = topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
+  const blockToc = useMemo(
+    () =>
+      topic.contentBlocks && topic.contentBlocks.length > 0
+        ? buildContentTocFromBlocks(topic.contentBlocks, activeTabsByGroup)
+        : [],
+    [topic.contentBlocks, activeTabsByGroup]
+  );
+  const contentToc =
+    blockToc.length > 0 ? blockToc : topic.toc && topic.toc.length > 0 ? topic.toc : dynamicToc;
 
   const hasChallenges = useMemo(
     () => getVisibleNeuralChallenges(topic.practiceProblems).length > 0,

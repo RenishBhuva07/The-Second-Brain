@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { motion } from 'framer-motion';
+import { Layers } from 'lucide-react';
 import { NoteRenderContext } from './NoteRenderContext.tsx';
 import { findTabIdForHeading, resolveUniqueTabId } from '../../lib/neuralTabs.ts';
 import type { ContentBlock } from '../../types/structuredContent.ts';
@@ -65,6 +66,10 @@ export function NeuralTabs({
   const indicatorId = useId();
   const { revealTabId } = useContext(NoteRenderContext);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const sectionRef = useRef<HTMLElement>(null);
+  const stickyNavRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [isStuck, setIsStuck] = useState(false);
 
   const resolvedItems = useMemo<NeuralTabsRenderItem[]>(() => {
     if (Array.isArray(items) && items.length > 0) {
@@ -126,6 +131,69 @@ export function NeuralTabs({
     }
   }, [activeTabId]);
 
+  // Detect whether the sticky tab navigation is currently stuck
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId: number | null = null;
+
+    const updateStuckState = () => {
+      rafId = null;
+      const navEl = stickyNavRef.current;
+      const sectionEl = sectionRef.current;
+      if (!navEl || !sectionEl) return;
+
+      const isDesktop = window.innerWidth >= 1024;
+      const stickyTopOffset = isDesktop ? 0 : 56; // MobileTopBar is h-14 (56px)
+      const navRect = navEl.getBoundingClientRect();
+      const sectionRect = sectionEl.getBoundingClientRect();
+
+      const stuck =
+        navRect.top <= stickyTopOffset + 1 &&
+        sectionRect.bottom > stickyTopOffset + navRect.height + 8;
+
+      setIsStuck((prev) => (prev === stuck ? prev : stuck));
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateStuckState);
+    };
+
+    updateStuckState();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tabId: string) => {
+      setSelectedTabId(tabId);
+      if (isStuck && typeof window !== 'undefined' && panelRef.current) {
+        const prefersReduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const isDesktop = window.innerWidth >= 1024;
+        const stickyTopOffset = isDesktop ? 0 : 56;
+        const navHeight = stickyNavRef.current?.getBoundingClientRect().height ?? 44;
+
+        window.requestAnimationFrame(() => {
+          if (!panelRef.current) return;
+          const panelTop = panelRef.current.getBoundingClientRect().top + window.scrollY;
+          const targetY = Math.max(0, panelTop - stickyTopOffset - navHeight - 8);
+          window.scrollTo({
+            top: targetY,
+            behavior: prefersReduced ? 'auto' : 'smooth',
+          });
+        });
+      }
+    },
+    [isStuck]
+  );
+
   const revealHeadingIfInsideTab = useCallback(
     (headingId: string, shouldScroll: boolean) => {
       if (!headingId) return;
@@ -182,7 +250,7 @@ export function NeuralTabs({
   const focusAndSelectTab = (index: number) => {
     const target = resolvedItems[index];
     if (!target) return;
-    setSelectedTabId(target.id);
+    handleSelectTab(target.id);
     const btn = tabButtonRefs.current.get(target.id);
     if (btn) {
       btn.focus();
@@ -241,17 +309,44 @@ export function NeuralTabs({
     );
   }
 
+  const viewCountLabel = `${resolvedItems.length} ${resolvedItems.length === 1 ? 'view' : 'views'}`;
+
   return (
     <section
+      ref={sectionRef}
+      data-neural-tabs-group=""
+      data-active-tab-id={activeItem.id}
       className="neural-tabs my-8 w-full min-w-0"
       aria-label={ariaLabel}
     >
-      {/* Borderless, full-width horizontal tab navigation */}
-      <div className="border-b border-line">
+      {/* Neural Tabs Starting Boundary */}
+      <div
+        aria-hidden="true"
+        className="mb-2 flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent"
+      >
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <Layers className="h-3.5 w-3.5" />
+          <span>Neural Tabs</span>
+        </span>
+        <span className="h-px flex-1 bg-accent/25" />
+        <span className="shrink-0 font-medium normal-case tracking-normal text-muted">
+          {viewCountLabel}
+        </span>
+      </div>
+
+      {/* Container-scoped sticky, borderless, full-width horizontal tab navigation */}
+      <div
+        ref={stickyNavRef}
+        className={`sticky top-14 z-10 border-b bg-canvas transition-shadow duration-150 lg:top-0 ${
+          isStuck
+            ? 'border-accent/25 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)]'
+            : 'border-line'
+        }`}
+      >
         <div
           role="tablist"
           aria-label={ariaLabel}
-          className="scrollbar-thin -mb-px flex items-center gap-6 overflow-x-auto"
+          className="scrollbar-thin -mb-px flex items-center gap-2 overflow-x-auto sm:gap-4"
         >
           {resolvedItems.map((item, idx) => {
             const isActive = item.id === activeItem.id;
@@ -274,12 +369,12 @@ export function NeuralTabs({
                 aria-selected={isActive}
                 aria-controls={controlsId}
                 tabIndex={isActive ? 0 : -1}
-                onClick={() => setSelectedTabId(item.id)}
+                onClick={() => handleSelectTab(item.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`relative shrink-0 whitespace-nowrap rounded-sm px-0 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:text-[15px] ${
+                className={`relative shrink-0 whitespace-nowrap rounded-t-md px-2.5 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:text-[15px] ${
                   isActive
-                    ? 'font-semibold text-ink'
-                    : 'font-medium text-muted hover:text-ink'
+                    ? 'bg-accent/[0.07] font-semibold text-accent'
+                    : 'bg-transparent font-medium text-muted hover:bg-surface-2/60 hover:text-ink'
                 }`}
               >
                 <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -312,15 +407,32 @@ export function NeuralTabs({
         </div>
       </div>
 
-      {/* Full-width active tab content flowing naturally with page scroll */}
+      {/* Full-width active tab content with continuous accent rail */}
       <div
+        ref={panelRef}
         id={activePanelId}
         role="tabpanel"
         aria-labelledby={activeTabButtonId}
         tabIndex={0}
-        className="brain-prose min-w-0 pt-6 focus-visible:outline-none [&>*:first-child]:mt-0 [&>.brain-prose>*:first-child]:mt-0"
+        className="brain-prose min-w-0 border-l-2 border-accent/25 pl-3 pt-4 focus-visible:outline-none sm:pl-4 [&>*:first-child]:mt-0 [&>.brain-prose>*:first-child]:mt-0"
       >
+        <div
+          aria-hidden="true"
+          className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-accent/80"
+        >
+          Reading · {activeItem.label}
+        </div>
         {panelBody}
+      </div>
+
+      {/* Neural Tabs Ending Boundary */}
+      <div
+        aria-hidden="true"
+        className="mt-6 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.14em] text-muted/80"
+      >
+        <span className="h-px flex-1 bg-accent/20" />
+        <span className="shrink-0">End of Neural Tabs</span>
+        <span className="h-px flex-1 bg-accent/20" />
       </div>
     </section>
   );

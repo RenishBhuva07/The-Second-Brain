@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ListTree } from 'lucide-react';
+import { Layers, ListTree } from 'lucide-react';
 import { resolveContentHeadingId, slugify, textOf } from '@/lib/text';
 import { resolveActiveHeadingId, type HeadingPosition, type TocItem } from '@/lib/toc';
 
@@ -225,48 +225,86 @@ export function TableOfContents({ items, activeId }: { items: TocItem[]; activeI
         On this page
       </p>
       <ul className="space-y-1 border-l border-line">
-        {items.map((item) => {
+        {items.map((item, idx) => {
+          const prev = idx > 0 ? items[idx - 1] : null;
+          const isNewTabHeader =
+            item.tabGroupIndex !== undefined &&
+            item.tabId &&
+            (prev?.tabGroupIndex !== item.tabGroupIndex || prev?.tabId !== item.tabId);
+
+          const isHiddenInactiveHeading =
+            item.tabGroupIndex !== undefined && item.isActiveTab === false;
+
           const isActive = item.id === activeId;
+
           return (
             <li key={item.id}>
-              <a
-                ref={(el) => {
-                  if (el) {
-                    linkRefs.current.set(item.id, el);
-                  } else {
-                    linkRefs.current.delete(item.id);
-                  }
-                }}
-                href={`#${item.id}`}
-                onClick={(event) => {
-                  if (typeof window === 'undefined') return;
-                  window.dispatchEvent(
-                    new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
-                  );
-
-                  const target = document.getElementById(item.id);
-                  if (target) {
-                    event.preventDefault();
-                    target.scrollIntoView({
-                      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-                      block: 'start',
-                    });
-                    if (window.location.hash !== `#${item.id}`) {
-                      window.history.replaceState(null, '', `#${item.id}`);
+              {isNewTabHeader && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window === 'undefined') return;
+                    window.dispatchEvent(
+                      new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
+                    );
+                  }}
+                  aria-expanded={item.isActiveTab !== false}
+                  className={`-ml-px flex w-full items-center gap-1.5 border-l-2 py-1 pl-3 text-left text-xs transition-colors ${
+                    item.isActiveTab
+                      ? 'border-accent/60 font-semibold text-accent'
+                      : 'border-transparent font-medium text-muted hover:border-line hover:text-ink'
+                  }`}
+                >
+                  <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.tabLabel}</span>
+                </button>
+              )}
+              {!isHiddenInactiveHeading && (
+                <a
+                  ref={(el) => {
+                    if (el) {
+                      linkRefs.current.set(item.id, el);
+                    } else {
+                      linkRefs.current.delete(item.id);
                     }
-                  }
-                }}
-                aria-current={isActive ? 'location' : undefined}
-                className={`-ml-px block border-l-2 py-1.5 text-sm leading-snug transition-colors ${
-                  item.level === 3 ? 'pl-8' : 'pl-4'
-                } ${
-                  isActive
-                    ? 'border-accent font-medium text-accent'
-                    : 'border-transparent text-muted hover:border-line hover:text-ink'
-                }`}
-              >
-                {item.text}
-              </a>
+                  }}
+                  href={`#${item.id}`}
+                  onClick={(event) => {
+                    if (typeof window === 'undefined') return;
+                    window.dispatchEvent(
+                      new CustomEvent('second-brain:reveal-heading', { detail: { id: item.id } })
+                    );
+
+                    const target = document.getElementById(item.id);
+                    if (target) {
+                      event.preventDefault();
+                      target.scrollIntoView({
+                        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                        block: 'start',
+                      });
+                      if (window.location.hash !== `#${item.id}`) {
+                        window.history.replaceState(null, '', `#${item.id}`);
+                      }
+                    }
+                  }}
+                  aria-current={isActive ? 'location' : undefined}
+                  className={`-ml-px block border-l-2 py-1.5 text-sm leading-snug transition-colors ${
+                    item.tabGroupIndex !== undefined
+                      ? item.level === 3
+                        ? 'pl-10'
+                        : 'pl-6'
+                      : item.level === 3
+                        ? 'pl-8'
+                        : 'pl-4'
+                  } ${
+                    isActive
+                      ? 'border-accent font-medium text-accent'
+                      : 'border-transparent text-muted hover:border-line hover:text-ink'
+                  }`}
+                >
+                  {item.text}
+                </a>
+              )}
             </li>
           );
         })}

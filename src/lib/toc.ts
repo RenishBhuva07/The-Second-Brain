@@ -1,9 +1,14 @@
 import { resolveContentHeadingId, SUPPLEMENTAL_SECTION_IDS } from './text.ts';
+import type { ContentBlock } from '../types/structuredContent.ts';
 
 export interface TocItem {
   id: string;
   text: string;
   level: 2 | 3;
+  tabGroupIndex?: number;
+  tabId?: string;
+  tabLabel?: string;
+  isActiveTab?: boolean;
 }
 
 export interface BuildTopicTocOptions {
@@ -58,6 +63,10 @@ export function buildTopicTocItems({
       id: resolvedId,
       text,
       level: item.level === 3 ? 3 : 2,
+      ...(item.tabGroupIndex !== undefined ? { tabGroupIndex: item.tabGroupIndex } : {}),
+      ...(item.tabId ? { tabId: item.tabId } : {}),
+      ...(item.tabLabel ? { tabLabel: item.tabLabel } : {}),
+      ...(item.isActiveTab !== undefined ? { isActiveTab: item.isActiveTab } : {}),
     });
   }
 
@@ -117,4 +126,56 @@ export function resolveActiveHeadingId({
     }
   }
   return active;
+}
+
+/**
+ * Extracts TOC items from structured contentBlocks, annotating headings
+ * inside `neuralTabs` blocks with their tab group index, tab ID, and label.
+ */
+export function buildContentTocFromBlocks(
+  blocks: ContentBlock[] | undefined,
+  activeTabsByGroup: Record<number, string> = {}
+): TocItem[] {
+  if (!Array.isArray(blocks) || blocks.length === 0) return [];
+  const items: TocItem[] = [];
+  let tabGroupCounter = 0;
+
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      const level = block.level === 3 ? 3 : block.level === 2 ? 2 : null;
+      if (level && block.id) {
+        items.push({
+          id: block.id,
+          text: block.text,
+          level,
+        });
+      }
+    } else if (block.type === 'neuralTabs' && Array.isArray(block.items)) {
+      const groupIndex = tabGroupCounter++;
+      const activeTabId = activeTabsByGroup[groupIndex] ?? block.items[0]?.id ?? '';
+      for (const tab of block.items) {
+        const isActiveTab = tab.id === activeTabId;
+        if (Array.isArray(tab.contentBlocks)) {
+          for (const child of tab.contentBlocks) {
+            if (child.type === 'heading') {
+              const level = child.level === 3 ? 3 : child.level === 2 ? 2 : null;
+              if (level && child.id) {
+                items.push({
+                  id: child.id,
+                  text: child.text,
+                  level,
+                  tabGroupIndex: groupIndex,
+                  tabId: tab.id,
+                  tabLabel: tab.label,
+                  isActiveTab,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return items;
 }
