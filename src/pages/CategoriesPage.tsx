@@ -7,7 +7,7 @@ import { categories } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { countActiveSubcategoriesByCategory } from '@/lib/classification';
-import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
+import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 
 export function CategoriesPage() {
   const { notes } = useNotes();
@@ -17,13 +17,8 @@ export function CategoriesPage() {
     hasProgressFallback,
     retryProgressSync,
   } = useUserData();
-  const categoryProgress = useCategoryReadingProgress();
+  const { bySlug: evalBySlug, isLoading: isEvaluationLoading } = useCategoryEvaluation();
   const showUnavailableError = Boolean(!isProgressLoading && progressSyncError && !hasProgressFallback);
-
-  const progressBySlug = useMemo(
-    () => new Map(categoryProgress.map((item) => [item.categorySlug, item])),
-    [categoryProgress]
-  );
 
   const subcategoryCountsBySlug = useMemo(
     () => countActiveSubcategoriesByCategory(notes, categories),
@@ -54,11 +49,14 @@ export function CategoriesPage() {
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {categories.map((category) => {
-          const progress = progressBySlug.get(category.slug);
-          const totalTopics = progress?.totalTopics ?? 0;
-          const completedTopics = progress?.completedTopics ?? 0;
-          const percent = progress?.percent ?? 0;
+          const catEval = evalBySlug.get(category.slug);
+          const totalTopics = catEval?.totalTopics ?? 0;
+          const readingPercent = catEval?.readingPercent ?? 0;
+          const learningPercent = catEval?.learningPercent ?? 0;
+          const revisionPercent = catEval?.revisionCoveragePercent ?? 0;
+          const overdueCount = catEval?.retentionHealth.overdueCount ?? 0;
           const activeSubcategoryCount = subcategoryCountsBySlug.get(category.slug) ?? 0;
+          const isBusy = isProgressLoading || isEvaluationLoading;
 
           return (
             <Link
@@ -105,38 +103,64 @@ export function CategoriesPage() {
                   )}
                 </p>
 
-                <div className="mt-3.5 border-t border-line/70 pt-3.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-muted">Reading progress</span>
-                    <span className="font-semibold tabular-nums text-ink">
-                      {isProgressLoading || showUnavailableError ? '—' : `${percent}%`}
-                    </span>
+                <div className="mt-3.5 space-y-2 border-t border-line/70 pt-3.5">
+                  {/* Reading */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-muted">Reading</span>
+                      <span className="font-semibold tabular-nums text-ink">
+                        {isBusy || showUnavailableError ? '—' : `${readingPercent}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse opacity-40' : ''}`}
+                        style={{
+                          width: isBusy || showUnavailableError ? '0px' : `${readingPercent}%`,
+                          backgroundColor: category.accent,
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div
-                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
-                    role="progressbar"
-                    aria-label={`${category.title} reading progress`}
-                    aria-valuenow={isProgressLoading || showUnavailableError ? 0 : percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-500 ease-out ${
-                        isProgressLoading ? 'animate-pulse opacity-40' : ''
-                      }`}
-                      style={{
-                        width: `${isProgressLoading || showUnavailableError ? 0 : percent}%`,
-                        backgroundColor: category.accent,
-                      }}
-                    />
+
+                  {/* Learning */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-muted">Learning</span>
+                      <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {isBusy || showUnavailableError ? '—' : `${learningPercent}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
+                        style={{ width: isBusy || showUnavailableError ? '0px' : `${learningPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <p className="mt-1.5 text-[11px] text-muted">
-                    {isProgressLoading
-                      ? 'Syncing reading progress…'
-                      : showUnavailableError
-                        ? 'Unable to sync progress'
-                        : `${completedTopics} of ${totalTopics} ${totalTopics === 1 ? 'topic' : 'topics'} completed`}
-                  </p>
+
+                  {/* Revision */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-muted">Revision</span>
+                      <div className="flex items-center gap-1.5">
+                        {!isBusy && overdueCount > 0 && (
+                          <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                            {overdueCount} overdue
+                          </span>
+                        )}
+                        <span className="font-semibold tabular-nums text-purple-600 dark:text-purple-400">
+                          {isBusy || showUnavailableError ? '—' : `${revisionPercent}%`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-purple-500 transition-[width] duration-500 ease-out"
+                        style={{ width: isBusy || showUnavailableError ? '0px' : `${revisionPercent}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </Link>

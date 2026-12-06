@@ -1,8 +1,7 @@
 import type { Note } from '../types/content.ts';
 import type { RecentView } from '../context/UserDataContext.tsx';
 import {
-  REVISION_INTERVALS_DAYS,
-  getRevisionIntervalDays,
+  evaluateNoteRevisionSchedule,
   type RevisionStore,
 } from './revisionService.ts';
 import { buildBacklinksIndex, extractTargetNoteIdsFromNote } from './neuralLinks.ts';
@@ -23,6 +22,7 @@ export type NoteReadingState = 'unread' | 'in_progress' | 'completed';
 export type FocusPriorityTier =
   | 'overdue_revision'
   | 'due_today_revision'
+  | 'ready_to_learn'
   | 'unfinished_reading'
   | 'connected_unread'
   | 'library_unread';
@@ -93,47 +93,25 @@ function getDueRevisionForNote(params: {
 }): FocusRevisionMeta | null {
   const { note, revisions, recentViewAt, todayKey, timeZone } = params;
   const records = revisions[note.meta.slug] ?? [];
-  const lastRevisedAt = records.length > 0 ? records[0].revisedAt : null;
+  const schedule = evaluateNoteRevisionSchedule({
+    records,
+    learnedAt: typeof recentViewAt === 'number' && records.length === 0 ? null : null,
+    todayKey,
+    timeZone,
+  });
 
-  // Already revised today -> completed for today, not pending.
-  if (lastRevisedAt !== null && toLocalDateKey(lastRevisedAt, timeZone) === todayKey) {
-    return null;
-  }
+  if (!schedule) return null;
 
-  let dueDate: number;
-  if (lastRevisedAt !== null) {
-    const intervalDays = getRevisionIntervalDays(records.length + 1);
-    dueDate = lastRevisedAt + intervalDays * ONE_DAY_MS;
-  } else if (typeof recentViewAt === 'number') {
-    dueDate = recentViewAt + REVISION_INTERVALS_DAYS[0] * ONE_DAY_MS;
-  } else {
-    return null;
-  }
-
-  const dueKey = toLocalDateKey(dueDate, timeZone);
-  const deltaDays = diffLocalDays(todayKey, dueKey);
-
-  if (deltaDays > 0) {
+  if (schedule.urgency === 'overdue' || schedule.urgency === 'due_today') {
     return {
-      urgency: 'overdue',
-      daysOverdue: deltaDays,
-      revisionCount: records.length,
-      dueDate,
-      lastRevisedAt,
+      urgency: schedule.urgency,
+      daysOverdue: schedule.daysOverdue,
+      revisionCount: schedule.revisionCount,
+      dueDate: schedule.dueDate,
+      lastRevisedAt: schedule.lastRevisedAt,
     };
   }
 
-  if (deltaDays === 0) {
-    return {
-      urgency: 'due_today',
-      daysOverdue: 0,
-      revisionCount: records.length,
-      dueDate,
-      lastRevisedAt,
-    };
-  }
-
-  // Strictly upcoming (dueKey > todayKey)
   return null;
 }
 
@@ -304,6 +282,7 @@ export interface BuildTodaysFocusInput {
   revisions: RevisionStore;
   recent: RecentView[];
   readingProgress: Record<string, number>;
+  learnedNoteIds?: ReadonlySet<string>;
   completedReadingTodayNoteIds?: ReadonlySet<string>;
   now?: number;
   timeZone?: string;
@@ -320,6 +299,7 @@ export function buildTodaysFocusPlan(input: BuildTodaysFocusInput): TodaysFocusP
     revisions,
     recent,
     readingProgress,
+    learnedNoteIds,
     completedReadingTodayNoteIds,
     now = Date.now(),
     timeZone,
@@ -475,7 +455,29 @@ export function buildTodaysFocusPlan(input: BuildTodaysFocusInput): TodaysFocusP
     dueTodayRevisions.push(item);
   }
 
-  // Tier 3: Recently viewed notes with incomplete reading progress
+  // Tier 3: Ready to Learn (reading completed, not yet marked learned)
+  if (learnedNoteIds) {
+    for (const note of activeNotes) {
+      if (items.length >= limit) break;
+      if (seenNoteIds.has(note.id)) continue;
+      if (learnedNoteIds.has(note.id)) continue;
+      const progress = readingProgress[note.meta.slug] ?? 0;
+      if (classifyReadingState(progress) !== 'completed') continue;
+
+      seenNoteIds.add(note.id);
+      items.push({
+        noteId: note.id,
+        note,
+        tier: 'ready_to_learn',
+        reasonLabel: 'Completed reading · Ready to mark learned',
+        readingState: 'completed',
+        readingProgress: progress,
+        viewedAt: recentBySlug.get(note.meta.slug),
+      });
+    }
+  }
+
+  // Tier 4: Recently viewed notes with incomplete reading progress
   const sortedRecent = [...recent].sort((a, b) => b.viewedAt - a.viewedAt);
   for (const view of sortedRecent) {
     if (items.length >= limit) break;

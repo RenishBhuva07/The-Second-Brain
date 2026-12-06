@@ -2,9 +2,12 @@ import { isReadingCompleted } from './readingProgress.ts';
 
 export type LearningStatusFilterValue =
   | 'all'
+  | 'reading_completed'
   | 'not_learned'
   | 'ready_to_learn'
+  | 'all_learned'
   | 'learned'
+  | 'all_revised'
   | `revised_${number}`;
 
 export type NoteLearningClassification =
@@ -49,15 +52,52 @@ export function classifyNoteLearningStatus(
   return `revised_${input.revisionCount}`;
 }
 
+export function isValidLearningStatusFilter(
+  value: string | null | undefined
+): value is LearningStatusFilterValue {
+  if (!value) return false;
+  if (
+    value === 'all' ||
+    value === 'reading_completed' ||
+    value === 'not_learned' ||
+    value === 'ready_to_learn' ||
+    value === 'all_learned' ||
+    value === 'learned' ||
+    value === 'all_revised'
+  ) {
+    return true;
+  }
+  if (value.startsWith('revised_')) {
+    const n = Number.parseInt(value.slice('revised_'.length), 10);
+    return Number.isFinite(n) && n >= 1 && `revised_${n}` === value;
+  }
+  return false;
+}
+
 export function matchesLearningStatusFilter(
   classification: NoteLearningClassification,
-  filter: LearningStatusFilterValue
+  filter: LearningStatusFilterValue,
+  readingProgress?: number
 ): boolean {
   if (filter === 'all') return true;
   if (classification === 'hydrating') return false;
 
+  if (filter === 'reading_completed') {
+    return typeof readingProgress === 'number'
+      ? isReadingCompleted(readingProgress)
+      : classification === 'ready_to_learn';
+  }
+
   if (filter === 'not_learned') {
     return classification === 'not_learned' || classification === 'ready_to_learn';
+  }
+
+  if (filter === 'all_learned') {
+    return classification === 'learned' || classification.startsWith('revised_');
+  }
+
+  if (filter === 'all_revised') {
+    return classification.startsWith('revised_');
   }
 
   return classification === filter;
@@ -102,7 +142,17 @@ export function buildLearningStatusOptions(
     { value: 'all', label: 'All Notes', count: classifications.length },
     { value: 'not_learned', label: 'Not Learned', count: notLearnedCount },
     { value: 'ready_to_learn', label: 'Ready to Learn', count: readyToLearnCount },
-    { value: 'learned', label: 'Learned', count: learnedZeroRevCount },
+    {
+      value: 'all_learned',
+      label: 'All Learned',
+      count: learnedZeroRevCount + Array.from(revisedCounts.values()).reduce((a, b) => a + b, 0),
+    },
+    { value: 'learned', label: 'Learned (0 Revisions)', count: learnedZeroRevCount },
+    {
+      value: 'all_revised',
+      label: 'All Revised',
+      count: Array.from(revisedCounts.values()).reduce((a, b) => a + b, 0),
+    },
   ];
 
   for (let n = 1; n <= maxRevisionCount; n += 1) {

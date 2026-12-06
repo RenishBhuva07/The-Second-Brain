@@ -74,7 +74,7 @@ export interface RevisionContextValue {
   isSyncing?: boolean;
 }
 
-const RevisionContext = createContext<RevisionContextValue | null>(null);
+export const RevisionContext = createContext<RevisionContextValue | null>(null);
 
 export function RevisionProvider({ children }: { children: ReactNode }) {
   const [revisions, setRevisions] = useState<RevisionStore>(loadRevisionStore);

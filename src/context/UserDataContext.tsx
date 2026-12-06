@@ -71,7 +71,7 @@ export interface UserDataContextValue extends UserData {
   hasProgressFallback: boolean;
 }
 
-const UserDataContext = createContext<UserDataContextValue | null>(null);
+export const UserDataContext = createContext<UserDataContextValue | null>(null);
 
 function loadUserData(): UserData {
   const stored = readStorage<Partial<UserData>>(STORAGE_KEY, {});

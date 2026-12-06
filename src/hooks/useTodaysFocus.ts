@@ -33,7 +33,7 @@ export function useTodaysFocus(options: UseTodaysFocusOptions = {}): UseTodaysFo
   const auth = useContext(AuthContext);
   const userId = auth?.user?.id ?? null;
   const { notes, loading: notesLoading } = useNotes();
-  const { revisions, markAsRevised, isSyncing: revisionsSyncing } = useRevision();
+  const { revisions, learningStates, markAsRevised, isSyncing: revisionsSyncing } = useRevision();
   const { recent, readingProgress, isSyncing: userDataSyncing } = useUserData();
 
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey(Date.now()));
@@ -110,6 +110,7 @@ export function useTodaysFocus(options: UseTodaysFocusOptions = {}): UseTodaysFo
 
       return {
         plan: buildTodaysFocusPlan({
+          learnedNoteIds: new Set(Object.keys(learningStates)),
           notes,
           revisions,
           recent,

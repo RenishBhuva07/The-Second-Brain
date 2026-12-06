@@ -901,8 +901,8 @@ test("14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
       "Category Progress must show 25% for 2 of 8 completed",
     );
     assert.ok(
-      masteryHtml.includes("2 of 8 completed"),
-      "Category Progress must show 2 of 8 completed",
+      masteryHtml.includes("Read") && masteryHtml.includes("Learn") && masteryHtml.includes("Revise"),
+      "Category Progress must show Read, Learn, and Revise bars",
     );
     assert.ok(
       masteryHtml.includes("h-[76px] w-[76px]"),
@@ -934,19 +934,19 @@ test("14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
     );
 
     assert.ok(
-      browseHtml.includes("Reading progress"),
-      "Browse Categories cards must render Reading progress label",
+      browseHtml.includes("Reading") && browseHtml.includes("Learning") && browseHtml.includes("Revision"),
+      "Browse Categories cards must render Reading, Learning, and Revision labels",
     );
     assert.ok(
       browseHtml.includes("25%"),
       "Browse Categories must show identical 25% for JavaScript",
     );
     assert.ok(
-      browseHtml.includes("2 of 8 topics completed"),
-      "Browse Categories must show 2 of 8 topics completed",
+      browseHtml.includes("8 topics"),
+      "Browse Categories must show 8 topics",
     );
     assert.ok(
-      browseHtml.includes("0 of 0 topics completed"),
+      browseHtml.includes("0 topics"),
       "Browse Categories must safely render empty categories",
     );
     assert.ok(
@@ -1029,7 +1029,9 @@ test("14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
       ),
     );
     assert.ok(
-      loadingMasteryHtml.includes("Syncing"),
+      !loadingMasteryHtml.includes(">0%<") &&
+        loadingMasteryHtml.includes("—") &&
+        loadingMasteryHtml.includes("animate-pulse"),
       "Loading state must avoid showing misleading 0%",
     );
 
@@ -1047,7 +1049,7 @@ test("14. Category Cards: CategoryMasteryList & CategoriesPage render watermarks
       ),
     );
     assert.ok(
-      errorNoCacheHtml.includes("Sync unavailable"),
+      !errorNoCacheHtml.includes(">0%<") && errorNoCacheHtml.includes("—"),
       "Sync failure without cache must not fabricate 0%",
     );
     assert.ok(
@@ -1118,15 +1120,12 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
   assert.ok(html.includes("Library Coverage"));
   assert.ok(html.includes("42%"));
   assert.ok(html.includes("11 of 27 notes completed"));
-  assert.ok(html.includes("Retention Health"));
-  assert.ok(html.includes("94%"));
-  assert.ok(html.includes("3 concepts mastered"));
-  assert.ok(html.includes("Study Streak"));
+  assert.ok(html.includes("Library Learning"));
+  assert.ok(html.includes("Schedule Adherence"));
+  assert.ok(html.includes("N/A"));
   assert.ok(html.includes("6"));
-  assert.ok(html.includes("Consistent learner"));
-  assert.ok(html.includes("Saved Notes"));
-  assert.ok(html.includes("8"));
-  assert.ok(html.includes("19 total revision sessions"));
+  assert.ok(html.includes("19 revisions"));
+  assert.ok(html.includes("8 pinned"));
   assert.ok(html.includes('href="/bookmarks"'));
 
   // Watermark accents & geometry
@@ -1135,8 +1134,8 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
     "Library Coverage watermark uses theme accent token",
   );
   assert.ok(
-    html.includes("text-sky-500"),
-    "Retention Health watermark uses sky accent token",
+    html.includes("text-purple-500"),
+    "Schedule Adherence watermark uses purple accent token",
   );
   assert.ok(
     html.includes("text-amber-500"),

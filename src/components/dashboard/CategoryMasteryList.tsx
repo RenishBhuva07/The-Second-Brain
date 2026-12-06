@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { categories } from '@/data/categories';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
+import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 import type { CategoryReadingProgress } from '@/lib/readingProgress';
 
 interface CategoryMasteryListProps {
@@ -20,7 +21,9 @@ export function CategoryMasteryList({
   onRetrySync,
 }: CategoryMasteryListProps) {
   const categoryIconMap = new Map(categories.map((c) => [c.slug, c.icon]));
-  const showUnavailableError = Boolean(!isLoading && syncError && !hasFallback);
+  const { bySlug: evalBySlug, isLoading: isEvaluationLoading } = useCategoryEvaluation();
+  const isBusy = isLoading || isEvaluationLoading;
+  const showUnavailableError = Boolean(!isBusy && syncError && !hasFallback);
 
   return (
     <div className="rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-7">
@@ -56,6 +59,11 @@ export function CategoryMasteryList({
       <div className="grid gap-3 sm:grid-cols-2">
         {categoryProgress.map((item) => {
           const Icon = categoryIconMap.get(item.categorySlug);
+          const catEval = evalBySlug.get(item.categorySlug);
+          const readingPct = catEval && catEval.totalTopics > 0 ? catEval.readingPercent : item.percent;
+          const learningPct = catEval?.learningPercent ?? 0;
+          const revisionPct = catEval?.revisionCoveragePercent ?? 0;
+          const overdueCount = catEval?.retentionHealth.overdueCount ?? 0;
 
           return (
             <Link
@@ -87,38 +95,54 @@ export function CategoryMasteryList({
                     {item.categoryTitle}
                   </span>
                 </div>
-                <span className="shrink-0 text-xs font-semibold tabular-nums text-ink">
-                  {isLoading || showUnavailableError ? '—' : `${item.percent}%`}
-                </span>
+                {!isBusy && overdueCount > 0 && (
+                  <span className="shrink-0 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                    {overdueCount} overdue
+                  </span>
+                )}
               </div>
 
-              {/* Progress bar */}
-              <div className="relative z-10 mt-3">
-                <div
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
-                  role="progressbar"
-                  aria-label={`${item.categoryTitle} reading progress`}
-                  aria-valuenow={isLoading || showUnavailableError ? 0 : item.percent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-500 ease-out ${
-                      isLoading ? 'animate-pulse opacity-40' : ''
-                    }`}
-                    style={{
-                      width: `${isLoading || showUnavailableError ? 0 : item.percent}%`,
-                      backgroundColor: item.accent,
-                    }}
-                  />
+              {/* Compact 3-metric comparison */}
+              <div className="relative z-10 mt-3 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Read</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-500 ${isBusy ? 'animate-pulse opacity-40' : ''}`}
+                      style={{
+                        width: isBusy || showUnavailableError ? '0px' : `${readingPct}%`,
+                        backgroundColor: item.accent,
+                      }}
+                    />
+                  </div>
+                  <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-ink">
+                    {isBusy || showUnavailableError ? '—' : `${readingPct}%`}
+                  </span>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
-                  <span>
-                    {isLoading
-                      ? `Syncing ${item.totalTopics} ${item.totalTopics === 1 ? 'topic' : 'topics'}…`
-                      : showUnavailableError
-                        ? 'Sync unavailable'
-                        : `${item.completedTopics} of ${item.totalTopics} completed`}
+
+                <div className="flex items-center gap-2">
+                  <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Learn</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
+                      style={{ width: isBusy || showUnavailableError ? '0px' : `${learningPct}%` }}
+                    />
+                  </div>
+                  <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {isBusy || showUnavailableError ? '—' : `${learningPct}%`}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Revise</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-purple-500 transition-[width] duration-500"
+                      style={{ width: isBusy || showUnavailableError ? '0px' : `${revisionPct}%` }}
+                    />
+                  </div>
+                  <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-purple-600 dark:text-purple-400">
+                    {isBusy || showUnavailableError ? '—' : `${revisionPct}%`}
                   </span>
                 </div>
               </div>

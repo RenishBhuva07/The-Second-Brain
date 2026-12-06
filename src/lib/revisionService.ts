@@ -1,4 +1,5 @@
 import { readStorage, writeStorage } from './storage.ts';
+import { diffLocalDays, toLocalDateKey, type LocalDateKey } from './dateUtils.ts';
 import type {
   DueRevisionItem,
   RetentionMetrics,
@@ -241,8 +242,75 @@ export function getRevisionIntervalDays(revisionCount: number): number {
   return REVISION_INTERVALS_DAYS[index];
 }
 
+export interface NoteRevisionScheduleStatus {
+  dueDate: number;
+  intervalDays: number;
+  urgency: SpacedRepetitionUrgency;
+  daysOverdue: number; // positive = overdue, 0 = due today, negative = upcoming
+  lastRevisedAt: number | null;
+  revisionCount: number;
+  revisedToday: boolean;
+}
+
 /**
- * Computes spaced repetition due items based on revision history and recent views.
+ * Authoritative spaced-repetition schedule evaluation for a single learned note.
+ * Uses local calendar day boundaries (`toLocalDateKey` / `diffLocalDays`) so
+ * overdue/due-today status updates cleanly across midnight and timezone changes.
+ * Never admits unlearned notes via recent-view fallbacks.
+ */
+export function evaluateNoteRevisionSchedule(params: {
+  records: readonly RevisionRecord[];
+  learnedAt: number | null;
+  now?: number;
+  todayKey?: LocalDateKey;
+  timeZone?: string;
+}): NoteRevisionScheduleStatus | null {
+  const { records, learnedAt, now = Date.now(), timeZone } = params;
+  const todayKey = params.todayKey ?? toLocalDateKey(now, timeZone);
+  const count = records.length;
+  const lastRevisedAt = count > 0 ? records[0].revisedAt : null;
+
+  let dueDate: number;
+  let intervalDays: number;
+
+  if (lastRevisedAt !== null) {
+    intervalDays = getRevisionIntervalDays(count + 1);
+    dueDate = lastRevisedAt + intervalDays * ONE_DAY_MS;
+  } else if (learnedAt !== null) {
+    intervalDays = REVISION_INTERVALS_DAYS[0];
+    dueDate = learnedAt + intervalDays * ONE_DAY_MS;
+  } else {
+    return null;
+  }
+
+  const revisedToday =
+    lastRevisedAt !== null && toLocalDateKey(lastRevisedAt, timeZone) === todayKey;
+
+  const dueKey = toLocalDateKey(dueDate, timeZone);
+  const deltaDays = diffLocalDays(todayKey, dueKey);
+
+  let urgency: SpacedRepetitionUrgency;
+  if (revisedToday || deltaDays < 0) {
+    urgency = 'upcoming';
+  } else if (deltaDays === 0) {
+    urgency = 'due_today';
+  } else {
+    urgency = 'overdue';
+  }
+
+  return {
+    dueDate,
+    intervalDays,
+    urgency,
+    daysOverdue: revisedToday ? -Math.max(1, Math.abs(deltaDays)) : deltaDays,
+    lastRevisedAt,
+    revisionCount: count,
+    revisedToday,
+  };
+}
+
+/**
+ * Computes spaced repetition due items based on revision history and learned timestamps.
  */
 export function computeDueRevisionItems(params: {
   store: RevisionStore;
@@ -252,9 +320,7 @@ export function computeDueRevisionItems(params: {
   limit?: number;
 }): DueRevisionItem[] {
   const { store, learnedAtBySlug, recentViews = [], now = Date.now(), limit = 6 } = params;
-  const nowDate = new Date(now);
-  const startOfToday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
-  const endOfToday = startOfToday + ONE_DAY_MS;
+  const todayKey = toLocalDateKey(now);
 
   const viewsMap = new Map(recentViews.map((v) => [v.slug, v.viewedAt]));
   const candidateSlugs = learnedAtBySlug
@@ -265,47 +331,26 @@ export function computeDueRevisionItems(params: {
 
   for (const slug of candidateSlugs) {
     const records = store[slug] ?? [];
-    const count = records.length;
-    const lastRevisedAt = records.length > 0 ? records[0].revisedAt : null;
     const lastViewedAt = viewsMap.get(slug) ?? null;
     const learnedAt = learnedAtBySlug?.[slug] ?? null;
 
-    let dueDate: number;
-    let intervalDays: number;
-
-    if (lastRevisedAt !== null) {
-      intervalDays = getRevisionIntervalDays(count + 1);
-      dueDate = lastRevisedAt + intervalDays * ONE_DAY_MS;
-    } else if (learnedAt !== null) {
-      intervalDays = REVISION_INTERVALS_DAYS[0]; // 1 day after learning
-      dueDate = learnedAt + intervalDays * ONE_DAY_MS;
-    } else {
-      continue;
-    }
-
-    let urgency: SpacedRepetitionUrgency;
-    let daysOverdue = 0;
-
-    if (now >= dueDate && dueDate < startOfToday) {
-      urgency = 'overdue';
-      daysOverdue = Math.max(1, Math.floor((now - dueDate) / ONE_DAY_MS));
-    } else if (now >= dueDate && now < endOfToday) {
-      urgency = 'due_today';
-      daysOverdue = 0;
-    } else {
-      urgency = 'upcoming';
-      daysOverdue = -Math.max(1, Math.ceil((dueDate - now) / ONE_DAY_MS));
-    }
+    const schedule = evaluateNoteRevisionSchedule({
+      records,
+      learnedAt,
+      now,
+      todayKey,
+    });
+    if (!schedule) continue;
 
     items.push({
       topicSlug: slug,
-      revisionCount: count,
-      lastRevisedAt,
+      revisionCount: schedule.revisionCount,
+      lastRevisedAt: schedule.lastRevisedAt,
       lastViewedAt,
-      dueDate,
-      urgency,
-      intervalDays,
-      daysOverdue,
+      dueDate: schedule.dueDate,
+      urgency: schedule.urgency,
+      intervalDays: schedule.intervalDays,
+      daysOverdue: schedule.daysOverdue,
     });
   }
 

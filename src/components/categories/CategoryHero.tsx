@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -11,12 +11,15 @@ import {
   ArrowRight,
   Shuffle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type { Category, Topic } from '@/types/content';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
-import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
+import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 import { classifyReadingProgressState } from '@/lib/readingProgress';
+import { formatRevisionCountLabel, type LearningStatusFilterValue } from '@/lib/learningStatus';
 import {
   buildCategoryTaxonomy,
   computeCategoryMetrics,
@@ -31,6 +34,7 @@ interface CategoryHeroProps {
   taxonomy?: CategoryTaxonomy;
   selectedSubcategory: string;
   onSelectSubcategory: (subcategory: string) => void;
+  onSelectStatusFilter?: (filter: LearningStatusFilterValue) => void;
 }
 
 export function CategoryHero({
@@ -39,7 +43,9 @@ export function CategoryHero({
   taxonomy: providedTaxonomy,
   selectedSubcategory,
   onSelectSubcategory,
+  onSelectStatusFilter,
 }: CategoryHeroProps) {
+  const [depthExpanded, setDepthExpanded] = useState(false);
   const {
     isBookmarked,
     readingProgress,
@@ -50,7 +56,7 @@ export function CategoryHero({
   } = useUserData();
   const showUnavailableError = Boolean(progressSyncError && !hasProgressFallback);
   const { isFavorited } = useFavorites();
-  const categoryProgressList = useCategoryReadingProgress();
+  const { bySlug, isLoading: isEvaluationLoading } = useCategoryEvaluation();
 
   const taxonomy = useMemo(
     () => providedTaxonomy ?? buildCategoryTaxonomy(category, topics),
@@ -60,15 +66,17 @@ export function CategoryHero({
   const activeTopics = taxonomy.allTopics;
   const stats = useMemo(() => computeCategoryMetrics(activeTopics), [activeTopics]);
 
-  const categoryProgress = useMemo(
-    () => categoryProgressList.find((item) => item.categorySlug === category.slug),
-    [categoryProgressList, category.slug]
-  );
-
-  const totalTopicsCount = categoryProgress?.totalTopics ?? activeTopics.length;
-  const completedCount = categoryProgress?.completedTopics ?? 0;
-  const inProgressCount = categoryProgress?.inProgressTopics ?? 0;
-  const progressPercent = categoryProgress?.percent ?? 0;
+  const categoryEval = bySlug.get(category.slug);
+  const totalTopicsCount = categoryEval?.totalTopics ?? activeTopics.length;
+  const completedCount = categoryEval?.readingCompletedCount ?? 0;
+  const inProgressCount = categoryEval?.readingInProgressCount ?? 0;
+  const progressPercent = categoryEval?.readingPercent ?? 0;
+  const learnedCount = categoryEval?.learnedCount ?? 0;
+  const learningPercent = categoryEval?.learningPercent ?? 0;
+  const revisedCount = categoryEval?.revisedTopicsCount ?? 0;
+  const revisionCoveragePercent = categoryEval?.revisionCoveragePercent ?? 0;
+  const retentionHealth = categoryEval?.retentionHealth;
+  const revisionDepth = categoryEval?.revisionDepth;
 
   // Calculate bookmarked topics in this category
   const bookmarkedCount = useMemo(() => {
@@ -208,7 +216,7 @@ export function CategoryHero({
                     </button>
                   ) : (
                     <span className="font-semibold text-ink tabular-nums">
-                      {isProgressLoading ? '—' : `${progressPercent}%`}
+                      {isProgressLoading || isEvaluationLoading ? '—' : `${progressPercent}%`}
                     </span>
                   )}
                 </div>
@@ -216,20 +224,176 @@ export function CategoryHero({
                   className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-surface-2"
                   role="progressbar"
                   aria-label={`${category.title} reading progress`}
-                  aria-valuenow={isProgressLoading || showUnavailableError ? 0 : progressPercent}
+                  aria-valuenow={isProgressLoading || isEvaluationLoading || showUnavailableError ? 0 : progressPercent}
                   aria-valuemin={0}
                   aria-valuemax={100}
                 >
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{
-                      width: `${isProgressLoading || showUnavailableError ? 0 : progressPercent}%`,
+                      width: `${isProgressLoading || isEvaluationLoading || showUnavailableError ? 0 : progressPercent}%`,
                     }}
                     transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                    className={`h-full rounded-full ${isProgressLoading ? 'animate-pulse opacity-40' : ''}`}
+                    className={`h-full rounded-full ${isProgressLoading || isEvaluationLoading ? 'animate-pulse opacity-40' : ''}`}
                     style={{ backgroundColor: category.accent }}
                   />
                 </div>
+
+                {/* Independent Category Evaluation Metrics */}
+                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  {/* Learning Progress (Emerald) */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectStatusFilter?.('all_learned')}
+                    className="rounded-xl border border-line/80 bg-surface-2/40 p-2.5 text-left transition hover:border-emerald-500/40"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-muted">Learned</span>
+                      <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {isEvaluationLoading ? '—' : `${learningPercent}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                        style={{ width: `${isEvaluationLoading ? 0 : learningPercent}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted tabular-nums">
+                      {isEvaluationLoading ? 'Syncing…' : `${learnedCount} of ${totalTopicsCount}`}
+                    </p>
+                  </button>
+
+                  {/* Revision Coverage (Purple) */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectStatusFilter?.('all_revised')}
+                    className="rounded-xl border border-line/80 bg-surface-2/40 p-2.5 text-left transition hover:border-purple-500/40"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-muted">Revised</span>
+                      <span className="font-semibold tabular-nums text-purple-600 dark:text-purple-400">
+                        {isEvaluationLoading ? '—' : `${revisionCoveragePercent}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-purple-500 transition-all duration-500"
+                        style={{ width: `${isEvaluationLoading ? 0 : revisionCoveragePercent}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted tabular-nums">
+                      {isEvaluationLoading ? 'Syncing…' : `${revisedCount} of ${totalTopicsCount}`}
+                    </p>
+                  </button>
+
+                  {/* Retention Health (Schedule Adherence) */}
+                  <div className="rounded-xl border border-line/80 bg-surface-2/40 p-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-muted">Retention Health</span>
+                      <span className="font-semibold tabular-nums text-ink">
+                        {isEvaluationLoading
+                          ? '—'
+                          : retentionHealth?.retentionHealthPercent === null || retentionHealth?.retentionHealthPercent === undefined
+                            ? 'N/A'
+                            : `${retentionHealth.retentionHealthPercent}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {retentionHealth?.upcomingCount ?? 0} upcoming
+                      </span>
+                      <span className="text-muted">·</span>
+                      <span className="text-amber-600 dark:text-amber-400">
+                        {retentionHealth?.dueTodayCount ?? 0} due
+                      </span>
+                      <span className="text-muted">·</span>
+                      <span className="text-rose-600 dark:text-rose-400">
+                        {retentionHealth?.overdueCount ?? 0} overdue
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Expandable Revision Depth Panel (collapsed by default) */}
+                {revisionDepth && (
+                  <div className="mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setDepthExpanded((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted hover:text-ink transition"
+                    >
+                      {depthExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                      <span>Revision Depth & Distribution</span>
+                    </button>
+
+                    {depthExpanded && (
+                      <div className="mt-2 rounded-xl border border-line bg-surface-2/40 p-3 text-xs">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSelectStatusFilter?.('not_learned')}
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink"
+                          >
+                            Not Learned ({revisionDepth.notLearnedCount})
+                          </button>
+                          {revisionDepth.readyToLearnCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectStatusFilter?.('ready_to_learn')}
+                              className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-400"
+                            >
+                              Ready to Learn ({revisionDepth.readyToLearnCount})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSelectStatusFilter?.('learned')}
+                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+                          >
+                            Not Yet Revised ({revisionDepth.learnedZeroRevisionsCount})
+                          </button>
+                          {Object.entries(revisionDepth.revisedBuckets)
+                            .map(([k, count]) => [Number(k), count] as const)
+                            .sort(([a], [b]) => a - b)
+                            .map(([revNum, count]) => (
+                              <button
+                                key={revNum}
+                                type="button"
+                                onClick={() => onSelectStatusFilter?.(`revised_${revNum}`)}
+                                className="rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-[11px] font-medium text-purple-600 dark:text-purple-400"
+                              >
+                                {formatRevisionCountLabel(revNum)} ({count})
+                              </button>
+                            ))}
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-muted tabular-nums">
+                          <span>
+                            Avg / Learned:{' '}
+                            <strong className="text-ink">
+                              {revisionDepth.avgRevisionsPerLearned === null
+                                ? 'N/A'
+                                : revisionDepth.avgRevisionsPerLearned}
+                            </strong>
+                          </span>
+                          <span>
+                            Avg / Revised:{' '}
+                            <strong className="text-ink">
+                              {revisionDepth.avgRevisionsPerRevised === null
+                                ? 'N/A'
+                                : revisionDepth.avgRevisionsPerRevised}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {progressSyncError && hasProgressFallback && (
                   <p className="mt-1 flex items-center justify-between text-[11px] text-muted">
                     <span>Showing last synced progress</span>

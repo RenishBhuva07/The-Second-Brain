@@ -167,6 +167,12 @@ export function CategoryDetailPage() {
         taxonomy={taxonomy}
         selectedSubcategory={effectiveSelectedSubcategory}
         onSelectSubcategory={handleSelectSubcategory}
+        onSelectStatusFilter={(status) => {
+          setLearningStatus(status);
+          if (activeTab !== 'notes') {
+            handleSelectTab('notes');
+          }
+        }}
       />
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">

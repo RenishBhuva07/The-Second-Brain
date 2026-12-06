@@ -35,6 +35,12 @@ function getTierBadge(item: TodaysFocusItem) {
         icon: BookOpen,
         className: 'bg-accent/12 text-accent',
       };
+    case 'ready_to_learn':
+      return {
+        label: 'Ready to Learn',
+        icon: Sparkles,
+        className: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+      };
     case 'connected_unread':
     case 'library_unread':
       return {
