@@ -699,3 +699,37 @@
   border-radius: 0.25rem;
   padding: 0 0.15em;
 }
+
+/* Unified Note Hero container-query responsive layout */
+.note-hero-container {
+  container-type: inline-size;
+}
+
+.note-hero-title {
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+@container (min-width: 520px) {
+  .note-hero-title {
+    font-size: 2.125rem;
+    line-height: 1.18;
+  }
+}
+
+@container (min-width: 640px) {
+  .note-hero-title {
+    font-size: 2.25rem;
+    line-height: 1.15;
+  }
+}
+
+@container (max-width: 479px) {
+  .note-hero-revision-group {
+    width: 100%;
+  }
+
+  .note-hero-primary-action {
+    width: 100%;
+  }
+}

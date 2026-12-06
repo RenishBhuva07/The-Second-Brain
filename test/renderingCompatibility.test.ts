@@ -3315,8 +3315,8 @@ test("FloatingEditNoteButton mirrors NewNoteFab fixed top-right desktop placemen
     "TOC heading must render unchanged",
   );
   assert.ok(
-    htmlWithToc.includes('title="Edit this note"'),
-    "Existing header Edit button must remain intact",
+    htmlWithToc.includes('aria-label="More note actions"'),
+    "More actions menu trigger (containing Edit Note) must render in NoteHero",
   );
 });
 

@@ -1,6 +1,6 @@
-import { Navigate, useLocation, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Clock, CalendarDays, Pencil, Star, Tag, Trash2 } from 'lucide-react';
-import { Breadcrumbs } from '@/components/ui/PageHeader';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { NoteHero } from '@/components/notes/hero/NoteHero';
 import { NoteBody } from '@/components/content/NoteBody';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
@@ -19,13 +19,9 @@ import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
-import { RevisionAction } from '@/components/revision/RevisionAction';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { FloatingEditNoteButton } from '@/components/notes/FloatingEditNoteButton';
-import { formatDate } from '@/lib/format';
 import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
-import { RibbonStripBadge } from '@/components/ui/RichBadge';
-import { RevisionBadge } from '@/components/ui/RevisionBadge';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export function TopicPage() {
@@ -215,121 +211,33 @@ function TopicView({ slug }: { slug: string }) {
           className="w-full min-w-0 transition-all duration-300 ease-out"
           style={{ maxWidth: 'var(--reading-width, 46rem)' }}
         >
-          <Breadcrumbs
-            items={[
+          <NoteHero
+            breadcrumbs={[
               { label: 'Home', to: '/' },
               { label: category?.title ?? 'Notes', to: `/categories/${topic.meta.category}` },
               { label: topic.meta.title },
             ]}
+            categorySlug={topic.meta.category}
+            categoryTitle={category?.title ?? topic.meta.category}
+            subcategory={topic.meta.subcategory}
+            categoryAccent={category?.accent}
+            title={topic.meta.title}
+            description={topic.meta.description}
+            readingTime={topic.meta.readingTime}
+            updatedAt={topic.meta.updatedAt}
+            revisionCount={revisionInfo.revisionCount}
+            tags={topic.meta.tags}
+            topicSlug={slug}
+            favorited={favorited}
+            bookmarked={bookmarked}
+            deleteTitle={topic.meta.source === 'builtin' ? 'Hide built-in note' : 'Delete note'}
+            onToggleFavorite={() => toggleFavorite(slug, topic.id)}
+            onToggleBookmark={() => toggleBookmark(slug, topic.id)}
+            onEdit={handleOpenEdit}
+            onDelete={() => setDeleteModalOpen(true)}
+            onRevise={(targetSlug, remarks) => markAsRevised(targetSlug, remarks, topic.id)}
+            onOpenRevisionHistory={() => setHistoryModalOpen(true)}
           />
-
-          <header className="mb-10 border-b border-line pb-8">
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                to={`/categories/${topic.meta.category}`}
-                className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold"
-                style={{ backgroundColor: `${category?.accent ?? '#8067F5'}1f`, color: category?.accent }}
-              >
-                {category?.title ?? topic.meta.category}
-                {topic.meta.subcategory ? ` · ${topic.meta.subcategory}` : ''}
-              </Link>
-
-              {revisionInfo.revisionCount >= 3 && (
-                <RibbonStripBadge
-                  label={revisionInfo.revisionCount >= 5 ? 'Mastered Concept' : 'High Retention'}
-                  tier={revisionInfo.revisionCount >= 5 ? 'gold' : 'amethyst'}
-                  size="sm"
-                />
-              )}
-            </div>
-
-            <h1 className="text-balance mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl">{topic.meta.title}</h1>
-            <p className="mt-3 text-lg leading-relaxed text-muted">{topic.meta.description}</p>
-
-            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-4 w-4" aria-hidden="true" />
-                {topic.meta.readingTime} min read
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="h-4 w-4" aria-hidden="true" />
-                Updated {formatDate(topic.meta.updatedAt)}
-              </span>
-
-              {revisionInfo.revisionCount > 0 && (
-                <RevisionBadge
-                  count={revisionInfo.revisionCount}
-                  size="sm"
-                  onClick={() => setHistoryModalOpen(true)}
-                  className="cursor-pointer"
-                />
-              )}
-
-              <button
-                type="button"
-                onClick={() => toggleFavorite(slug, topic.id)}
-                aria-pressed={favorited}
-                aria-label={favorited ? 'Remove from favorites' : 'Add to favorites'}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
-                  favorited ? 'bg-amber-500/10 text-amber-500' : 'text-muted hover:bg-surface-2 hover:text-ink'
-                }`}
-              >
-                <Star className={`h-4 w-4 ${favorited ? 'fill-amber-400 text-amber-500' : ''}`} />
-                {favorited ? 'Favorited' : 'Favorite'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleBookmark(slug, topic.id)}
-                aria-pressed={bookmarked}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${
-                  bookmarked ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
-                }`}
-              >
-                {bookmarked ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-                {bookmarked ? 'Bookmarked' : 'Bookmark'}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenEdit}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-muted hover:bg-surface-2 hover:text-ink transition"
-                title="Edit this note"
-              >
-                <Pencil className="h-4 w-4" />
-                Edit
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeleteModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-muted hover:bg-danger/10 hover:text-danger transition"
-                title={topic.meta.source === 'builtin' ? 'Hide built-in note' : 'Delete note'}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </button>
-
-              <div className="sm:ml-auto">
-                <RevisionAction
-                  topicSlug={slug}
-                  topicTitle={topic.meta.title}
-                  revisionCount={revisionInfo.revisionCount}
-                  onRevise={(slug, remarks) => markAsRevised(slug, remarks, topic.id)}
-                  onOpenHistory={() => setHistoryModalOpen(true)}
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              {topic.meta.tags.map((tag) => (
-                <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-1 text-xs font-medium text-muted">
-                  <Tag className="h-3 w-3" aria-hidden="true" />
-                  {tag}
-                </span>
-              ))}
-            </div>
-          </header>
 
           <div
             ref={noteContentRef}
