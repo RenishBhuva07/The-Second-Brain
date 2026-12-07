@@ -41,6 +41,7 @@ import { NeuralTabsModal, type ConfigurableTabItem } from '@/components/notes/Ne
 import { NeuralChallengesEditor } from '@/components/notes/NeuralChallengesEditor';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
 import { SubcategoryCombobox } from '@/components/notes/SubcategoryCombobox';
+import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import {
   getSubcategoryKey,
   getSubcategorySuggestions,
@@ -1265,20 +1266,14 @@ function NoteEditorModalContent({
                   <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
                     Category *
                   </label>
-                  <div className="relative">
-                    <select
-                      value={category}
-                      onChange={(e) => handleCategoryChange(e.target.value)}
-                      className="w-full appearance-none rounded-lg border border-line bg-surface px-3 py-1.5 pr-8 text-xs text-ink outline-none transition focus:border-accent"
-                    >
-                      {categories.map((cat) => (
-                        <option key={cat.slug} value={cat.slug}>
-                          {cat.title}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-                  </div>
+                  <CategoryDropdown
+                    value={category}
+                    onChange={handleCategoryChange}
+                    categories={categories}
+                    includeAll={false}
+                    variant="field"
+                    ariaLabel="Category"
+                  />
                 </div>
 
                 {/* Subcategory */}
