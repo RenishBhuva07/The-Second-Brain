@@ -1609,11 +1609,12 @@ function NoteEditorModalContent({
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
             ref={previewPaneRef}
-            className={`h-full overflow-y-auto bg-canvas/40 p-4 sm:p-8 ${
+            className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 ${
               viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
             }`}
           >
-            {viewMode === 'preview' && neuralDiff.hasBaseline && (
+            <div className="py-4 sm:py-8">
+              {viewMode === 'preview' && neuralDiff.hasBaseline && (
               <div className="mx-auto max-w-2xl mb-4 overflow-hidden rounded-xl border border-line shadow-soft">
                 <NeuralDiffToolbar
                   hasBaseline={neuralDiff.hasBaseline}
@@ -1677,6 +1678,7 @@ function NoteEditorModalContent({
                 <NoteBody note={previewNote} isPreview previewDiff={previewDiffContext} />
                 <NeuralChallengesSection challenges={previewChallenges} />
               </PreviewErrorBoundary>
+            </div>
             </div>
           </div>
         )}

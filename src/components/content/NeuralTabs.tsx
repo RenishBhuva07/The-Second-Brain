@@ -57,6 +57,24 @@ function getHashTargetId(): string {
   }
 }
 
+function getScrollParent(element: HTMLElement | null): HTMLElement | null {
+  if (typeof window === 'undefined' || !element) return null;
+  let parent = element.parentElement;
+  while (parent) {
+    const { overflowY } = window.getComputedStyle(parent);
+    if (overflowY === 'auto' || overflowY === 'scroll') {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+function getStickyTopOffset(isPreview: boolean): number {
+  if (isPreview) return 0;
+  return typeof window !== 'undefined' && window.innerWidth >= 1024 ? 0 : 56; // MobileTopBar is h-14 (56px)
+}
+
 export function NeuralTabs({
   items,
   children,
@@ -65,7 +83,7 @@ export function NeuralTabs({
 }: NeuralTabsProps) {
   const baseId = useId();
   const indicatorId = useId();
-  const { revealTabId } = useContext(NoteRenderContext);
+  const { isPreview, revealTabId } = useContext(NoteRenderContext);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const sectionRef = useRef<HTMLElement>(null);
   const stickyNavRef = useRef<HTMLDivElement>(null);
@@ -136,6 +154,7 @@ export function NeuralTabs({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let rafId: number | null = null;
+    const scrollContainer = getScrollParent(sectionRef.current);
 
     const updateStuckState = () => {
       rafId = null;
@@ -143,14 +162,15 @@ export function NeuralTabs({
       const sectionEl = sectionRef.current;
       if (!navEl || !sectionEl) return;
 
-      const isDesktop = window.innerWidth >= 1024;
-      const stickyTopOffset = isDesktop ? 0 : 56; // MobileTopBar is h-14 (56px)
+      const stickyTopOffset = getStickyTopOffset(isPreview);
+      const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
+      const stickyBoundaryTop = containerTop + stickyTopOffset;
       const navRect = navEl.getBoundingClientRect();
       const sectionRect = sectionEl.getBoundingClientRect();
 
       const stuck =
-        navRect.top <= stickyTopOffset + 1 &&
-        sectionRect.bottom > stickyTopOffset + navRect.height + 8;
+        navRect.top <= stickyBoundaryTop + 1 &&
+        sectionRect.bottom > stickyBoundaryTop + navRect.height + 8;
 
       setIsStuck((prev) => (prev === stuck ? prev : stuck));
     };
@@ -161,14 +181,15 @@ export function NeuralTabs({
     };
 
     updateStuckState();
-    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    const scrollTarget: Window | HTMLElement = scrollContainer ?? window;
+    scrollTarget.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', scheduleUpdate);
+      scrollTarget.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
     };
-  }, []);
+  }, [isPreview]);
 
   const handleSelectTab = useCallback(
     (tabId: string) => {
@@ -177,22 +198,34 @@ export function NeuralTabs({
         const prefersReduced =
           typeof window.matchMedia === 'function' &&
           window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const isDesktop = window.innerWidth >= 1024;
-        const stickyTopOffset = isDesktop ? 0 : 56;
+        const stickyTopOffset = getStickyTopOffset(isPreview);
         const navHeight = stickyNavRef.current?.getBoundingClientRect().height ?? 44;
+        const scrollContainer = getScrollParent(sectionRef.current);
 
         window.requestAnimationFrame(() => {
           if (!panelRef.current) return;
-          const panelTop = panelRef.current.getBoundingClientRect().top + window.scrollY;
-          const targetY = Math.max(0, panelTop - stickyTopOffset - navHeight - 8);
-          window.scrollTo({
-            top: targetY,
-            behavior: prefersReduced ? 'auto' : 'smooth',
-          });
+          if (scrollContainer) {
+            const panelTop =
+              panelRef.current.getBoundingClientRect().top -
+              scrollContainer.getBoundingClientRect().top +
+              scrollContainer.scrollTop;
+            const targetY = Math.max(0, panelTop - stickyTopOffset - navHeight - 8);
+            scrollContainer.scrollTo({
+              top: targetY,
+              behavior: prefersReduced ? 'auto' : 'smooth',
+            });
+          } else {
+            const panelTop = panelRef.current.getBoundingClientRect().top + window.scrollY;
+            const targetY = Math.max(0, panelTop - stickyTopOffset - navHeight - 8);
+            window.scrollTo({
+              top: targetY,
+              behavior: prefersReduced ? 'auto' : 'smooth',
+            });
+          }
         });
       }
     },
-    [isStuck]
+    [isStuck, isPreview]
   );
 
   const revealHeadingIfInsideTab = useCallback(
@@ -333,7 +366,7 @@ export function NeuralTabs({
       <div
         ref={stickyNavRef}
         data-neural-tabs-sticky=""
-        className={`sticky top-14 z-10 border-b bg-canvas transition-shadow duration-150 lg:top-0 ${
+        className={`sticky ${isPreview ? 'top-0' : 'top-14 lg:top-0'} z-10 border-b bg-canvas transition-shadow duration-150 ${
           isStuck
             ? 'border-accent/25 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)]'
             : 'border-line'
