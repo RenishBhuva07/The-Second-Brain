@@ -45,6 +45,7 @@ export type Database = {
           code_examples: number
           content_blocks: NonNullable<Json>
           created_at: string
+          deleted_at?: string | null
           description: string
           featured: boolean
           id: string
@@ -53,6 +54,7 @@ export type Database = {
           reading_time: number
           related_slugs: string[]
           slug: string
+          source?: 'builtin' | 'custom'
           subcategory: string | null
           tags: string[]
           title: string
@@ -66,6 +68,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id: string
@@ -86,6 +89,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id?: string
@@ -94,6 +98,7 @@ export type Database = {
           reading_time?: number
           related_slugs?: string[]
           slug?: string
+          source?: 'builtin' | 'custom'
           subcategory?: string | null
           tags?: string[]
           title?: string
@@ -503,6 +508,7 @@ export type Database = {
           code_examples: number
           content_blocks: NonNullable<Json>
           created_at: string
+          deleted_at?: string | null
           description: string
           featured: boolean
           id: string
@@ -513,6 +519,7 @@ export type Database = {
           reading_time: number
           related_slugs: string[]
           slug: string
+          source?: 'builtin' | 'custom'
           subcategory: string | null
           tags: string[]
           title: string
@@ -529,6 +536,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id?: string
@@ -554,6 +562,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id?: string
@@ -564,6 +573,7 @@ export type Database = {
           reading_time?: number
           related_slugs?: string[]
           slug?: string
+          source?: 'builtin' | 'custom'
           subcategory?: string | null
           tags?: string[]
           title?: string
@@ -636,6 +646,7 @@ export type Database = {
           code_examples: number
           content_blocks: NonNullable<Json>
           created_at: string
+          deleted_at?: string | null
           description: string
           featured: boolean
           id: string
@@ -646,6 +657,7 @@ export type Database = {
           reading_time: number
           related_slugs: string[]
           slug: string
+          source?: 'builtin' | 'custom'
           subcategory: string | null
           tags: string[]
           title: string
@@ -661,6 +673,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id?: string
@@ -685,6 +698,7 @@ export type Database = {
           code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           id?: string
@@ -695,6 +709,7 @@ export type Database = {
           reading_time?: number
           related_slugs?: string[]
           slug?: string
+          source?: 'builtin' | 'custom'
           subcategory?: string | null
           tags?: string[]
           title?: string

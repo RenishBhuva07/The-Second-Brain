@@ -30,6 +30,7 @@ export interface SupabasePersonalNoteRepositoryOptions {
   userId?: string | null;
   canonicalRepo?: INoteRepository;
   cacheTtlMs?: number;
+  unifiedMode?: boolean;
 }
 
 type UserNoteRow = Database['public']['Tables']['user_notes']['Row'];
@@ -142,7 +143,7 @@ function mapUserNoteRowToNote(row: UserNoteRow): Note {
 
   const meta: NoteMeta = {
     id: row.id,
-    source: 'user',
+    source: row.source === 'builtin' ? 'builtin' : 'user',
     userId: row.user_id,
     slug: row.slug,
     title: row.title,
@@ -270,6 +271,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   private canonicalRepo: INoteRepository;
   private explicitUserId: string | null = null;
   private cacheTtlMs: number;
+  private unifiedMode: boolean;
 
   private cachedNotes: Note[] | null = null;
   private bySlug = new Map<string, Note>();
@@ -282,6 +284,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     this.canonicalRepo = options.canonicalRepo || new SupabaseNoteRepository(this.client);
     this.explicitUserId = options.userId || null;
     this.cacheTtlMs = options.cacheTtlMs ?? 5 * 60 * 1000;
+    this.unifiedMode = options.unifiedMode ?? false;
   }
 
   setUserId(userId: string | null): void {
@@ -351,6 +354,39 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       try {
         const { epoch, userId } = this.getEffectiveSession();
 
+        if (this.unifiedMode) {
+          const userNotesRes = await this.client
+            .from('user_notes')
+            .select('*')
+            .eq('user_id', userId);
+
+          const currentSession = getCurrentSyncSession();
+          if (currentSession.epoch !== epoch && !this.explicitUserId) {
+            throw new Error('Stale session: authentication state changed during request.');
+          }
+
+          if (userNotesRes.error) {
+            throw new Error(`Failed to query user_notes [${userNotesRes.error.code}]: ${userNotesRes.error.message}`);
+          }
+
+          const rows = (userNotesRes.data || []) as unknown as UserNoteRow[];
+          const unifiedNotes = rows
+            .filter((row) => !row.is_archived && !row.deleted_at)
+            .map((row) => mapUserNoteRowToNote(row));
+
+          unifiedNotes.sort(
+            (a, b) =>
+              (categoryOrder.get(a.meta.category) ?? 0) - (categoryOrder.get(b.meta.category) ?? 0) ||
+              (a.meta.order ?? 0) - (b.meta.order ?? 0) ||
+              a.meta.title.localeCompare(b.meta.title)
+          );
+
+          this.setCache(unifiedNotes);
+          endSyncOperation(false);
+          return [...unifiedNotes];
+        }
+
+        // Legacy 4-table CoW composition (pre-cutover)
         // Query canonical notes, user notes, overrides, and tombstones in parallel
         const [canonicalNotes, userNotesRes, overridesRes, tombstonesRes] = await Promise.all([
           this.canonicalRepo.getAllNotes(),
@@ -530,6 +566,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     const insertRecord: UserNoteInsert = {
       id,
       user_id: userId,
+      ...(this.unifiedMode ? { source: 'custom' as const } : {}),
       slug,
       title: input.title.trim(),
       category: input.category.trim(),
@@ -602,7 +639,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
       if (!rpcError && rpcResult) {
         const row = rpcResult as any;
-        const canonical = row.canonical_note_id
+        const canonical = !this.unifiedMode && row.canonical_note_id
           ? await this.canonicalRepo.getNoteById(row.canonical_note_id)
           : null;
 
@@ -953,6 +990,45 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   async deleteNote(idOrSlug: string): Promise<boolean> {
     const { userId } = this.getEffectiveSession();
 
+    if (this.unifiedMode) {
+      const { data: noteRow, error: lookupError } = await this.client
+        .from('user_notes')
+        .select('id, slug, source, deleted_at')
+        .eq('user_id', userId)
+        .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+        .maybeSingle();
+
+      if (lookupError) {
+        throw new Error(`Failed to lookup note for deletion [${lookupError.code}]: ${lookupError.message}`);
+      }
+      if (!noteRow || (noteRow as { deleted_at?: string | null }).deleted_at) return false;
+
+      if ((noteRow as { source?: string }).source === 'builtin') {
+        const { error } = await this.client
+          .from('user_notes')
+          .update({ deleted_at: new Date().toISOString() })
+          .eq('user_id', userId)
+          .eq('id', noteRow.id)
+          .select('id')
+          .single();
+        if (error) {
+          throw new Error(`Failed to soft-delete builtin note [${error.code}]: ${error.message}`);
+        }
+      } else {
+        const { error } = await this.client
+          .from('user_notes')
+          .delete()
+          .eq('user_id', userId)
+          .eq('id', noteRow.id);
+        if (error) {
+          throw new Error(`Failed to delete custom note [${error.code}]: ${error.message}`);
+        }
+      }
+
+      this.invalidateCache();
+      return true;
+    }
+
     // 1. Check if it's a custom note in `user_notes`
     const { data: userNote } = await this.client
       .from('user_notes')
@@ -1018,6 +1094,23 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   async restoreNote(idOrSlug: string): Promise<boolean> {
     const { userId } = this.getEffectiveSession();
 
+    if (this.unifiedMode) {
+      const { error } = await this.client
+        .from('user_notes')
+        .update({ deleted_at: null })
+        .eq('user_id', userId)
+        .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+        .select('id')
+        .single();
+
+      if (error) {
+        throw new Error(`Failed to restore note [${error.code}]: ${error.message}`);
+      }
+
+      this.invalidateCache();
+      return true;
+    }
+
     const { error } = await this.client
       .from('user_note_tombstones')
       .delete()
@@ -1036,6 +1129,10 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
    * Resets an edited canonical note back to its original canonical content by deleting its override.
    */
   async resetNote(idOrSlug: string): Promise<boolean> {
+    if (this.unifiedMode) {
+      return false;
+    }
+
     const { userId } = this.getEffectiveSession();
 
     const { error } = await this.client
@@ -1057,6 +1154,27 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
    */
   async getTombstones(): Promise<NoteTombstone[]> {
     const { userId } = this.getEffectiveSession();
+
+    if (this.unifiedMode) {
+      const { data, error } = await this.client
+        .from('user_notes')
+        .select('id, slug, deleted_at')
+        .eq('user_id', userId);
+
+      if (error) {
+        throw new Error(`Failed to fetch deleted notes [${error.code}]: ${error.message}`);
+      }
+
+      return (data || [])
+        .filter((row) => Boolean(row.deleted_at))
+        .map((row) => ({
+          id: row.id,
+          slug: row.slug,
+          noteId: row.id,
+          deletedAt: row.deleted_at ? new Date(row.deleted_at).getTime() : Date.now(),
+        }));
+    }
+
     const { data, error } = await this.client
       .from('user_note_tombstones')
       .select('*')

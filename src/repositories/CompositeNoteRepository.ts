@@ -55,6 +55,10 @@ export class CompositeNoteRepository implements INoteRepository {
         return await this.remotePersonalRepo.getAllNotes();
       } catch (err) {
         console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+        if (isPhase5MigrationCompleted() && isRemoteNotePersistenceEnabled()) {
+          const cachedNotes = await this.localRepo.getAllNotes();
+          return cachedNotes.filter((n) => !n.meta.isArchived);
+        }
       }
     }
 

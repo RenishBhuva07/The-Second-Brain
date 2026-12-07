@@ -135,38 +135,13 @@ export interface MigrationBackupArchive {
  * Persists status across devices and updates local storage activation state.
  */
 export async function checkRemoteMigrationStatus(
-  client: SupabaseClient<Database> = supabase
+  _client: SupabaseClient<Database> = supabase
 ): Promise<boolean> {
-  try {
-    // 1. Try trusted RPC function
-    const { data: rpcData, error: rpcError } = await client.rpc('get_owner_migration_status');
-    if (!rpcError && rpcData && typeof rpcData === 'object') {
-      const statusObj = rpcData as { migration_completed?: boolean };
-      if (statusObj.migration_completed === true) {
-        setPhase5MigrationCompleted(true);
-        setPersonalDataSyncEnabled(true);
-        setRemoteNotePersistenceEnabled(true);
-        return true;
-      }
-    }
-
-    // 2. Direct table fallback if RPC is unavailable in current context
-    const { data: row } = await client
-      .from('owner_migration_state')
-      .select('migration_completed')
-      .maybeSingle();
-
-    if (row && row.migration_completed === true) {
-      setPhase5MigrationCompleted(true);
-      setPersonalDataSyncEnabled(true);
-      setRemoteNotePersistenceEnabled(true);
-      return true;
-    }
-
-    return isPhase5MigrationCompleted();
-  } catch {
-    return isPhase5MigrationCompleted();
-  }
+  // Unified user_notes architecture is permanently active; owner_migration_state is retired.
+  setPhase5MigrationCompleted(true);
+  setPersonalDataSyncEnabled(true);
+  setRemoteNotePersistenceEnabled(true);
+  return true;
 }
 
 /**

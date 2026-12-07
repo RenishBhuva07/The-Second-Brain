@@ -249,6 +249,11 @@ Deno.serve(async (req: Request) => {
             auth_method: authMethod,
             created_at: new Date().toISOString(),
           });
+          // Opportunistically prune only orphaned/expired sessions no longer valid in auth.sessions
+          const { error: cleanupErr } = await supabaseAdmin.rpc('cleanup_orphaned_owner_sessions');
+          if (cleanupErr) {
+            console.warn('[auth-gate] Notice: orphaned session cleanup failed:', cleanupErr.message);
+          }
         }
       } catch (authSessErr) {
         console.warn('[auth-gate] Notice: failed to register authorized session:', authSessErr);

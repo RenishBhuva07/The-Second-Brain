@@ -564,3 +564,81 @@ test('9. CompositeNoteRepository with remote persistence enabled: dual-writes to
   // Reset toggle
   storage.clear();
 });
+
+test('10. Unified mode: reads builtin+custom from user_notes, soft-deletes & restores builtin, hard-deletes custom', async () => {
+  const client = createMockSupabaseClient();
+  client._getTables().user_notes.push({
+    id: '11111111-1111-4111-8111-111111111111',
+    user_id: TEST_USER_ID,
+    source: 'builtin',
+    slug: 'react-hooks',
+    title: 'React Hooks',
+    category: 'react',
+    subcategory: null,
+    description: 'Built-in migrated note',
+    tags: ['react'],
+    reading_time: 5,
+    featured: false,
+    order_index: 1,
+    related_slugs: [],
+    content_blocks: [{ type: 'paragraph', children: [{ text: 'Hooks' }] }],
+    plain_text: 'Hooks',
+    code_examples: 0,
+    toc: [],
+    raw_markdown: 'Hooks',
+    is_archived: false,
+    deleted_at: null,
+    version: 2,
+    client_updated_at: '2026-12-01T00:00:00Z',
+    created_at: '2026-11-29T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+  });
+
+  // Pass an empty canonicalRepo to prove unifiedMode never queries canonical_notes
+  const emptyCanonicalRepo = new BuiltinNoteRepository([]);
+  const repo = new SupabasePersonalNoteRepository({
+    client,
+    canonicalRepo: emptyCanonicalRepo,
+    userId: TEST_USER_ID,
+    unifiedMode: true,
+  });
+
+  // 1. Reads migrated builtin note directly from user_notes
+  const initialNotes = await repo.getAllNotes();
+  assert.equal(initialNotes.length, 1);
+  assert.equal(initialNotes[0].meta.source, 'builtin');
+  assert.equal(initialNotes[0].id, '11111111-1111-4111-8111-111111111111');
+
+  // 2. Creates custom note with source: 'custom'
+  const created = await repo.createNote({
+    title: 'Unified Custom Note',
+    category: 'react',
+    content: '# Custom',
+  });
+  assert.equal(created.meta.source, 'user');
+  const tableRows = client._getTables().user_notes;
+  assert.equal(tableRows.length, 2);
+  assert.equal(tableRows[1].source, 'custom');
+
+  // 3. Soft-deletes builtin note via deleted_at (preserves row) and restores it
+  await repo.deleteNote('react-hooks');
+  let afterDelete = await repo.getAllNotes();
+  assert.equal(afterDelete.length, 1);
+  assert.equal(afterDelete[0].meta.slug, 'unified-custom-note');
+
+  const tombstones = await repo.getTombstones();
+  assert.equal(tombstones.length, 1);
+  assert.equal(tombstones[0].slug, 'react-hooks');
+
+  await repo.restoreNote('react-hooks');
+  const afterRestore = await repo.getAllNotes();
+  assert.equal(afterRestore.length, 2);
+
+  // 4. Hard-deletes custom note
+  await repo.deleteNote('unified-custom-note');
+  const finalNotes = await repo.getAllNotes();
+  assert.equal(finalNotes.length, 1);
+  assert.equal(client._getTables().user_notes.length, 1);
+  assert.equal(client._getTables().user_note_overrides.length, 0);
+  assert.equal(client._getTables().user_note_tombstones.length, 0);
+});

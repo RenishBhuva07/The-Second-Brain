@@ -173,11 +173,13 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
   });
 
   const { data: remoteNotes, error: fetchError, count } = await dbClient
-    .from('canonical_notes')
-    .select('*', { count: 'exact' });
+    .from('user_notes')
+    .select('*', { count: 'exact' })
+    .eq('source', 'builtin')
+    .is('deleted_at', null);
 
   if (fetchError || !remoteNotes) {
-    throw new Error(`Failed to query remote canonical_notes: ${fetchError?.message}`);
+    throw new Error(`Failed to query remote user_notes (builtin): ${fetchError?.message}`);
   }
 
   console.log(`✔ Query successful. Retrieved ${remoteNotes.length} notes (count: ${count})`);
@@ -639,14 +641,15 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const fakeId = '00000000-0000-0000-0000-000000000000';
-  const { error: insertError } = await anonClientForSecurity.from('canonical_notes').insert({
+  const { error: insertError } = await anonClientForSecurity.from('user_notes').insert({
     id: fakeId,
+    user_id: fakeId,
     slug: 'unauthorized-insert-test',
     title: 'Unauthorized Test',
     category: 'security-test',
   });
 
-  const writeBlocked = Boolean(insertError && (insertError.code === '42501' || insertError.message.includes('permission denied')));
+  const writeBlocked = Boolean(insertError && (insertError.code === '42501' || insertError.message.includes('permission denied') || insertError.message.includes('row-level security')));
   if (!writeBlocked) {
     issues.push({
       slug: '*',
@@ -659,12 +662,16 @@ export async function runComprehensiveValidation(): Promise<ComprehensiveValidat
 
   // C. Anonymous UPDATE: attempt an unauthorized update
   const sampleNote = remoteNotes[0];
-  const { error: updateError } = await anonClientForSecurity
-    .from('canonical_notes')
+  const { data: updatedRows, error: updateError } = await anonClientForSecurity
+    .from('user_notes')
     .update({ title: 'Hacked Title' })
-    .eq('id', sampleNote.id);
+    .eq('id', sampleNote.id)
+    .select('id');
 
-  const updateBlocked = Boolean(updateError && (updateError.code === '42501' || updateError.message.includes('permission denied')));
+  const updateBlocked = Boolean(
+    (updateError && (updateError.code === '42501' || updateError.message.includes('permission denied') || updateError.message.includes('row-level security'))) ||
+    (!updateError && (!updatedRows || updatedRows.length === 0))
+  );
   if (!updateBlocked) {
     issues.push({
       slug: '*',
