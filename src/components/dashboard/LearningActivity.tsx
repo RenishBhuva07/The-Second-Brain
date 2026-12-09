@@ -21,6 +21,7 @@ import type {
   VisibleCalendarSlice,
 } from '@/lib/learningActivity';
 import { LearningActivityHeatmap } from './LearningActivityHeatmap';
+import { NeuralFlameWatermark } from './NeuralFlameWatermark';
 
 const SHORT_DATE_FORMAT: Intl.DateTimeFormatOptions = {
   month: 'short',
@@ -96,9 +97,12 @@ export function LearningActivity() {
   return (
     <section
       aria-labelledby="learning-activity-heading"
-      className="rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6"
+      className="relative overflow-hidden rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6"
     >
-      {/* Header & Period Controls */}
+      <NeuralFlameWatermark />
+
+      <div className="relative z-10">
+        {/* Header & Period Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
@@ -315,6 +319,7 @@ export function LearningActivity() {
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }

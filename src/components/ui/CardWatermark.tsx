@@ -45,7 +45,7 @@ export function CardWatermark({
   );
 }
 
-export type MetricWatermarkVariant = 'indicator' | 'compact';
+export type MetricWatermarkVariant = 'indicator' | 'compact' | 'revision';
 
 export interface MetricWatermarkProps {
   icon: LucideIcon;
@@ -68,6 +68,7 @@ const METRIC_VARIANT_CONFIG: Record<
     iconSize: string;
     opacity: string;
     strokeWidth: number;
+    maskClassName?: string;
   }
 > = {
   indicator: {
@@ -83,6 +84,15 @@ const METRIC_VARIANT_CONFIG: Record<
     opacity:
       'opacity-[0.13] dark:opacity-[0.16] group-hover:opacity-[0.19] dark:group-hover:opacity-[0.22]',
     strokeWidth: 1.7,
+  },
+  revision: {
+    position: '-bottom-3 -right-2.5 sm:-bottom-4 sm:-right-3 flex items-end justify-end',
+    iconSize: 'h-[88px] w-[88px] sm:h-[104px] sm:w-[104px] lg:h-[116px] lg:w-[116px]',
+    opacity:
+      'opacity-[0.13] dark:opacity-[0.17] group-hover:opacity-[0.19] dark:group-hover:opacity-[0.22]',
+    strokeWidth: 1.55,
+    maskClassName:
+      '[mask-image:linear-gradient(135deg,transparent_0%,black_40%)] [-webkit-mask-image:linear-gradient(135deg,transparent_0%,black_40%)]',
   },
 };
 
@@ -107,7 +117,7 @@ export function MetricWatermark({
       positionClassName={positionClassName ?? config.position}
       color={accent}
       colorClassName={colorClassName}
-      className={className}
+      className={`${config.maskClassName ?? ''} ${className}`.trim()}
     >
       <Icon
         className={`${WATERMARK_TRANSITION_CLASS} group-hover:scale-[1.04] ${

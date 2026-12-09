@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/RichBadge';
 import { LearningStatusBadges } from '@/components/ui/LearningStatusBadge';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
-import { RankWatermark } from '@/components/ui/CardWatermark';
+import { MetricWatermark, RankWatermark } from '@/components/ui/CardWatermark';
 import {
   DASHBOARD_CARD_SURFACE_CLASSES,
   DashboardCardFooter,
@@ -50,40 +50,52 @@ export function RevisionOverview({ stats }: RevisionOverviewProps) {
 
       {/* Metrics Row */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
-          <div className="mb-3 flex items-center justify-between text-muted">
-            <span className="text-xs font-semibold uppercase tracking-wider">Total Revisions</span>
-            <Brain className="h-4 w-4 text-accent" />
+        <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
+          <MetricWatermark icon={Brain} variant="revision" colorClassName="text-rose-500" />
+          <div className="relative z-10">
+            <div className="mb-3 flex items-center justify-between text-muted">
+              <span className="text-xs font-semibold uppercase tracking-wider">Total Revisions</span>
+              <Brain className="h-4 w-4 text-accent" />
+            </div>
+            <p className="text-3xl font-bold tracking-tight text-ink">{totalRevisions}</p>
+            <p className="mt-1 text-xs text-muted">Sessions completed</p>
           </div>
-          <p className="text-3xl font-bold tracking-tight text-ink">{totalRevisions}</p>
-          <p className="mt-1 text-xs text-muted">Sessions completed</p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
-          <div className="mb-3 flex items-center justify-between text-muted">
-            <span className="text-xs font-semibold uppercase tracking-wider">Topics Revised</span>
-            <BookCheck className="h-4 w-4 text-emerald-500" />
+        <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
+          <MetricWatermark icon={BookCheck} variant="revision" colorClassName="text-emerald-500" />
+          <div className="relative z-10">
+            <div className="mb-3 flex items-center justify-between text-muted">
+              <span className="text-xs font-semibold uppercase tracking-wider">Topics Revised</span>
+              <BookCheck className="h-4 w-4 text-emerald-500" />
+            </div>
+            <p className="text-3xl font-bold tracking-tight text-ink">{uniqueTopicsRevised}</p>
+            <p className="mt-1 text-xs text-muted">Unique notes revised</p>
           </div>
-          <p className="text-3xl font-bold tracking-tight text-ink">{uniqueTopicsRevised}</p>
-          <p className="mt-1 text-xs text-muted">Unique notes revised</p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
-          <div className="mb-3 flex items-center justify-between text-muted">
-            <span className="text-xs font-semibold uppercase tracking-wider">Today</span>
-            <CalendarCheck className="h-4 w-4 text-sky-500" />
+        <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
+          <MetricWatermark icon={CalendarCheck} variant="revision" colorClassName="text-sky-500" />
+          <div className="relative z-10">
+            <div className="mb-3 flex items-center justify-between text-muted">
+              <span className="text-xs font-semibold uppercase tracking-wider">Today</span>
+              <CalendarCheck className="h-4 w-4 text-sky-500" />
+            </div>
+            <p className="text-3xl font-bold tracking-tight text-ink">{revisionsToday}</p>
+            <p className="mt-1 text-xs text-muted">Revisions completed today</p>
           </div>
-          <p className="text-3xl font-bold tracking-tight text-ink">{revisionsToday}</p>
-          <p className="mt-1 text-xs text-muted">Revisions completed today</p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
-          <div className="mb-3 flex items-center justify-between text-muted">
-            <span className="text-xs font-semibold uppercase tracking-wider">This Week</span>
-            <TrendingUp className="h-4 w-4 text-purple-500" />
+        <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-soft transition-all hover:border-accent/40">
+          <MetricWatermark icon={TrendingUp} variant="revision" colorClassName="text-purple-500" />
+          <div className="relative z-10">
+            <div className="mb-3 flex items-center justify-between text-muted">
+              <span className="text-xs font-semibold uppercase tracking-wider">This Week</span>
+              <TrendingUp className="h-4 w-4 text-purple-500" />
+            </div>
+            <p className="text-3xl font-bold tracking-tight text-ink">{revisionsThisWeek}</p>
+            <p className="mt-1 text-xs text-muted">Revisions past 7 days</p>
           </div>
-          <p className="text-3xl font-bold tracking-tight text-ink">{revisionsThisWeek}</p>
-          <p className="mt-1 text-xs text-muted">Revisions past 7 days</p>
         </div>
       </div>
 
