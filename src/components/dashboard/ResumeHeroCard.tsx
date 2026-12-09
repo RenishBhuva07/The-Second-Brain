@@ -1,17 +1,14 @@
-import { BookmarkActionButton, FavoriteActionButton } from '@/components/ui/NeuralActionButton';
+import { BookmarkActionButton, FavoriteActionButton, NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
-  Bookmark,
-  BookmarkCheck,
   Brain,
   Check,
+  CheckCircle2,
   Clock,
-  Loader2,
   Sparkles,
-  Star,
 } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { formatRelativeTime } from '@/lib/format';
@@ -214,35 +211,31 @@ export function ResumeHeroCard({
         </Link>
 
         {isLearningHydrated && !isLearned ? (
-          <button
-            type="button"
+          <NeuralActionButton
+            variant="learn"
+            presentation="full"
+            loading={revising}
             onClick={handleMarkLearned}
-            disabled={revising}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-medium text-accent transition hover:bg-accent/15 active:scale-95 disabled:opacity-50"
+            icon={<CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />}
           >
-            {revising ? (
-              <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
-            ) : (
-              <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
-            )}
-            <span>Mark as Learned</span>
-          </button>
+            Mark as Learned
+          </NeuralActionButton>
         ) : isLearningHydrated ? (
-          <button
-            type="button"
+          <NeuralActionButton
+            variant="revise"
+            presentation="full"
+            loading={revising}
             onClick={handleQuickRevise}
-            disabled={revising}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:border-accent/40 active:scale-95 disabled:opacity-50"
+            icon={
+              revisedSuccess ? (
+                <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
+              ) : (
+                <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )
+            }
           >
-            {revising ? (
-              <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
-            ) : revisedSuccess ? (
-              <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-            ) : (
-              <Brain className="h-4 w-4 text-accent" aria-hidden="true" />
-            )}
-            <span>{revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}</span>
-          </button>
+            {revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}
+          </NeuralActionButton>
         ) : null}
       </div>
     </div>

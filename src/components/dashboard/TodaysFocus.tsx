@@ -7,10 +7,10 @@ import {
   CalendarCheck,
   CheckCircle2,
   Compass,
-  Loader2,
   Play,
   Sparkles,
 } from 'lucide-react';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { getCategory } from '@/data/categories';
 import { useTodaysFocus } from '@/hooks/useTodaysFocus';
 import type { TodaysFocusItem } from '@/lib/todaysFocus';
@@ -218,21 +218,17 @@ export function TodaysFocus() {
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   {isRevision && (
-                    <button
-                      type="button"
+                    <NeuralActionButton
+                      variant="revise"
+                      presentation="full"
+                      loading={isPending}
                       onClick={() => void markFocusItemRevised(item.note)}
-                      disabled={isPending}
                       aria-label={`Mark ${item.note.meta.title} as revised`}
                       title="Mark as revised"
-                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-55"
+                      icon={<Brain className="h-4 w-4 shrink-0" aria-hidden="true" />}
                     >
-                      {isPending ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
-                      ) : (
-                        <Brain className="h-3 w-3 text-accent" aria-hidden="true" />
-                      )}
-                      <span className="hidden sm:inline">{isPending ? 'Saving' : 'Revise'}</span>
-                    </button>
+                      {isPending ? 'Saving' : 'Revise'}
+                    </NeuralActionButton>
                   )}
                   <Link
                     to={`/notes/${item.note.meta.slug}`}

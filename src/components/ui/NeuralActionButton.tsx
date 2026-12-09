@@ -1,6 +1,19 @@
 import React, { forwardRef } from 'react';
 import { Bookmark, Loader2, Star } from 'lucide-react';
 
+/**
+ * Shared Component Contract — Global Neural 3D Action System:
+ * - Favorite: `FavoriteActionButton` (variant="favorite", gold when selected, neutral silver when unselected, filled vs outline Star)
+ * - Bookmark: `BookmarkActionButton` (variant="bookmark", sapphire blue when selected, neutral silver when unselected, filled vs outline Bookmark)
+ * - Mark as Learned: `NeuralActionButton` with `variant="learn"` (emerald 3D)
+ * - Mark as Revised: `NeuralActionButton` with `variant="revise"` (purple 3D)
+ * - Revision Note: `NeuralActionButton` with `variant="revision-note"`
+ * - Sessions: `NeuralActionButton` with `variant="sessions"`
+ * - More Options / Cancel / Close: `NeuralActionButton` with `variant="neutral"`
+ * - Destructive actions: `NeuralConfirmDialog` (uses `variant="danger"` + `variant="neutral"`)
+ *
+ * Always reuse these shared components instead of creating local `<button>` implementations.
+ */
 export type NeuralActionVariant =
   | 'favorite'
   | 'bookmark'

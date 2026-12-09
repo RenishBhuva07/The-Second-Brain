@@ -6,12 +6,12 @@ import {
   CalendarCheck,
   Check,
   Clock,
-  Loader2,
   Sparkles,
 } from 'lucide-react';
 import { useNotes } from '@/context/NotesContext';
 import { getCategory } from '@/data/categories';
 import type { DueRevisionItem } from '@/types/revision';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { RevisionBadge } from '@/components/ui/RevisionBadge';
 
 interface RetentionQueueProps {
@@ -134,22 +134,23 @@ export function RetentionQueue({ dueItems, onMarkRevised }: RetentionQueueProps)
                     )}
                   </div>
 
-                  <button
-                    type="button"
+                  <NeuralActionButton
+                    variant="revise"
+                    presentation="full"
+                    loading={isRevising}
+                    disabled={loadingSlug !== null}
                     onClick={(e) => handleRevise(item.topicSlug, e)}
-                    disabled={isRevising}
                     title="Mark as Revised"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent active:scale-95 disabled:opacity-50"
+                    icon={
+                      isSuccess ? (
+                        <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
+                      ) : (
+                        <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      )
+                    }
                   >
-                    {isRevising ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
-                    ) : isSuccess ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                    ) : (
-                      <Brain className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                    )}
-                    <span>{isSuccess ? 'Revised!' : 'Mark as Revised'}</span>
-                  </button>
+                    {isSuccess ? 'Revised!' : 'Mark as Revised'}
+                  </NeuralActionButton>
                 </div>
               </div>
             );

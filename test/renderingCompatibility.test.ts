@@ -33,6 +33,11 @@ import { MasteryHud } from "../src/components/dashboard/MasteryHud.tsx";
 import { RevisionOverview } from "../src/components/revision/RevisionOverview.tsx";
 import { CategoriesPage } from "../src/pages/CategoriesPage.tsx";
 import { CategoryDetailPage } from "../src/pages/CategoryDetailPage.tsx";
+import {
+  BookmarkActionButton,
+  FavoriteActionButton,
+  NeuralActionButton,
+} from "../src/components/ui/NeuralActionButton.tsx";
 import { CategoryArtwork } from "../src/components/categories/artwork/CategoryArtwork.tsx";
 import {
   CATEGORY_ARTWORK_REGISTRY,
@@ -4034,4 +4039,59 @@ test("Unified 3D LearningStatusBadge & RevisionBadge: universal 24px dimensions,
   assert.ok(revHtml.includes("3 Revisions"));
   assert.ok(revHtml.includes("h-6"));
   assert.ok(!revHtml.includes("3 revs"));
+});
+
+test("NeuralActionButton, FavoriteActionButton, and BookmarkActionButton preserve semantic 3D variants and states", () => {
+  const learnHtml = renderToStaticMarkup(
+    React.createElement(NeuralActionButton, { variant: "learn" }, "Mark as Learned"),
+  );
+  assert.ok(learnHtml.includes("from-emerald-400"));
+  assert.ok(learnHtml.includes("Mark as Learned"));
+  assert.ok(learnHtml.includes("h-9"));
+
+  const reviseHtml = renderToStaticMarkup(
+    React.createElement(NeuralActionButton, { variant: "revise" }, "Mark as Revised"),
+  );
+  assert.ok(reviseHtml.includes("from-[#A855F7]"));
+  assert.ok(reviseHtml.includes("Mark as Revised"));
+
+  const loadingHtml = renderToStaticMarkup(
+    React.createElement(NeuralActionButton, { variant: "revise", loading: true }, "Mark as Revised"),
+  );
+  assert.ok(loadingHtml.includes("disabled"));
+  assert.ok(loadingHtml.includes('aria-busy="true"'));
+  assert.ok(loadingHtml.includes("animate-spin"));
+  assert.ok(loadingHtml.includes("opacity-55"));
+
+  const favSelectedHtml = renderToStaticMarkup(
+    React.createElement(FavoriteActionButton, { favorited: true, presentation: "full" }),
+  );
+  assert.ok(favSelectedHtml.includes("from-[#FDE047]"));
+  assert.ok(favSelectedHtml.includes('aria-pressed="true"'));
+  assert.ok(favSelectedHtml.includes("fill-current"));
+  assert.ok(favSelectedHtml.includes("Favorited"));
+
+  const favUnselectedHtml = renderToStaticMarkup(
+    React.createElement(FavoriteActionButton, { favorited: false, presentation: "compact" }),
+  );
+  assert.ok(favUnselectedHtml.includes("from-white via-slate-50"));
+  assert.ok(favUnselectedHtml.includes('aria-pressed="false"'));
+  assert.ok(!favUnselectedHtml.includes("fill-current"));
+  assert.ok(favUnselectedHtml.includes("h-[30px] w-[30px]"));
+
+  const bmSelectedHtml = renderToStaticMarkup(
+    React.createElement(BookmarkActionButton, { bookmarked: true, presentation: "full" }),
+  );
+  assert.ok(bmSelectedHtml.includes("from-sky-400"));
+  assert.ok(bmSelectedHtml.includes('aria-pressed="true"'));
+  assert.ok(bmSelectedHtml.includes("fill-current"));
+  assert.ok(bmSelectedHtml.includes("Bookmarked"));
+
+  const bmUnselectedHtml = renderToStaticMarkup(
+    React.createElement(BookmarkActionButton, { bookmarked: false, presentation: "compact" }),
+  );
+  assert.ok(bmUnselectedHtml.includes("from-white via-slate-50"));
+  assert.ok(bmUnselectedHtml.includes('aria-pressed="false"'));
+  assert.ok(!bmUnselectedHtml.includes("fill-current"));
+  assert.ok(bmUnselectedHtml.includes("h-[30px] w-[30px]"));
 });
