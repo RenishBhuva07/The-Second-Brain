@@ -1,9 +1,10 @@
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
 import { NoteHero } from '@/components/notes/hero/NoteHero';
 import { NoteBody } from '@/components/content/NoteBody';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
+import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
 import { LinkedFromSection } from '@/components/notes/LinkedFromSection';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
 import {
@@ -38,7 +39,13 @@ export function TopicPage() {
 function TopicView({ slug }: { slug: string }) {
   const location = useLocation();
   const revealTabId = (location.state as { revealTabId?: string } | null)?.revealTabId;
-  const { getNoteBySlug, getAdjacentNotes, getBacklinks } = useNotes();
+  const {
+    getNoteBySlug,
+    getAdjacentNotes,
+    getBacklinks,
+    getPreviousNoteVersion,
+    restorePreviousVersion,
+  } = useNotes();
   const topic = getNoteBySlug(slug)!;
   const backlinks = getBacklinks(topic.id);
   const {
@@ -59,12 +66,41 @@ function TopicView({ slug }: { slug: string }) {
     isNoteLearned,
     isLearningHydrated,
     markAsLearned,
-    unmarkAsLearned,
   } = useRevision();
-  const [undoLearnToast, setUndoLearnToast] = useState<{
-    noteId: string;
-    operationId: string;
+  const [learnedToastVisible, setLearnedToastVisible] = useState(false);
+  const [previousVersionInfo, setPreviousVersionInfo] = useState<{
+    version: number;
+    title: string;
+    createdAt: string;
   } | null>(null);
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
+  const [restoringVersion, setRestoringVersion] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!learnedToastVisible) return;
+    const timer = window.setTimeout(() => setLearnedToastVisible(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [learnedToastVisible]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const version = topic.meta.version ?? 1;
+    if (version <= 1) {
+      setPreviousVersionInfo(null);
+      return;
+    }
+    getPreviousNoteVersion(topic.id || slug)
+      .then((info) => {
+        if (!cancelled) setPreviousVersionInfo(info);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviousVersionInfo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [topic.id, topic.meta.version, slug, getPreviousNoteVersion]);
   const noteContentRef = useRef<HTMLDivElement>(null);
   const {
     progress,
@@ -286,24 +322,32 @@ function TopicView({ slug }: { slug: string }) {
             onToggleBookmark={() => toggleBookmark(slug, topic.id)}
             onEdit={handleOpenEdit}
             onDelete={() => setDeleteModalOpen(true)}
+            onRestorePreviousVersion={
+              previousVersionInfo
+                ? () => {
+                    setRestoreError(null);
+                    setRestoreModalOpen(true);
+                  }
+                : undefined
+            }
             onRevise={(targetSlug, remarks) =>
               markAsRevised(targetSlug, remarks, topic.id, topic.meta.title)
             }
             isLearned={isNoteLearned(topic.id || slug)}
             isLearningHydrated={isLearningHydrated}
             onMarkLearned={async () => {
-              const { operationId } = await markAsLearned({
+              await markAsLearned({
                 noteId: topic.id || slug,
                 slug,
                 noteTitle: topic.meta.title,
                 contentVersion: topic.meta.version ?? null,
               });
-              setUndoLearnToast({ noteId: topic.id || slug, operationId });
+              setLearnedToastVisible(true);
             }}
             onOpenRevisionHistory={() => setHistoryModalOpen(true)}
           />
 
-          {undoLearnToast && (
+          {learnedToastVisible && (
             <div
               role="status"
               aria-live="polite"
@@ -312,19 +356,8 @@ function TopicView({ slug }: { slug: string }) {
               <span>Marked as learned</span>
               <button
                 type="button"
-                onClick={async () => {
-                  const target = undoLearnToast;
-                  setUndoLearnToast(null);
-                  await unmarkAsLearned(target.noteId, target.operationId);
-                }}
-                className="font-semibold text-accent hover:underline focus:outline-none"
-              >
-                Undo
-              </button>
-              <button
-                type="button"
                 aria-label="Dismiss notification"
-                onClick={() => setUndoLearnToast(null)}
+                onClick={() => setLearnedToastVisible(false)}
                 className="text-muted hover:text-ink focus:outline-none"
               >
                 ×
@@ -364,6 +397,39 @@ function TopicView({ slug }: { slug: string }) {
             open={deleteModalOpen}
             onClose={() => setDeleteModalOpen(false)}
             note={topic}
+          />
+
+          <NeuralConfirmDialog
+            open={restoreModalOpen}
+            onClose={() => !restoringVersion && setRestoreModalOpen(false)}
+            onConfirm={async () => {
+              setRestoringVersion(true);
+              setRestoreError(null);
+              try {
+                await restorePreviousVersion(topic.id || slug, topic.meta.version);
+                setRestoreModalOpen(false);
+              } catch (err) {
+                setRestoreError(err instanceof Error ? err.message : 'Failed to restore previous version.');
+              } finally {
+                setRestoringVersion(false);
+              }
+            }}
+            title="Restore Previous Version"
+            subtitle={
+              previousVersionInfo
+                ? `Snapshot V${previousVersionInfo.version} · ${previousVersionInfo.title}`
+                : undefined
+            }
+            description={
+              <p>
+                Restore the immediately previous saved version of this note? Your current content will be
+                preserved as the new recovery snapshot so you can reverse this restore if needed.
+              </p>
+            }
+            confirmLabel="Restore Version"
+            loading={restoringVersion}
+            errorMessage={restoreError}
+            icon={<RotateCcw className="h-5 w-5" aria-hidden="true" />}
           />
 
           {hasRelated && (

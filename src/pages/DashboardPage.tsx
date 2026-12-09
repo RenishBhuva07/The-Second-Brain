@@ -156,20 +156,39 @@ export function DashboardPage() {
   // Memoized category reading progress
   const categoryProgress = useCategoryReadingProgress();
 
-  // Recent reading entries with memoized lookup
+  // Recent reading entries + any unfinished notes from user_reading_progress
+  // so Continue Reading never loses unfinished notes when Recent is capped at 5.
   const continueLearning = useMemo(() => {
-    return recent
-      .map((entry) => {
-        const topic = getNoteBySlug(entry.slug);
-        return topic
-          ? {
-              topic,
-              viewedAt: entry.viewedAt,
-              progress: readingProgress[entry.slug] ?? 0,
-            }
-          : null;
+    const seenSlugs = new Set<string>();
+    const entries: { topic: Topic; viewedAt: number; progress: number }[] = [];
+
+    for (const entry of recent) {
+      const topic = getNoteBySlug(entry.slug);
+      if (topic) {
+        seenSlugs.add(entry.slug);
+        entries.push({
+          topic,
+          viewedAt: entry.viewedAt,
+          progress: readingProgress[entry.slug] ?? 0,
+        });
+      }
+    }
+
+    const unfinishedFromProgress = Object.entries(readingProgress)
+      .filter(([slug, prog]) => !seenSlugs.has(slug) && prog > 0 && prog < 0.9)
+      .map(([slug, prog]) => {
+        const topic = getNoteBySlug(slug);
+        if (!topic) return null;
+        return {
+          topic,
+          viewedAt: new Date(topic.meta.updatedAt || topic.meta.createdAt || 0).getTime(),
+          progress: prog,
+        };
       })
-      .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null);
+      .filter((entry): entry is { topic: Topic; viewedAt: number; progress: number } => entry !== null)
+      .sort((a, b) => b.progress - a.progress || b.viewedAt - a.viewedAt);
+
+    return [...entries, ...unfinishedFromProgress];
   }, [recent, readingProgress, getNoteBySlug]);
 
   // Primary topic for the Resume Hero Card:

@@ -84,7 +84,7 @@ function jsonValuesEqual(a: unknown, b: unknown): boolean {
 /**
  * Reconciles persisted `content_blocks` against atomically committed `raw_markdown`.
  * Prevents stale `content_blocks` from causing incorrect rendering or backlinks
- * if a `save_note_with_revision` RPC committed `raw_markdown` before `content_blocks` synced.
+ * if a `save_note_with_version` RPC committed `raw_markdown` before `content_blocks` synced.
  */
 function reconcileContentBlocks(
   rawBlocks: unknown,
@@ -615,9 +615,17 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       input.subcategory !== undefined && normalizedPatchSubcategory === undefined;
     const rpcSubcategory = clearSubcategory ? null : (normalizedPatchSubcategory ?? null);
 
-    // 0. Attempt atomic update via PostgreSQL RPC save_note_with_revision
+    // 0. Attempt atomic update via PostgreSQL RPC save_note_with_version
+    const precomputedBlocks =
+      input.content !== undefined
+        ? mergePracticeProblemsIntoBlocks(
+            parseMarkdownToStructuredBlocks(input.content),
+            input.practiceProblems !== undefined ? normalizePracticeProblems(input.practiceProblems) : []
+          )
+        : undefined;
+
     try {
-      const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_revision', {
+      const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_version', {
         p_target_id_or_slug: idOrSlug,
         p_title: input.title ? input.title.trim() : undefined,
         p_slug: input.slug ? input.slug.trim() : undefined,
@@ -635,6 +643,9 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         p_code_examples: input.content !== undefined ? countCodeExamples(input.content) : undefined,
         p_toc: input.content !== undefined ? (extractHeadings(input.content) as any) : undefined,
         p_is_archived: input.isArchived,
+        ...(precomputedBlocks !== undefined && input.practiceProblems !== undefined
+          ? { p_content_blocks: precomputedBlocks as unknown as Json }
+          : {}),
       });
 
       if (!rpcError && rpcResult) {
@@ -643,7 +654,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
           ? await this.canonicalRepo.getNoteById(row.canonical_note_id)
           : null;
 
-        // Sync structured content_blocks JSONB (save_note_with_revision RPC does not accept content_blocks).
+        // Sync structured content_blocks JSONB if not already persisted atomically by the RPC.
         // Never swallow sync failures or mutate row.content_blocks before DB confirmation.
         const existingRowBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : [];
         const hasCanonicalBlockFallback =
@@ -1247,12 +1258,12 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   }
 
   /**
-   * Retrieves content revision history snapshots for a note.
+   * Retrieves the previous content version recovery snapshot for a note.
    */
-  async getNoteRevisions(idOrSlug: string): Promise<any[]> {
+  async getNoteVersions(idOrSlug: string): Promise<any[]> {
     const { userId } = this.getEffectiveSession();
     try {
-      const { data, error } = await this.client.rpc('get_note_revision_history', {
+      const { data, error } = await this.client.rpc('get_note_version_history', {
         p_note_id_or_slug: idOrSlug,
       });
       if (!error && Array.isArray(data)) return data;
@@ -1261,16 +1272,34 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     }
 
     const { data: rows, error: fetchErr } = await this.client
-      .from('note_revisions')
+      .from('note_versions')
       .select('*')
       .eq('user_id', userId)
       .or(`note_id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
       .order('version', { ascending: false });
 
     if (fetchErr) {
-      console.warn('[SupabasePersonalNoteRepository] Failed to fetch note revisions:', fetchErr.message);
+      console.warn('[SupabasePersonalNoteRepository] Failed to fetch note versions:', fetchErr.message);
       return [];
     }
     return rows || [];
+  }
+
+  /**
+   * Atomically restores the immediately previous saved version of a note,
+   * preserving the displaced current version as the new recovery snapshot.
+   */
+  async restorePreviousVersion(idOrSlug: string, expectedVersion?: number): Promise<Note> {
+    const { data, error } = await this.client.rpc('restore_previous_note_version', {
+      p_target_id_or_slug: idOrSlug,
+      p_expected_version: expectedVersion,
+    });
+
+    if (error || !data) {
+      throw new Error(`Failed to restore previous version: ${error?.message || 'No previous version available'}`);
+    }
+
+    this.invalidateCache();
+    return mapUserNoteRowToNote(data as unknown as UserNoteRow);
   }
 }

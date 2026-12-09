@@ -231,7 +231,7 @@ function createMockSupabaseClient(builtinNotes: Note[]) {
   return {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: Record<string, unknown>) => {
-      if (fn === 'save_note_with_revision') {
+      if (fn === 'save_note_with_version') {
         const target = String(params.p_target_id_or_slug);
         const now = new Date().toISOString();
 

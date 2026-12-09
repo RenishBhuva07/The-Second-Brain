@@ -108,44 +108,77 @@ export type Database = {
         }
         Relationships: []
       }
-      note_revisions: {
+      note_versions: {
         Row: {
+          category: string | null
+          code_examples: number
           content_blocks: NonNullable<Json>
           created_at: string
+          description: string
+          featured: boolean
           id: string
+          is_archived: boolean
           note_id: string
+          order_index: number | null
           plain_text: string
           raw_markdown: string | null
+          reading_time: number
+          related_slugs: string[]
           remarks: string | null
           slug: string | null
+          subcategory: string | null
+          tags: string[]
           title: string
+          toc: NonNullable<Json>
           user_id: string
           version: number
         }
         ComputedFields: never
         Insert: {
+          category?: string | null
+          code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          description?: string
+          featured?: boolean
           id?: string
+          is_archived?: boolean
           note_id: string
+          order_index?: number | null
           plain_text?: string
           raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
           remarks?: string | null
           slug?: string | null
+          subcategory?: string | null
+          tags?: string[]
           title: string
+          toc?: NonNullable<Json>
           user_id: string
           version: number
         }
         Update: {
+          category?: string | null
+          code_examples?: number
           content_blocks?: NonNullable<Json>
           created_at?: string
+          description?: string
+          featured?: boolean
           id?: string
+          is_archived?: boolean
           note_id?: string
+          order_index?: number | null
           plain_text?: string
           raw_markdown?: string | null
+          reading_time?: number
+          related_slugs?: string[]
           remarks?: string | null
           slug?: string | null
+          subcategory?: string | null
+          tags?: string[]
           title?: string
+          toc?: NonNullable<Json>
           user_id?: string
           version?: number
         }
@@ -617,28 +650,6 @@ export type Database = {
         }
         Relationships: []
       }
-      user_note_undone_operations: {
-        Row: {
-          note_id: string
-          operation_id: string
-          undone_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          note_id: string
-          operation_id: string
-          undone_at?: string
-          user_id: string
-        }
-        Update: {
-          note_id?: string
-          operation_id?: string
-          undone_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       user_notes: {
         Row: {
           category: string
@@ -813,7 +824,7 @@ export type Database = {
         }
         Relationships: []
       }
-      user_study_reviews: {
+      user_note_revisions: {
         Row: {
           content_version_at_revision: number | null
           created_at: string
@@ -881,18 +892,31 @@ export type Database = {
         }
         Returns: Json
       }
+      delete_note_learning_state: { Args: { p_note_id: string }; Returns: Json }
       delete_study_revision: { Args: { p_id: string }; Returns: boolean }
-      get_note_revision_history: {
+      get_note_version_history: {
         Args: { p_note_id_or_slug: string }
         Returns: {
+          category: string | null
+          code_examples: number
+          content_blocks: NonNullable<Json>
           created_at: string
+          description: string
+          featured: boolean
           id: string
+          is_archived: boolean
           note_id: string
+          order_index: number | null
           plain_text: string
-          raw_markdown: string
-          remarks: string
-          slug: string
+          raw_markdown: string | null
+          reading_time: number
+          related_slugs: string[]
+          remarks: string | null
+          slug: string | null
+          subcategory: string | null
+          tags: string[]
           title: string
+          toc: NonNullable<Json>
           version: number
         }[]
       }
@@ -922,6 +946,10 @@ export type Database = {
         }
         Returns: Json
       }
+      record_recent_view: {
+        Args: { p_note_id?: string; p_slug: string; p_viewed_at?: string }
+        Returns: Json
+      }
       record_study_revision: {
         Args: {
           p_activity_date: string
@@ -941,6 +969,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      restore_previous_note_version: {
+        Args: { p_expected_version?: number; p_target_id_or_slug: string }
+        Returns: Json
+      }
       save_category_roadmap: {
         Args: {
           p_category_id: string
@@ -949,11 +981,12 @@ export type Database = {
         }
         Returns: Json
       }
-      save_note_with_revision: {
+      save_note_with_version: {
         Args: {
           p_category?: string
           p_clear_subcategory?: boolean
           p_code_examples?: number
+          p_content_blocks?: Json
           p_description?: string
           p_expected_version?: number
           p_featured?: boolean
@@ -980,10 +1013,6 @@ export type Database = {
           p_completed_at?: string
           p_topic_id: string
         }
-        Returns: Json
-      }
-      unmark_note_as_learned: {
-        Args: { p_expected_operation_id: string; p_note_id: string }
         Returns: Json
       }
       upsert_reading_progress: {

@@ -210,7 +210,7 @@ function createMockSupabaseClient() {
   return {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: any) => {
-      if (fn === 'save_note_with_revision') {
+      if (fn === 'save_note_with_version') {
         const { p_target_id_or_slug, p_title, p_description, p_tags, p_reading_time, p_plain_text, p_raw_markdown } = params;
         const now = new Date().toISOString();
         // Check if user note

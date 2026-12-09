@@ -27,7 +27,7 @@ function createMockSupabaseClient() {
     user_bookmarks: [],
     user_recent_views: [],
     user_reading_progress: [],
-    user_study_reviews: [],
+    user_note_revisions: [],
     user_settings: [],
   };
 
@@ -66,7 +66,7 @@ function createMockSupabaseClient() {
           idx = list.findIndex((r) => r.user_id === record.user_id && r.slug === record.slug);
         } else if (tableName === 'user_recent_views' || tableName === 'user_reading_progress') {
           idx = list.findIndex((r) => r.user_id === record.user_id && r.slug === record.slug);
-        } else if (tableName === 'user_study_reviews') {
+        } else if (tableName === 'user_note_revisions') {
           idx = list.findIndex((r) => r.id === record.id);
         } else if (tableName === 'user_settings') {
           idx = list.findIndex((r) => r.user_id === record.user_id);
@@ -112,16 +112,32 @@ function createMockSupabaseClient() {
     from: (table: string) => createTableQuery(table),
     rpc: async (fnName: string, params: any) => {
       if (fnName === 'delete_study_revision') {
-        tables.user_study_reviews = (tables.user_study_reviews || []).filter(
+        tables.user_note_revisions = (tables.user_note_revisions || []).filter(
           (row: any) => row.id !== params?.p_id
         );
         return { data: true, error: null };
       }
       if (fnName === 'clear_topic_study_reviews') {
-        tables.user_study_reviews = (tables.user_study_reviews || []).filter(
+        tables.user_note_revisions = (tables.user_note_revisions || []).filter(
           (row: any) => row.topic_slug !== params?.p_topic_slug
         );
         return { data: 1, error: null };
+      }
+      if (fnName === 'record_recent_view') {
+        tables.user_recent_views = (tables.user_recent_views || []).filter(
+          (row: any) => !(row.user_id === TEST_USER_ID && row.slug === params?.p_slug)
+        );
+        tables.user_recent_views.unshift({
+          id: `rv-${Date.now()}-${Math.random()}`,
+          user_id: TEST_USER_ID,
+          slug: params?.p_slug,
+          viewed_at: params?.p_viewed_at || new Date().toISOString(),
+          note_id: params?.p_note_id ?? null,
+        });
+        tables.user_recent_views = tables.user_recent_views
+          .sort((a: any, b: any) => new Date(b.viewed_at).getTime() - new Date(a.viewed_at).getTime())
+          .slice(0, 5);
+        return { data: tables.user_recent_views[0], error: null };
       }
       return { data: null, error: null };
     },

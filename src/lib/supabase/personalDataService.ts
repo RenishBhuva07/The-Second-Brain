@@ -871,7 +871,7 @@ export async function deleteRemoteBookmark(
 // 3. RECENT VIEWS SYNCHRONIZATION (user_recent_views)
 // ============================================================================
 
-export const MAX_RECENT_VIEWS_LIMIT = 20;
+export const MAX_RECENT_VIEWS_LIMIT = 5;
 
 export async function fetchRemoteRecentViews(
   userId: string,
@@ -881,12 +881,14 @@ export async function fetchRemoteRecentViews(
   const session = getCurrentSyncSession();
   beginSyncOperation();
   try {
+    const effectiveLimit = Math.min(Math.max(1, limit), MAX_RECENT_VIEWS_LIMIT);
     const { data, error } = await client
       .from('user_recent_views')
       .select('slug, viewed_at, note_id')
       .eq('user_id', userId)
       .order('viewed_at', { ascending: false })
-      .limit(limit);
+      .order('id', { ascending: false })
+      .limit(effectiveLimit);
 
     if (session.epoch !== currentSessionEpoch || currentSessionUserId !== userId) {
       endSyncOperation(false, false, null, false);
@@ -923,18 +925,19 @@ export async function upsertRemoteRecentView(
   beginSyncOperation();
   try {
     const resolvedId = resolveNoteUuid(slug, noteId);
-    const { error } = await client.from('user_recent_views').upsert(
-      {
-        user_id: userId,
-        slug,
-        viewed_at: new Date(viewedAtMs).toISOString(),
-        note_id: resolvedId,
-      },
-      { onConflict: 'user_id,slug' }
-    );
+    const { error } = await client.rpc('record_recent_view', {
+      p_slug: slug,
+      p_viewed_at: new Date(viewedAtMs).toISOString(),
+      p_note_id: resolvedId ?? undefined,
+    });
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to upsert remote recent view:', error.message);
+      if (error.code === 'P0002') {
+        // Note no longer exists remotely; do not keep retrying
+        endSyncOperation(false);
+        return false;
+      }
+      console.warn('[PersonalDataService] Failed to record remote recent view:', error.message);
       queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
       endSyncOperation(true);
       return false;
@@ -1334,7 +1337,7 @@ export async function deleteRemoteReadingProgress(
 }
 
 // ============================================================================
-// 5. STUDY REVISION HISTORY (user_study_reviews)
+// 5. NOTE REVISION HISTORY (user_note_revisions)
 // ============================================================================
 
 export async function fetchRemoteStudyReviews(
@@ -1345,7 +1348,7 @@ export async function fetchRemoteStudyReviews(
   beginSyncOperation();
   try {
     const { data, error } = await client
-      .from('user_study_reviews')
+      .from('user_note_revisions')
       .select('id, topic_slug, revised_at, remarks, note_id')
       .eq('user_id', userId)
       .order('revised_at', { ascending: false });
@@ -1388,8 +1391,8 @@ export async function fetchRemoteStudyReviews(
     endSyncOperation(false);
     return store;
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_study_reviews:', err);
-    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch study reviews');
+    console.warn('[PersonalDataService] Error querying user_note_revisions:', err);
+    endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch note revisions');
     return {};
   }
 }
@@ -1403,7 +1406,7 @@ export async function upsertRemoteStudyReview(
   beginSyncOperation();
   try {
     const resolvedId = resolveNoteUuid(record.topicSlug, record.noteId);
-    const { error } = await client.from('user_study_reviews').upsert(
+    const { error } = await client.from('user_note_revisions').upsert(
       {
         id: record.id,
         user_id: userId,

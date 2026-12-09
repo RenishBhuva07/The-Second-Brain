@@ -368,7 +368,7 @@ export async function fetchRemotePreview(
     client.from('user_bookmarks').select('slug, note_id', { count: 'exact' }).eq('user_id', userId),
     client.from('user_recent_views').select('slug, note_id', { count: 'exact' }).eq('user_id', userId),
     client.from('user_reading_progress').select('slug, progress', { count: 'exact' }).eq('user_id', userId),
-    client.from('user_study_reviews').select('id, topic_slug, remarks', { count: 'exact' }).eq('user_id', userId),
+    client.from('user_note_revisions').select('id, topic_slug, remarks', { count: 'exact' }).eq('user_id', userId),
     client.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
     client.from('owner_migration_state').select('lock_token, locked_at').maybeSingle(),
   ]);
@@ -874,10 +874,10 @@ export async function executeMigration(
       migratedCounts.readingProgress++;
     }
 
-    // Step 10: Study Revision History (`user_study_reviews`)
+    // Step 10: Note Revision History (`user_note_revisions`)
     reportProgress('study_reviews', 10, `Processing ${inspection.studyReviews.length} study review logs...`);
     const { data: existingReviews } = await client
-      .from('user_study_reviews')
+      .from('user_note_revisions')
       .select('*')
       .eq('user_id', userId);
 
@@ -902,7 +902,7 @@ export async function executeMigration(
 
       const resolvedId = resolveNoteUuid(review.topicSlug, review.noteId);
       const revisedAt = review.revisedAt ? new Date(review.revisedAt).toISOString() : now;
-      const { error: insertError } = await client.from('user_study_reviews').insert({
+      const { error: insertError } = await client.from('user_note_revisions').insert({
         id: review.id,
         user_id: userId,
         topic_slug: review.topicSlug,
@@ -1047,7 +1047,7 @@ export async function executeMigration(
     }
 
     // 12.7 Verify Study Reviews
-    const { data: vReviews } = await client.from('user_study_reviews').select('*').eq('user_id', userId);
+    const { data: vReviews } = await client.from('user_note_revisions').select('*').eq('user_id', userId);
     const vReviewsMap = new Map((vReviews || []).map((r) => [r.id, r]));
     for (const review of inspection.studyReviews) {
       const remote = vReviewsMap.get(review.id);

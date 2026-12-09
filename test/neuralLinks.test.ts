@@ -218,7 +218,7 @@ function createMockSupabaseClient(builtinNotes: Note[]) {
   return {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: Record<string, unknown>) => {
-      if (fn === 'save_note_with_revision') {
+      if (fn === 'save_note_with_version') {
         const target = String(params.p_target_id_or_slug);
         const now = new Date().toISOString();
 
@@ -599,7 +599,7 @@ test('7. NoteUtils (TOC, plainText, codeExamples) remain unaffected by NoteLink 
   assert.ok(!plain.includes('targetNoteId'));
 });
 
-test('8. Consistency & recovery when save_note_with_revision succeeds but content_blocks sync fails', async () => {
+test('8. Consistency & recovery when save_note_with_version succeeds but content_blocks sync fails', async () => {
   const builtins = createBuiltinNotesFixture();
   const baseClient = createMockSupabaseClient(builtins);
   const canonicalRepo = new BuiltinNoteRepository(builtins);

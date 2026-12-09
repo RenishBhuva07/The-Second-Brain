@@ -328,4 +328,24 @@ export class CompositeNoteRepository implements INoteRepository {
   async getTombstones() {
     return this.localRepo.getAllTombstones();
   }
+
+  async getNoteVersions(idOrSlug: string): Promise<any[]> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      return this.remotePersonalRepo.getNoteVersions(idOrSlug);
+    }
+    return [];
+  }
+
+  async restorePreviousVersion(idOrSlug: string, expectedVersion?: number): Promise<Note> {
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      const restored = await this.remotePersonalRepo.restorePreviousVersion(idOrSlug, expectedVersion);
+      try {
+        await this.localRepo.saveOverride(restored);
+      } catch {
+        // Non-fatal cache failure
+      }
+      return restored;
+    }
+    throw new Error('Previous version restoration requires an authenticated remote session.');
+  }
 }
