@@ -8,6 +8,7 @@ interface NoteManagementActionsProps {
   onToggleBookmark: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onRestorePreviousVersion?: () => void;
   deleteTitle?: string;
 }
 
@@ -18,6 +19,7 @@ export function NoteManagementActions({
   onToggleBookmark,
   onEdit,
   onDelete,
+  onRestorePreviousVersion,
   deleteTitle,
 }: NoteManagementActionsProps) {
   return (
@@ -38,7 +40,12 @@ export function NoteManagementActions({
         title={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
       />
 
-      <NoteMoreActions onEdit={onEdit} onDelete={onDelete} deleteTitle={deleteTitle} />
+      <NoteMoreActions
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onRestorePreviousVersion={onRestorePreviousVersion}
+        deleteTitle={deleteTitle}
+      />
     </div>
   );
 }

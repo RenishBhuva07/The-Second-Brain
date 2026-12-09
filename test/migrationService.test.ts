@@ -56,7 +56,7 @@ function createMockSupabaseClient() {
     user_bookmarks: [],
     user_recent_views: [],
     user_reading_progress: [],
-    user_study_reviews: [],
+    user_note_revisions: [],
     user_settings: [],
     owner_migration_state: [],
   };
@@ -100,7 +100,7 @@ function createMockSupabaseClient() {
           idx = list.findIndex((r) => r.user_id === record.user_id && r.slug === record.slug);
         } else if (tableName === 'user_recent_views' || tableName === 'user_reading_progress') {
           idx = list.findIndex((r) => r.user_id === record.user_id && r.slug === record.slug);
-        } else if (tableName === 'user_study_reviews') {
+        } else if (tableName === 'user_note_revisions') {
           idx = list.findIndex((r) => r.id === record.id);
         } else if (tableName === 'user_settings') {
           idx = list.findIndex((r) => r.user_id === record.user_id);
@@ -463,7 +463,7 @@ test('4. Migration Execution: dependency-safe order, verification, and persisten
   assert.equal(tables.user_note_tombstones.length, 1);
   assert.equal(tables.user_favorites.length, 1);
   assert.equal(tables.user_bookmarks.length, 1);
-  assert.equal(tables.user_study_reviews.length, 1);
+  assert.equal(tables.user_note_revisions.length, 1);
   assert.equal(tables.user_settings.length, 1);
   assert.equal(tables.owner_migration_state.length, 1);
   assert.equal(tables.owner_migration_state[0].migration_completed, true);
@@ -473,7 +473,7 @@ test('4. Migration Execution: dependency-safe order, verification, and persisten
   assert.equal(reResult.success, true);
   assert.equal(tables.user_notes.length, 1);
   assert.equal(tables.user_favorites.length, 1);
-  assert.equal(tables.user_study_reviews.length, 1);
+  assert.equal(tables.user_note_revisions.length, 1);
 });
 
 test('5. CompositeNoteRepository after migration: remote persistence is authoritative', async () => {
@@ -715,7 +715,7 @@ test('8. Tombstone safety: active overrides protect canonical notes and personal
   assert.equal(tables.user_note_overrides.some((o) => o.canonical_note_id === canonicalId), true);
 });
 
-test('9. Limit preservation: recent views strictly respect limit of 20', async () => {
+test('9. Limit preservation: recent views strictly respect limit of 5', async () => {
   storage.clear();
   const db = createMemoryNotesDb();
 
@@ -732,7 +732,7 @@ test('9. Limit preservation: recent views strictly respect limit of 20', async (
   const inspection = await inspectLocalData(db);
 
   assert.equal(inspection.recentViews.length, MAX_RECENT_VIEWS_LIMIT);
-  assert.equal(inspection.recentViews.length, 20);
+  assert.equal(inspection.recentViews.length, 5);
 });
 
 test('10. Security: backup archive excludes credentials, auth tokens, and security keys', async () => {

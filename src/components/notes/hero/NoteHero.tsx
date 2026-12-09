@@ -26,6 +26,7 @@ export interface NoteHeroProps {
   onToggleBookmark: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onRestorePreviousVersion?: () => void;
   onRevise: (slug: string, remarks?: string) => Promise<unknown>;
   isLearned?: boolean;
   isLearningHydrated?: boolean;
@@ -53,6 +54,7 @@ export function NoteHero({
   onToggleBookmark,
   onEdit,
   onDelete,
+  onRestorePreviousVersion,
   onRevise,
   isLearned,
   isLearningHydrated,
@@ -102,6 +104,7 @@ export function NoteHero({
           onToggleBookmark={onToggleBookmark}
           onEdit={onEdit}
           onDelete={onDelete}
+          onRestorePreviousVersion={onRestorePreviousVersion}
           deleteTitle={deleteTitle}
           isLearned={isLearned}
           isLearningHydrated={isLearningHydrated}

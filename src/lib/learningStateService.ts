@@ -32,14 +32,6 @@ export type CausalLifecycleMutation =
     }
   | {
       mutationId: string;
-      kind: 'unmark_learned';
-      userId: string;
-      noteId: string;
-      expectedOperationId?: string;
-      createdAt: number;
-    }
-  | {
-      mutationId: string;
       kind: 'record_revision';
       userId: string;
       revisionId: string;
@@ -49,6 +41,25 @@ export type CausalLifecycleMutation =
       revisedAt: number;
       activityDate: string;
       remarks?: string;
+      createdAt: number;
+    }
+  | {
+      mutationId: string;
+      kind: 'delete_learning_state';
+      userId: string;
+      noteId: string;
+      deletedAt: number;
+      createdAt: number;
+    };
+
+type LegacyCausalLifecycleMutation =
+  | CausalLifecycleMutation
+  | {
+      mutationId: string;
+      kind: 'unmark_learned';
+      userId: string;
+      noteId: string;
+      expectedOperationId?: string;
       createdAt: number;
     };
 
@@ -186,25 +197,41 @@ export async function markNoteAsLearnedRemote(params: {
   };
 }
 
-export async function unmarkNoteAsLearnedRemote(params: {
-  noteId: string;
-  expectedOperationId?: string;
-}): Promise<{ unmarked: boolean; reason?: string }> {
+export async function deleteNoteLearningStateRemote(noteId: string): Promise<{ deleted: boolean }> {
   if (!supabase) {
-    return { unmarked: true };
+    return { deleted: true };
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc('unmark_note_as_learned', {
-    p_note_id: params.noteId,
-    p_expected_operation_id: params.expectedOperationId ?? null,
+  const { data, error } = await (supabase as any).rpc('delete_note_learning_state', {
+    p_note_id: noteId,
   });
 
   if (error) throw error;
-  return {
-    unmarked: Boolean(data?.unmarked),
-    reason: data?.reason,
-  };
+  return { deleted: Boolean(data?.deleted) };
+}
+
+/**
+ * Removes any pending offline learn/revision mutations for a note that was
+ * intentionally unlearned via Learning & Revision History, preventing stale
+ * offline requests from recreating the deleted learning state.
+ */
+export async function purgeQueuedLearnMutationsForNote(
+  userId: string,
+  noteId: string,
+  deletedAt: number = Date.now()
+): Promise<void> {
+  const queue = (await loadLifecycleMutationQueue(userId)) as LegacyCausalLifecycleMutation[];
+  if (queue.length === 0) return;
+  const filtered = queue.filter(
+    (item) =>
+      !(
+        item.noteId === noteId &&
+        (item.kind === 'mark_learned' || item.kind === 'record_revision') &&
+        item.createdAt <= deletedAt
+      )
+  ) as CausalLifecycleMutation[];
+  await saveLifecycleMutationQueue(userId, filtered);
 }
 
 export async function recordStudyRevisionRemote(params: {
@@ -235,48 +262,61 @@ export async function recordStudyRevisionRemote(params: {
 
 /**
  * Replays queued causal lifecycle mutations in exact chronological order.
- * Stops on transient network/server errors; drops permanently invalid mutations
- * (e.g. stale_operation or cannot_unlearn_with_revisions) so they don't block the queue.
+ * Stops on transient network/server errors; drops obsolete legacy `unmark_learned`
+ * operations and permanently invalid mutations so they don't block the queue.
  */
 export async function flushLifecycleMutationQueue(userId: string): Promise<number> {
   if (!supabase) return 0;
-  const queue = await loadLifecycleMutationQueue(userId);
+  const queue = (await loadLifecycleMutationQueue(userId)) as LegacyCausalLifecycleMutation[];
   if (queue.length === 0) return 0;
 
   const remaining: CausalLifecycleMutation[] = [];
   let blocked = false;
 
   for (const item of queue) {
+    if ((item as { kind: string }).kind === 'unmark_learned') {
+      // Undo Learning was retired; discard obsolete queued operations safely.
+      continue;
+    }
+
+    const activeItem = item as CausalLifecycleMutation;
     if (blocked) {
-      remaining.push(item);
+      remaining.push(activeItem);
       continue;
     }
 
     try {
-      if (item.kind === 'mark_learned') {
+      if (activeItem.kind === 'mark_learned') {
+        // Skip if a later delete_learning_state for this note exists in the queue
+        const supersededByDelete = queue.some(
+          (later) =>
+            later.kind === 'delete_learning_state' &&
+            later.noteId === activeItem.noteId &&
+            later.deletedAt >= activeItem.learnedAt
+        );
+        if (supersededByDelete) {
+          continue;
+        }
         await markNoteAsLearnedRemote({
-          noteId: item.noteId,
-          slug: item.slug,
-          learnedAt: item.learnedAt,
-          activityDate: item.activityDate,
-          operationId: item.operationId,
-          contentVersion: item.contentVersion,
-          noteTitle: item.noteTitle,
+          noteId: activeItem.noteId,
+          slug: activeItem.slug,
+          learnedAt: activeItem.learnedAt,
+          activityDate: activeItem.activityDate,
+          operationId: activeItem.operationId,
+          contentVersion: activeItem.contentVersion,
+          noteTitle: activeItem.noteTitle,
         });
-      } else if (item.kind === 'unmark_learned') {
-        await unmarkNoteAsLearnedRemote({
-          noteId: item.noteId,
-          expectedOperationId: item.expectedOperationId,
-        });
-      } else if (item.kind === 'record_revision') {
+      } else if (activeItem.kind === 'delete_learning_state') {
+        await deleteNoteLearningStateRemote(activeItem.noteId);
+      } else if (activeItem.kind === 'record_revision') {
         await recordStudyRevisionRemote({
-          id: item.revisionId,
-          noteId: item.noteId,
-          topicSlug: item.slug,
-          revisedAt: item.revisedAt,
-          activityDate: item.activityDate,
-          remarks: item.remarks,
-          noteTitle: item.noteTitle,
+          id: activeItem.revisionId,
+          noteId: activeItem.noteId,
+          topicSlug: activeItem.slug,
+          revisedAt: activeItem.revisedAt,
+          activityDate: activeItem.activityDate,
+          remarks: activeItem.remarks,
+          noteTitle: activeItem.noteTitle,
         });
       }
     } catch (err: unknown) {
@@ -287,14 +327,13 @@ export async function flushLifecycleMutationQueue(userId: string): Promise<numbe
         code === 'P0001' ||
         code === 'P0002' ||
         code === '23505' ||
-        msg.includes('cannot_unlearn_with_revisions') ||
         msg.includes('note_not_learned')
       ) {
         continue;
       }
       // Transient error: keep this and all subsequent mutations in causal order
       blocked = true;
-      remaining.push(item);
+      remaining.push(activeItem);
     }
   }
 

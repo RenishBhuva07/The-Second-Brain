@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 
 interface NoteMoreActionsProps {
   onEdit: () => void;
   onDelete: () => void;
+  onRestorePreviousVersion?: () => void;
   deleteTitle?: string;
 }
 
 export function NoteMoreActions({
   onEdit,
   onDelete,
+  onRestorePreviousVersion,
   deleteTitle = 'Delete note',
 }: NoteMoreActionsProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -131,6 +133,21 @@ export function NoteMoreActions({
                 <Pencil className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" aria-hidden="true" />
                 <span>Edit Note</span>
               </button>
+
+              {onRestorePreviousVersion && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onRestorePreviousVersion();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] font-semibold text-slate-800 transition-colors hover:bg-white/70 hover:text-slate-950 focus-visible:bg-white/70 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-700/70 dark:hover:text-white dark:focus-visible:bg-slate-700/70"
+                >
+                  <RotateCcw className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                  <span>Restore Previous Version</span>
+                </button>
+              )}
 
               <div className="my-1 h-px bg-slate-300/75 dark:bg-slate-700/80" role="separator" />
 

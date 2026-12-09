@@ -37,6 +37,8 @@ export interface NotesContextValue {
   deleteNote: (idOrSlug: string) => Promise<boolean>;
   restoreNote: (idOrSlug: string) => Promise<boolean>;
   resetNote: (idOrSlug: string) => Promise<boolean>;
+  getPreviousNoteVersion: (idOrSlug: string) => Promise<{ version: number; title: string; createdAt: string } | null>;
+  restorePreviousVersion: (idOrSlug: string, expectedVersion?: number) => Promise<Note>;
   refreshNotes: () => Promise<void>;
   repository: INoteRepository;
 }
@@ -288,6 +290,38 @@ export function NotesProvider({
     [repository, notes]
   );
 
+  const getPreviousNoteVersion = useCallback(
+    async (idOrSlug: string): Promise<{ version: number; title: string; createdAt: string } | null> => {
+      if (typeof (repository as any).getNoteVersions !== 'function') {
+        return null;
+      }
+      const versions = await (repository as any).getNoteVersions(idOrSlug);
+      if (!Array.isArray(versions) || versions.length === 0) {
+        return null;
+      }
+      const latest = versions[0];
+      return {
+        version: latest.version,
+        title: latest.title,
+        createdAt: latest.created_at,
+      };
+    },
+    [repository]
+  );
+
+  const restorePreviousVersion = useCallback(
+    async (idOrSlug: string, expectedVersion?: number): Promise<Note> => {
+      if (typeof (repository as any).restorePreviousVersion !== 'function') {
+        throw new Error('Version restoration is not supported by this repository.');
+      }
+      const restored = await (repository as any).restorePreviousVersion(idOrSlug, expectedVersion);
+      const updatedNotes = await repository.getAllNotes();
+      setNotes(updatedNotes);
+      return restored;
+    },
+    [repository]
+  );
+
   const value = useMemo<NotesContextValue>(
     () => ({
       notes,
@@ -302,6 +336,8 @@ export function NotesProvider({
       deleteNote,
       restoreNote,
       resetNote,
+      getPreviousNoteVersion,
+      restorePreviousVersion,
       refreshNotes,
       repository,
     }),
@@ -318,6 +354,8 @@ export function NotesProvider({
       deleteNote,
       restoreNote,
       resetNote,
+      getPreviousNoteVersion,
+      restorePreviousVersion,
       refreshNotes,
       repository,
     ]

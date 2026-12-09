@@ -35,12 +35,13 @@ export function RevisionHistoryModal({
   onDeleteRevision,
 }: RevisionHistoryModalProps) {
   const { revisionCount, lastRevisedAt } = revisionInfo;
-  const { getLearningState, isLearningHydrated } = useRevision();
+  const { getLearningState, isLearningHydrated, deleteLearningState } = useRevision();
   const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<{
     id: string;
     revisionNumber: number;
     timestamp: number;
   } | null>(null);
+  const [confirmDeleteLearned, setConfirmDeleteLearned] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const learningState = topicSlug ? getLearningState(topicSlug) : null;
@@ -64,6 +65,17 @@ export function RevisionHistoryModal({
     try {
       await onDeleteRevision(confirmDeleteEntry.id);
       setConfirmDeleteEntry(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleConfirmDeleteLearned = async () => {
+    if (!learningState || deletingId || revisionCount > 0) return;
+    setDeletingId('initial_learning');
+    try {
+      await deleteLearningState(learningState.noteId);
+      setConfirmDeleteLearned(false);
     } finally {
       setDeletingId(null);
     }
@@ -163,12 +175,31 @@ export function RevisionHistoryModal({
 
                       <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-3.5 dark:border-emerald-500/25 dark:bg-emerald-950/25">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                            Initial Learning
-                          </span>
-                          <span className="text-xs text-muted" title={formatDateTime(event.timestamp)}>
-                            {formatDateTime(event.timestamp)} · {formatRelativeTime(event.timestamp)}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                              Initial Learning
+                            </span>
+                            <span className="text-xs text-muted" title={formatDateTime(event.timestamp)}>
+                              {formatDateTime(event.timestamp)} · {formatRelativeTime(event.timestamp)}
+                            </span>
+                          </div>
+
+                          {learningState && (
+                            <button
+                              type="button"
+                              disabled={revisionCount > 0}
+                              onClick={() => setConfirmDeleteLearned(true)}
+                              aria-label="Remove Initial Learned Entry"
+                              title={
+                                revisionCount > 0
+                                  ? 'Delete all revision sessions before removing the initial Learned entry'
+                                  : 'Remove initial Learned entry'
+                              }
+                              className="rounded-lg p-1 text-muted transition hover:bg-rose-500/10 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                         <p className="mt-1.5 text-sm text-ink">{event.description}</p>
                         {event.isLegacy && (
@@ -269,6 +300,29 @@ export function RevisionHistoryModal({
         }
         confirmLabel="Delete Revision"
         loading={deletingId !== null}
+      />
+
+      {/* Nested Delete Initial Learned Entry Confirmation */}
+      <NeuralConfirmDialog
+        open={confirmDeleteLearned}
+        onClose={() => {
+          if (!deletingId) setConfirmDeleteLearned(false);
+        }}
+        onConfirm={handleConfirmDeleteLearned}
+        title="Remove Initial Learned Entry?"
+        subtitle={
+          learningState
+            ? `${topicTitle} · ${formatDateTime(learningState.learnedAt)}`
+            : topicTitle
+        }
+        description={
+          <p>
+            This will remove the <strong className="text-ink">Learned</strong> status and initial
+            learning event for this note.
+          </p>
+        }
+        confirmLabel="Remove Learned Entry"
+        loading={deletingId === 'initial_learning'}
       />
     </>
   );

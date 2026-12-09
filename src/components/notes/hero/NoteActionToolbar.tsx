@@ -10,6 +10,7 @@ interface NoteActionToolbarProps {
   onToggleBookmark: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onRestorePreviousVersion?: () => void;
   deleteTitle?: string;
   isLearned?: boolean;
   isLearningHydrated?: boolean;
@@ -27,6 +28,7 @@ export function NoteActionToolbar({
   onToggleBookmark,
   onEdit,
   onDelete,
+  onRestorePreviousVersion,
   deleteTitle,
   isLearned,
   isLearningHydrated,
@@ -43,6 +45,7 @@ export function NoteActionToolbar({
         onToggleBookmark={onToggleBookmark}
         onEdit={onEdit}
         onDelete={onDelete}
+        onRestorePreviousVersion={onRestorePreviousVersion}
         deleteTitle={deleteTitle}
       />
 

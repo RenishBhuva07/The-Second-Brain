@@ -27,14 +27,15 @@ import {
   type RevisionStore,
 } from '@/lib/revisionService';
 import {
+  deleteNoteLearningStateRemote,
   enqueueLifecycleMutation,
   fetchRemoteLearningStates,
   flushLifecycleMutationQueue,
   loadLocalLearningStates,
   markNoteAsLearnedRemote,
+  purgeQueuedLearnMutationsForNote,
   recordStudyRevisionRemote,
   saveLocalLearningStates,
-  unmarkNoteAsLearnedRemote,
   type LearningStateMap,
   type NoteLearningState,
 } from '@/lib/learningStateService';
@@ -63,7 +64,7 @@ export interface RevisionContextValue {
   isNoteLearned: (noteIdOrSlug: string) => boolean;
   getLearningState: (noteIdOrSlug: string) => NoteLearningState | null;
   markAsLearned: (input: MarkAsLearnedInput) => Promise<{ state: NoteLearningState; operationId: string }>;
-  unmarkAsLearned: (noteId: string, expectedOperationId?: string) => Promise<boolean>;
+  deleteLearningState: (noteId: string) => Promise<boolean>;
   getTopicRevisions: (slug: string) => TopicRevisionInfo;
   markAsRevised: (slug: string, remarks?: string, noteId?: string | null, noteTitle?: string) => Promise<RevisionRecord>;
   deleteRevision: (slug: string, revisionId: string) => Promise<boolean>;
@@ -236,17 +237,10 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     [isAuthenticated, userId]
   );
 
-  const unmarkAsLearned = useCallback(
-    async (noteId: string, expectedOperationId?: string): Promise<boolean> => {
+  const deleteLearningState = useCallback(
+    async (noteId: string): Promise<boolean> => {
       const existing = learningStatesRef.current[noteId];
       if (!existing) return false;
-      if (
-        expectedOperationId &&
-        existing.operationId &&
-        existing.operationId !== expectedOperationId
-      ) {
-        return false;
-      }
 
       const existingRevisions = revisionsRef.current[existing.slug] ?? [];
       if (existingRevisions.length > 0) {
@@ -259,13 +253,15 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       setLearningStates(nextMap);
       saveLocalLearningStates(nextMap, userId);
 
+      const deletedAt = Date.now();
+      if (userId) {
+        await purgeQueuedLearnMutationsForNote(userId, noteId, deletedAt);
+      }
+
       if (isAuthenticated && userId && isPersonalDataSyncEnabled()) {
         try {
-          const result = await unmarkNoteAsLearnedRemote({
-            noteId,
-            expectedOperationId,
-          });
-          return result.unmarked;
+          const result = await deleteNoteLearningStateRemote(noteId);
+          return result.deleted;
         } catch (err: unknown) {
           const code = (err as { code?: string })?.code;
           if (code === 'P0001') {
@@ -273,13 +269,13 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
             saveLocalLearningStates(previousMap, userId);
             return false;
           }
-          enqueueLifecycleMutation(userId, {
+          await enqueueLifecycleMutation(userId, {
             mutationId: crypto.randomUUID(),
-            kind: 'unmark_learned',
+            kind: 'delete_learning_state',
             userId,
             noteId,
-            expectedOperationId,
-            createdAt: Date.now(),
+            deletedAt,
+            createdAt: deletedAt,
           });
         }
       }
@@ -442,7 +438,7 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       isNoteLearned,
       getLearningState,
       markAsLearned,
-      unmarkAsLearned,
+      deleteLearningState,
       getTopicRevisions,
       markAsRevised,
       deleteRevision,
@@ -459,7 +455,7 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
       isNoteLearned,
       getLearningState,
       markAsLearned,
-      unmarkAsLearned,
+      deleteLearningState,
       getTopicRevisions,
       markAsRevised,
       deleteRevision,

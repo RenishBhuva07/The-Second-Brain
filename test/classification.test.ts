@@ -374,7 +374,7 @@ test('8. SupabasePersonalNoteRepository: RPC & fallback preserve omitted subcate
   const mockClient = {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: Record<string, unknown>) => {
-      if (fn !== 'save_note_with_revision') return { data: null, error: null };
+      if (fn !== 'save_note_with_version') return { data: null, error: null };
       if (useFallbackRpcError) {
         return { data: null, error: { code: 'PGRST202', message: 'RPC unavailable' } };
       }

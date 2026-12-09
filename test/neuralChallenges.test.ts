@@ -107,7 +107,7 @@ function createMockSupabaseClient(
     user_notes: [],
     user_note_overrides: [],
     user_note_tombstones: [],
-    note_revisions: [],
+    note_versions: [],
   };
 
   const createQuery = (tableName: string) => {
@@ -222,7 +222,7 @@ function createMockSupabaseClient(
   return {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: Record<string, unknown>) => {
-      if (fn === 'save_note_with_revision') {
+      if (fn === 'save_note_with_version') {
         const target = String(params.p_target_id_or_slug);
         const now = new Date().toISOString();
 
@@ -230,7 +230,7 @@ function createMockSupabaseClient(
         const uIdx = userNotes.findIndex((r) => r.id === target || r.slug === target);
         if (uIdx >= 0) {
           const rec = userNotes[uIdx];
-          tables.note_revisions.push({
+          tables.note_versions.push({
             user_id: TEST_USER_ID,
             note_id: rec.id,
             version: rec.version,
@@ -949,10 +949,10 @@ test('7. Neural IQ Markdown persistence across Local, Composite COW, Supabase sy
   const syncedNote = await secondDeviceRepo.getNoteBySlug('height-checker-study');
   assert.equal(syncedNote?.practiceProblems?.[0].neuralIQ, updatedIQ);
 
-  // Verify note_revisions preserved prior Markdown neuralIQ snapshot
-  const revisions = await secondDeviceRepo.getNoteRevisions(remoteCreated.id);
-  assert.equal(revisions.length, 1);
-  const revProblems = extractPracticeProblemsFromBlocks(revisions[0].content_blocks);
+  // Verify note_versions preserved prior Markdown neuralIQ snapshot
+  const versions = await secondDeviceRepo.getNoteVersions(remoteCreated.id);
+  assert.equal(versions.length, 1);
+  const revProblems = extractPracticeProblemsFromBlocks(versions[0].content_blocks);
   assert.equal(revProblems[0].neuralIQ, heightCheckerIQ);
 
   // Legacy array record persisted directly in Supabase row hydrates seamlessly and normalizes on next save
