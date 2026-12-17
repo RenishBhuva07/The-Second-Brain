@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { AuthProvider } from "@/context/AuthContext";
+import { CategoryProvider } from "@/context/CategoryContext";
 import { NotesProvider } from "@/context/NotesContext";
 import { UserDataProvider } from "@/context/UserDataContext";
 import { RoadmapProvider } from "@/context/RoadmapContext";
@@ -21,6 +22,15 @@ const AllNotesPage = lazy(() =>
 );
 const CategoriesPage = lazy(() =>
   import("@/pages/CategoriesPage").then((m) => ({ default: m.CategoriesPage })),
+);
+const NeuralGoalsPage = lazy(() =>
+  import("@/pages/NeuralGoalsPage").then((m) => ({ default: m.NeuralGoalsPage })),
+);
+const NeuralGoalCreatePage = lazy(() =>
+  import("@/pages/NeuralGoalCreatePage").then((m) => ({ default: m.NeuralGoalCreatePage })),
+);
+const NeuralGoalEditPage = lazy(() =>
+  import("@/pages/NeuralGoalEditPage").then((m) => ({ default: m.NeuralGoalEditPage })),
 );
 const CategoryDetailPage = lazy(() =>
   import("@/pages/CategoryDetailPage").then((m) => ({
@@ -58,7 +68,8 @@ export default function App() {
   return (
     <AuthProvider>
       <SettingsProvider>
-        <NotesProvider>
+        <CategoryProvider>
+          <NotesProvider>
           <UserDataProvider>
             <RoadmapProvider>
               <FavoritesProvider>
@@ -113,6 +124,30 @@ export default function App() {
                           element={
                             <Suspense fallback={<PageFallback />}>
                               <CategoryDetailPage />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path="/neural-goals"
+                          element={
+                            <Suspense fallback={<PageFallback />}>
+                              <NeuralGoalsPage />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path="/neural-goals/new"
+                          element={
+                            <Suspense fallback={<PageFallback />}>
+                              <NeuralGoalCreatePage />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path="/neural-goals/:id/edit"
+                          element={
+                            <Suspense fallback={<PageFallback />}>
+                              <NeuralGoalEditPage />
                             </Suspense>
                           }
                         />
@@ -173,6 +208,7 @@ export default function App() {
             </RoadmapProvider>
           </UserDataProvider>
         </NotesProvider>
+        </CategoryProvider>
       </SettingsProvider>
     </AuthProvider>
   );
