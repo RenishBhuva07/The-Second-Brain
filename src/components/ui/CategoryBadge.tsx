@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { getCategory } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 
 export interface CategoryBadgeProps {
   category: string;
@@ -15,9 +15,10 @@ export function CategoryBadge({
   asLink = false,
   className = '',
 }: CategoryBadgeProps) {
-  const categoryMeta = getCategory(category);
-  const accent = categoryMeta?.accent ?? '#8067F5';
-  const label = categoryMeta?.title ?? category;
+  const { resolveCategoryMeta } = useCategories();
+  const categoryMeta = resolveCategoryMeta(category);
+  const accent = categoryMeta.accent;
+  const label = categoryMeta.title;
   const style = {
     backgroundColor: `${accent}1f`,
     color: accent,

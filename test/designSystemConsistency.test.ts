@@ -104,3 +104,36 @@ test('Legacy RevisionAction component is removed and not referenced anywhere in 
     );
   }
 });
+
+test('NeuralActionButton defines theme-aware primary 3D variant and Neural Goals uses primary instead of learn/revise', () => {
+  const buttonSrc = readSrc('components/ui/NeuralActionButton.tsx');
+  assert.match(buttonSrc, /\| 'primary'/);
+  assert.match(buttonSrc, /primary:\s*\{[\s\S]*?from-accent-2\/95[\s\S]*?via-accent/);
+
+  const nonLearningConsumers = [
+    'pages/NeuralGoalsPage.tsx',
+    'components/neuralGoals/NeuralGoalForm.tsx',
+    'components/neuralGoals/NeuralGoalCard.tsx',
+    'components/neuralGoals/NeuralReferencesEditor.tsx',
+    'pages/CategoryDetailPage.tsx',
+  ];
+
+  for (const relPath of nonLearningConsumers) {
+    const content = readSrc(relPath);
+    assert.doesNotMatch(
+      content,
+      /variant="learn"/,
+      `${relPath} must not misuse emerald learn variant for non-learning actions`
+    );
+    assert.doesNotMatch(
+      content,
+      /variant="revise"/,
+      `${relPath} must not misuse purple revise variant for non-revision actions`
+    );
+  }
+
+  assert.match(readSrc('pages/NeuralGoalsPage.tsx'), /variant="primary"/);
+  assert.match(readSrc('components/neuralGoals/NeuralGoalForm.tsx'), /variant="primary"/);
+  assert.match(readSrc('components/neuralGoals/NeuralGoalCard.tsx'), /variant="primary"/);
+  assert.match(readSrc('pages/CategoryDetailPage.tsx'), /variant="primary"/);
+});

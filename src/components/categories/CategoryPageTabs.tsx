@@ -1,8 +1,8 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { motion } from 'framer-motion';
-import { NotebookText, Route } from 'lucide-react';
+import { Link2, NotebookText, Route } from 'lucide-react';
 
-export type CategoryPageTabId = 'notes' | 'roadmap';
+export type CategoryPageTabId = 'notes' | 'roadmap' | 'references';
 
 export interface CategoryPageTabsProps {
   activeTab: CategoryPageTabId;
@@ -10,13 +10,16 @@ export interface CategoryPageTabsProps {
   accent: string;
   notesCount: number;
   roadmapTopicCount?: number;
+  referencesCount?: number;
   panelIds: {
     notes: string;
     roadmap: string;
+    references: string;
   };
   tabIds: {
     notes: string;
     roadmap: string;
+    references: string;
   };
 }
 
@@ -27,6 +30,7 @@ const TABS: Array<{
 }> = [
   { id: 'notes', label: 'All Notes', Icon: NotebookText },
   { id: 'roadmap', label: 'Neural Roadmap', Icon: Route },
+  { id: 'references', label: 'Neural References', Icon: Link2 },
 ];
 
 /**
@@ -39,6 +43,7 @@ export function CategoryPageTabs({
   accent,
   notesCount,
   roadmapTopicCount,
+  referencesCount,
   panelIds,
   tabIds,
 }: CategoryPageTabsProps) {
@@ -46,6 +51,7 @@ export function CategoryPageTabs({
   const buttonRefs = useRef<Record<CategoryPageTabId, HTMLButtonElement | null>>({
     notes: null,
     roadmap: null,
+    references: null,
   });
 
   const focusAndSelect = (index: number) => {
@@ -90,9 +96,13 @@ export function CategoryPageTabs({
           const badgeCount =
             id === 'notes'
               ? notesCount
-              : typeof roadmapTopicCount === 'number' && roadmapTopicCount > 0
+              : id === 'roadmap'
+              ? typeof roadmapTopicCount === 'number' && roadmapTopicCount > 0
                 ? roadmapTopicCount
-                : null;
+                : null
+              : typeof referencesCount === 'number' && referencesCount > 0
+              ? referencesCount
+              : null;
 
           return (
             <button

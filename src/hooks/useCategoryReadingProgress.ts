@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import {
@@ -12,11 +12,12 @@ import {
  * Used by both Dashboard Category Mastery and Browse Categories to guarantee identical values.
  */
 export function useCategoryReadingProgress(): CategoryReadingProgress[] {
+  const { activeCategories } = useCategories();
   const { notes } = useNotes();
   const { readingProgress } = useUserData();
 
   return useMemo(
-    () => categories.map((category) => getCategoryReadingProgress(category, notes, readingProgress)),
-    [notes, readingProgress]
+    () => activeCategories.map((category) => getCategoryReadingProgress(category, notes, readingProgress)),
+    [activeCategories, notes, readingProgress]
   );
 }

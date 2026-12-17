@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, FolderTree, Layers } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { countActiveSubcategoriesByCategory } from '@/lib/classification';
 import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 
 export function CategoriesPage() {
+  const { activeCategories } = useCategories();
   const { notes } = useNotes();
   const {
     isProgressLoading,
@@ -21,8 +22,8 @@ export function CategoriesPage() {
   const showUnavailableError = Boolean(!isProgressLoading && progressSyncError && !hasProgressFallback);
 
   const subcategoryCountsBySlug = useMemo(
-    () => countActiveSubcategoriesByCategory(notes, categories),
-    [notes]
+    () => countActiveSubcategoriesByCategory(notes, activeCategories),
+    [notes, activeCategories]
   );
 
   useEffect(() => {
@@ -48,9 +49,10 @@ export function CategoriesPage() {
         }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {categories.map((category) => {
+        {activeCategories.map((category) => {
           const catEval = evalBySlug.get(category.slug);
           const totalTopics = catEval?.totalTopics ?? 0;
+          const isEmptyCategory = totalTopics === 0;
           const readingPercent = catEval?.readingPercent ?? 0;
           const learningPercent = catEval?.learningPercent ?? 0;
           const revisionPercent = catEval?.revisionCoveragePercent ?? 0;
@@ -109,14 +111,14 @@ export function CategoriesPage() {
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-medium text-muted">Reading</span>
                       <span className="font-semibold tabular-nums text-ink">
-                        {isBusy || showUnavailableError ? '—' : `${readingPercent}%`}
+                        {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${readingPercent}%`}
                       </span>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
                         className={`h-full rounded-full transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse opacity-40' : ''}`}
                         style={{
-                          width: isBusy || showUnavailableError ? '0px' : `${readingPercent}%`,
+                          width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${readingPercent}%`,
                           backgroundColor: category.accent,
                         }}
                       />
@@ -128,13 +130,13 @@ export function CategoriesPage() {
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-medium text-muted">Learning</span>
                       <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {isBusy || showUnavailableError ? '—' : `${learningPercent}%`}
+                        {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${learningPercent}%`}
                       </span>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
                         className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
-                        style={{ width: isBusy || showUnavailableError ? '0px' : `${learningPercent}%` }}
+                        style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${learningPercent}%` }}
                       />
                     </div>
                   </div>
@@ -150,14 +152,14 @@ export function CategoriesPage() {
                           </span>
                         )}
                         <span className="font-semibold tabular-nums text-purple-600 dark:text-purple-400">
-                          {isBusy || showUnavailableError ? '—' : `${revisionPercent}%`}
+                          {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${revisionPercent}%`}
                         </span>
                       </div>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
                         className="h-full rounded-full bg-purple-500 transition-[width] duration-500 ease-out"
-                        style={{ width: isBusy || showUnavailableError ? '0px' : `${revisionPercent}%` }}
+                        style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${revisionPercent}%` }}
                       />
                     </div>
                   </div>

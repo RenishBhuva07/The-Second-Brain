@@ -1,9 +1,11 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Layers } from 'lucide-react';
+import { ArrowRight, Layers, Map as MapIcon, Plus } from 'lucide-react';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { TopicCard } from '@/components/notes/TopicCard';
-import { getCategory, categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
@@ -15,6 +17,7 @@ import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 import { CategoryArtwork } from '@/components/categories/artwork/CategoryArtwork';
 import { NeuralRoadmapView } from '@/components/roadmap/NeuralRoadmapView';
+import { NeuralReferencesEditor } from '@/components/neuralGoals/NeuralReferencesEditor';
 import { calculateRoadmapStats } from '@/lib/roadmap';
 import { buildCategoryTaxonomy, getRelatedCategories } from '@/lib/classification';
 import type { Topic } from '@/types/content';
@@ -30,18 +33,27 @@ export function CategoryDetailPage() {
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
   const roadmapCtx = useContext(RoadmapContext);
-  const category = slug ? getCategory(slug) : undefined;
+  const {
+    activeCategories,
+    getCategoryBySlug,
+    getCategoryRecordBySlug,
+    updateCategoryReferences,
+  } = useCategories();
+  const [createNoteOpen, setCreateNoteOpen] = useState(false);
+  const category = slug ? getCategoryBySlug(slug) : undefined;
+  const categoryRecord = slug ? getCategoryRecordBySlug(slug) : undefined;
 
+  const rawTab = searchParams.get('tab');
   const activeTab: CategoryPageTabId =
-    searchParams.get('tab') === 'roadmap' ? 'roadmap' : 'notes';
+    rawTab === 'roadmap' ? 'roadmap' : rawTab === 'references' ? 'references' : 'notes';
 
   const applyTabSwitch = useCallback(
     (nextTab: CategoryPageTabId) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          if (nextTab === 'roadmap') {
-            next.set('tab', 'roadmap');
+          if (nextTab === 'roadmap' || nextTab === 'references') {
+            next.set('tab', nextTab);
           } else {
             next.delete('tab');
           }
@@ -88,6 +100,8 @@ export function CategoryDetailPage() {
       document.title =
         activeTab === 'roadmap'
           ? `${category.title} · Neural Roadmap · The Second Brain`
+          : activeTab === 'references'
+          ? `${category.title} · Neural References · The Second Brain`
           : `${category.title} · The Second Brain`;
     }
   }, [category, activeTab]);
@@ -121,8 +135,8 @@ export function CategoryDetailPage() {
   } = useLearningStatusFilter(baseTopicsForStatusFilter);
 
   const relatedCategories = useMemo(
-    () => (category ? getRelatedCategories(category, categories, notes) : []),
-    [category, notes]
+    () => (category ? getRelatedCategories(category, activeCategories, notes) : []),
+    [category, activeCategories, notes]
   );
 
   const roadmap = category ? (roadmapCtx?.getRoadmap(category.slug) ?? null) : null;
@@ -136,10 +150,12 @@ export function CategoryDetailPage() {
   const tabIds = {
     notes: `${baseId}-tab-notes`,
     roadmap: `${baseId}-tab-roadmap`,
+    references: `${baseId}-tab-references`,
   };
   const panelIds = {
     notes: `${baseId}-panel-notes`,
     roadmap: `${baseId}-panel-roadmap`,
+    references: `${baseId}-panel-references`,
   };
 
   const baseGroups =
@@ -188,6 +204,7 @@ export function CategoryDetailPage() {
           accent={category.accent}
           notesCount={taxonomy.totalCount}
           roadmapTopicCount={roadmapTopicCount}
+          referencesCount={categoryRecord?.references.length ?? category.references.length}
           tabIds={tabIds}
           panelIds={panelIds}
         />
@@ -245,7 +262,27 @@ export function CategoryDetailPage() {
             <EmptyState
               icon={Layers}
               title="No topics here yet"
-              description="Notes for this category have not been added. Create a new note or switch categories to browse your library."
+              description={`Start building your ${category.title} knowledge base by creating your first note or setting up a Neural Roadmap.`}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <NeuralActionButton
+                    variant="primary"
+                    presentation="full"
+                    icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                    onClick={() => setCreateNoteOpen(true)}
+                  >
+                    Create Note
+                  </NeuralActionButton>
+                  <NeuralActionButton
+                    variant="neutral"
+                    presentation="full"
+                    icon={<MapIcon className="h-4 w-4" aria-hidden="true" />}
+                    onClick={() => handleSelectTab('roadmap')}
+                  >
+                    Set Up Neural Roadmap
+                  </NeuralActionButton>
+                </div>
+              }
             />
           ) : displayedGroups.length === 0 ? (
             (() => {
@@ -318,7 +355,7 @@ export function CategoryDetailPage() {
             </div>
           </section>
         </div>
-      ) : (
+      ) : activeTab === 'roadmap' ? (
         <div
           id={panelIds.roadmap}
           role="tabpanel"
@@ -332,8 +369,40 @@ export function CategoryDetailPage() {
             onOrganizeDirtyChange={setRoadmapOrganizeDirty}
           />
         </div>
+      ) : (
+        <div
+          id={panelIds.references}
+          role="tabpanel"
+          aria-labelledby={tabIds.references}
+          tabIndex={0}
+          className="focus-visible:outline-none"
+        >
+          <div className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-ink">Neural References</h2>
+                <p className="mt-0.5 text-xs text-muted">
+                  Curated external documentation, playlists, repositories, and courses for {category.title}.
+                </p>
+              </div>
+            </div>
+            <NeuralReferencesEditor
+              references={categoryRecord?.references ?? category.references}
+              onChange={async (nextRefs) => {
+                if (categoryRecord) {
+                  await updateCategoryReferences(categoryRecord.id, nextRefs);
+                }
+              }}
+            />
+          </div>
+        </div>
       )}
       </div>
+      <NoteEditorModal
+        open={createNoteOpen}
+        onClose={() => setCreateNoteOpen(false)}
+        initialValues={{ category: category.slug }}
+      />
     </>
   );
 }

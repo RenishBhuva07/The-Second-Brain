@@ -8,7 +8,7 @@ import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { useNotes } from '@/context/NotesContext';
 import { searchTopics } from '@/lib/search';
 import { useUserData } from '@/context/UserDataContext';
@@ -29,6 +29,7 @@ const SORT_OPTIONS = [
 ];
 
 export function AllNotesPage() {
+  const { activeCategories } = useCategories();
   const { notes } = useNotes();
   const { isBookmarked, toggleBookmark } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
@@ -102,7 +103,7 @@ export function AllNotesPage() {
         <CategoryDropdown
           value={category}
           onChange={setCategory}
-          categories={categories}
+          categories={activeCategories}
           topics={notes}
         />
         <LearningStatusFilter

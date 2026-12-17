@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { CategoryDropdown } from '@/components/ui/CategoryDropdown';
 import { NotesContext } from '@/context/NotesContext';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import type { NeuralGraphFilters } from '@/lib/neuralGraph';
 import type { Topic } from '@/types/content';
 
@@ -60,6 +60,7 @@ export function NeuralGraphControls({
   onExpand,
 }: NeuralGraphControlsProps) {
   const notesContext = useContext(NotesContext);
+  const { activeCategories } = useCategories();
   const activeTopics = useMemo(() => {
     const source = topics ?? notesContext?.notes;
     if (!source) return undefined;
@@ -100,7 +101,7 @@ export function NeuralGraphControls({
       <CategoryDropdown
         value={filters.category}
         onChange={onCategoryChange}
-        categories={categories}
+        categories={activeCategories}
         topics={activeTopics}
         ariaLabel="Filter graph by category"
       />

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 import type { CategoryReadingProgress } from '@/lib/readingProgress';
@@ -20,7 +20,8 @@ export function CategoryMasteryList({
   hasFallback = true,
   onRetrySync,
 }: CategoryMasteryListProps) {
-  const categoryIconMap = new Map(categories.map((c) => [c.slug, c.icon]));
+  const { activeCategories } = useCategories();
+  const categoryIconMap = new Map(activeCategories.map((c) => [c.slug, c.icon]));
   const { bySlug: evalBySlug, isLoading: isEvaluationLoading } = useCategoryEvaluation();
   const isBusy = isLoading || isEvaluationLoading;
   const showUnavailableError = Boolean(!isBusy && syncError && !hasFallback);
@@ -60,6 +61,7 @@ export function CategoryMasteryList({
         {categoryProgress.map((item) => {
           const Icon = categoryIconMap.get(item.categorySlug);
           const catEval = evalBySlug.get(item.categorySlug);
+          const isEmptyCategory = (catEval?.totalTopics ?? item.totalTopics) === 0;
           const readingPct = catEval && catEval.totalTopics > 0 ? catEval.readingPercent : item.percent;
           const learningPct = catEval?.learningPercent ?? 0;
           const revisionPct = catEval?.revisionCoveragePercent ?? 0;
@@ -116,7 +118,7 @@ export function CategoryMasteryList({
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-ink">
-                    {isBusy || showUnavailableError ? '—' : `${readingPct}%`}
+                    {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${readingPct}%`}
                   </span>
                 </div>
 
@@ -125,11 +127,11 @@ export function CategoryMasteryList({
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
                       className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
-                      style={{ width: isBusy || showUnavailableError ? '0px' : `${learningPct}%` }}
+                      style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${learningPct}%` }}
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {isBusy || showUnavailableError ? '—' : `${learningPct}%`}
+                    {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${learningPct}%`}
                   </span>
                 </div>
 
@@ -138,11 +140,11 @@ export function CategoryMasteryList({
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
                       className="h-full rounded-full bg-purple-500 transition-[width] duration-500"
-                      style={{ width: isBusy || showUnavailableError ? '0px' : `${revisionPct}%` }}
+                      style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${revisionPct}%` }}
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-purple-600 dark:text-purple-400">
-                    {isBusy || showUnavailableError ? '—' : `${revisionPct}%`}
+                    {isBusy || showUnavailableError || isEmptyCategory ? '—' : `${revisionPct}%`}
                   </span>
                 </div>
               </div>

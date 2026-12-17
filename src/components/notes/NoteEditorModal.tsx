@@ -24,8 +24,10 @@ import {
   Undo2,
   Redo2,
   GitCompareArrows,
+  ExternalLink,
 } from 'lucide-react';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
+import { inferReferenceResourceType } from '@/lib/neuralReferences';
 import { useNotes } from '@/context/NotesContext';
 import { useNeuralDiff } from '@/hooks/useNeuralDiff';
 import {
@@ -311,6 +313,7 @@ function NoteEditorModalContent({
 }) {
   const navigate = useNavigate();
   const { notes, getNoteById, createNote, updateNote } = useNotes();
+  const { activeCategories } = useCategories();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorPaneRef = useRef<HTMLDivElement>(null);
   const previewPaneRef = useRef<HTMLDivElement>(null);
@@ -335,7 +338,7 @@ function NoteEditorModalContent({
   const defaultCategory =
     noteToEdit?.meta.category ||
     initialValues?.category ||
-    categories[0]?.slug ||
+    activeCategories[0]?.slug ||
     'javascript';
   const defaultSubcategory =
     noteToEdit?.meta.subcategory || initialValues?.subcategory || '';
@@ -918,10 +921,27 @@ function NoteEditorModalContent({
     return items;
   }, [challengeDrafts]);
 
+  const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
+  const referencesPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!referencesPopoverOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        referencesPopoverRef.current &&
+        !referencesPopoverRef.current.contains(e.target as Node)
+      ) {
+        setReferencesPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [referencesPopoverOpen]);
+
   // Available subcategories for current category (curated + active user subcategories)
   const activeCategoryObj = useMemo(() => {
-    return categories.find((c) => c.slug === category);
-  }, [category]);
+    return activeCategories.find((c) => c.slug === category);
+  }, [activeCategories, category]);
 
   const subcategorySuggestions = useMemo(
     () => getSubcategorySuggestions(activeCategoryObj, notes),
@@ -936,7 +956,7 @@ function NoteEditorModalContent({
       return;
     }
 
-    const nextCategoryObj = categories.find((c) => c.slug === nextCategorySlug);
+    const nextCategoryObj = activeCategories.find((c) => c.slug === nextCategorySlug);
     const nextSuggestions = getSubcategorySuggestions(nextCategoryObj, notes);
     const currentKey = getSubcategoryKey(cleanCurrent);
     const matching = nextSuggestions.find((s) => s.key === currentKey);
@@ -1262,18 +1282,74 @@ function NoteEditorModalContent({
                 </div>
 
                 {/* Category */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Category *
-                  </label>
+                <div className="relative" ref={referencesPopoverRef}>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
+                      Category *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setReferencesPopoverOpen((prev) => !prev)}
+                      title={`View Neural References for ${activeCategoryObj?.title ?? category}`}
+                      aria-label={`Category Neural References (${activeCategoryObj?.references.length ?? 0})`}
+                      aria-expanded={referencesPopoverOpen}
+                      className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
+                    >
+                      <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
+                      <span>Refs</span>
+                      {(activeCategoryObj?.references.length ?? 0) > 0 && (
+                        <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent">
+                          {activeCategoryObj?.references.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
                   <CategoryDropdown
                     value={category}
                     onChange={handleCategoryChange}
-                    categories={categories}
+                    categories={activeCategories}
                     includeAll={false}
                     variant="field"
                     ariaLabel="Category"
                   />
+
+                  {referencesPopoverOpen && (
+                    <div
+                      role="region"
+                      aria-label={`Neural References for ${activeCategoryObj?.title ?? category}`}
+                      className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2.5 shadow-lift"
+                    >
+                      <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        {activeCategoryObj?.title ?? category} References
+                      </p>
+                      {(activeCategoryObj?.references.length ?? 0) === 0 ? (
+                        <p className="px-1 py-2 text-xs text-muted">
+                          No Neural References saved for this category yet.
+                        </p>
+                      ) : (
+                        <div className="max-h-52 space-y-1 overflow-y-auto">
+                          {activeCategoryObj!.references.map((ref) => {
+                            const { icon: RefIcon } = inferReferenceResourceType(ref.url);
+                            return (
+                              <a
+                                key={ref.id}
+                                href={ref.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                                  <span className="truncate font-medium">{ref.title}</span>
+                                </span>
+                                <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Subcategory */}

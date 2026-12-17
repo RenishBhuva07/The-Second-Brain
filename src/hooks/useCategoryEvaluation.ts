@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { categories } from '@/data/categories';
+import { useCategories } from '@/context/CategoryContext';
 import { NotesContext } from '@/context/NotesContext';
 import { UserDataContext } from '@/context/UserDataContext';
 import { RevisionContext } from '@/context/RevisionContext';
@@ -23,16 +23,26 @@ export interface UseCategoryEvaluationResult {
  * Automatically recalculates across local midnight, tab resume, and state mutations.
  */
 export function useCategoryEvaluation(): UseCategoryEvaluationResult {
+  const { activeCategories } = useCategories();
   const notesCtx = useContext(NotesContext);
   const userDataCtx = useContext(UserDataContext);
   const revisionCtx = useContext(RevisionContext);
 
-  const notes = notesCtx?.notes ?? [];
+  const notes = useMemo(() => notesCtx?.notes ?? [], [notesCtx?.notes]);
   const notesLoading = notesCtx?.loading ?? false;
-  const readingProgress = userDataCtx?.readingProgress ?? {};
+  const readingProgress = useMemo(
+    () => userDataCtx?.readingProgress ?? {},
+    [userDataCtx?.readingProgress]
+  );
   const isUserDataHydrated = userDataCtx?.isHydrated ?? true;
-  const learningStates = revisionCtx?.learningStates ?? {};
-  const revisions = revisionCtx?.revisions ?? {};
+  const learningStates = useMemo(
+    () => revisionCtx?.learningStates ?? {},
+    [revisionCtx?.learningStates]
+  );
+  const revisions = useMemo(
+    () => revisionCtx?.revisions ?? {},
+    [revisionCtx?.revisions]
+  );
   const isLearningHydrated = revisionCtx?.isLearningHydrated ?? true;
 
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey(Date.now()));
@@ -69,14 +79,14 @@ export function useCategoryEvaluation(): UseCategoryEvaluationResult {
   const isHydrated = isUserDataHydrated && isLearningHydrated && !notesLoading;
 
   const evaluation = useMemo(() => {
-    return evaluateAllCategories(categories, notes, {
+    return evaluateAllCategories(activeCategories, notes, {
       readingProgress,
       learningStates,
       revisions,
       now: clockTick,
       todayKey,
     });
-  }, [notes, readingProgress, learningStates, revisions, clockTick, todayKey]);
+  }, [activeCategories, notes, readingProgress, learningStates, revisions, clockTick, todayKey]);
 
   const bySlug = useMemo(
     () => new Map(evaluation.categories.map((item) => [item.categorySlug, item])),
