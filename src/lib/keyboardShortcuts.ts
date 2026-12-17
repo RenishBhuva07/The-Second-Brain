@@ -2,7 +2,7 @@ export type ShortcutModifier = 'mod' | 'ctrl' | 'alt' | 'shift' | 'meta';
 export type ShortcutToken = ShortcutModifier | (string & {});
 
 export interface SingleKeyNavItem {
-  key: 'D' | 'A' | 'B' | 'F' | 'R' | 'C' | 'S';
+  key: 'D' | 'A' | 'B' | 'F' | 'R' | 'C' | 'G' | 'S';
   path: string;
   label: string;
 }
@@ -13,6 +13,7 @@ export const SINGLE_KEY_NAV_SHORTCUTS: readonly SingleKeyNavItem[] = [
   { key: 'B', path: '/bookmarks', label: 'Bookmarks' },
   { key: 'F', path: '/favorites', label: 'Favorites' },
   { key: 'R', path: '/recent', label: 'Recently Viewed' },
+  { key: 'G', path: '/neural-goals', label: 'Neural Goals' },
   { key: 'C', path: '/categories', label: 'Categories' },
   { key: 'S', path: '/settings', label: 'Settings' },
 ] as const;

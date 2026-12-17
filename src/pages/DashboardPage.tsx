@@ -41,6 +41,7 @@ import { NeuralKnowledgeGraph } from '@/components/dashboard/NeuralKnowledgeGrap
 import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
 import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
 import { CategoryMasteryList } from '@/components/dashboard/CategoryMasteryList';
+import { NeuralGoalsDashboardCard } from '@/components/dashboard/NeuralGoalsDashboardCard';
 import { NeuralConsciousnessBackground } from '@/components/dashboard/NeuralConsciousnessBackground';
 
 interface GreetingFlowInfo {
@@ -489,6 +490,9 @@ export function DashboardPage() {
             hasFallback={hasProgressFallback}
             onRetrySync={() => void retryProgressSync()}
           />
+
+          {/* 3. Neural Goals */}
+          <NeuralGoalsDashboardCard />
 
           {/* 3. Pinned / Bookmarked Quick Access */}
           {pinned.length > 0 && (

@@ -13,10 +13,11 @@ import {
   Search,
   Settings,
   Star,
+  Telescope,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { categories } from "@/data/categories";
+import { useCategories } from "@/context/CategoryContext";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { KeyboardShortcut } from "@/components/ui/KeyboardShortcut";
 import { SyncStatusIndicator } from "@/components/layout/SyncStatusIndicator";
@@ -142,10 +143,11 @@ function SidebarContent({
   const showSingleKeyNav = settings.singleKeyNavigation;
 
   const { notes, getNoteBySlug } = useNotes();
+  const { activeCategories } = useCategories();
 
   const topicsByCategory = useMemo(() => {
     const map = new Map<string, Topic[]>();
-    for (const category of categories) {
+    for (const category of activeCategories) {
       map.set(category.slug, []);
     }
     for (const note of notes) {
@@ -156,7 +158,7 @@ function SidebarContent({
       }
     }
     return map;
-  }, [notes]);
+  }, [notes, activeCategories]);
 
   // Manage single expanded category state (accordion: only one open at a time)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(
@@ -343,7 +345,15 @@ function SidebarContent({
           />
         </NavSection>
 
-        <NavSection label="Technology" collapsed={collapsed}>
+        <NavSection label="Knowledge" collapsed={collapsed}>
+          <NavItem
+            to="/neural-goals"
+            icon={Telescope}
+            label="Neural Goals"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/neural-goals")?.key : undefined}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
           <NavItem
             to="/categories"
             end
@@ -353,7 +363,7 @@ function SidebarContent({
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
-          {categories.map((category) => (
+          {activeCategories.map((category) => (
             <CategoryNavItem
               key={category.slug}
               category={category}
