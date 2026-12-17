@@ -1,12 +1,14 @@
 import type { NoteTombstone, StoredUserNote } from '../types/content.ts';
 import type { CategoryRoadmap } from '../types/roadmap.ts';
+import type { UserCategoryRecord } from '../types/category.ts';
 
 const DB_NAME = 'notely_notes_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE_USER_NOTES = 'user_notes';
 const STORE_TOMBSTONES = 'tombstones';
 const STORE_ROADMAPS = 'user_category_roadmaps';
 const STORE_LIFECYCLE_QUEUE = 'lifecycle_mutations';
+const STORE_USER_CATEGORIES = 'user_categories';
 
 interface StoredCategoryRoadmapRecord {
   cacheKey: string;
@@ -14,6 +16,18 @@ interface StoredCategoryRoadmapRecord {
   categoryId: string;
   roadmap: CategoryRoadmap;
   cachedAt: number;
+}
+
+interface StoredUserCategoryRecord {
+  cacheKey: string;
+  userId: string;
+  categoryId: string;
+  category: UserCategoryRecord;
+  cachedAt: number;
+}
+
+function getCategoryCacheKey(userId: string, categoryId: string): string {
+  return `${userId}::${categoryId}`;
 }
 
 function getRoadmapCacheKey(userId: string, categoryId: string): string {
@@ -36,6 +50,10 @@ export interface INotesDb {
   deleteCategoryRoadmap(userId: string, categoryId: string): Promise<boolean>;
   getLifecycleQueue<T>(userId: string): Promise<T[]>;
   saveLifecycleQueue<T>(userId: string, queue: T[]): Promise<void>;
+  getAllUserCategories(userId: string): Promise<UserCategoryRecord[]>;
+  putUserCategory(category: UserCategoryRecord): Promise<void>;
+  replaceUserCategories(userId: string, categories: UserCategoryRecord[]): Promise<void>;
+  deleteUserCategory(userId: string, categoryId: string): Promise<boolean>;
   clearAll(): Promise<void>;
 }
 
@@ -47,6 +65,7 @@ class MemoryNotesDb implements INotesDb {
   private tombstones = new Map<string, NoteTombstone>();
   private roadmaps = new Map<string, StoredCategoryRoadmapRecord>();
   private lifecycleQueues = new Map<string, unknown[]>();
+  private userCategories = new Map<string, StoredUserCategoryRecord>();
 
   async getAllUserNotes(): Promise<StoredUserNote[]> {
     return Array.from(this.userNotes.values());
@@ -130,11 +149,48 @@ class MemoryNotesDb implements INotesDb {
     this.lifecycleQueues.set(userId, queue);
   }
 
+  async getAllUserCategories(userId: string): Promise<UserCategoryRecord[]> {
+    const results: UserCategoryRecord[] = [];
+    for (const rec of this.userCategories.values()) {
+      if (rec.userId === userId) {
+        results.push(structuredClone(rec.category));
+      }
+    }
+    return results;
+  }
+
+  async putUserCategory(category: UserCategoryRecord): Promise<void> {
+    const cacheKey = getCategoryCacheKey(category.userId, category.id);
+    this.userCategories.set(cacheKey, {
+      cacheKey,
+      userId: category.userId,
+      categoryId: category.id,
+      category: structuredClone(category),
+      cachedAt: Date.now(),
+    });
+  }
+
+  async replaceUserCategories(userId: string, categories: UserCategoryRecord[]): Promise<void> {
+    for (const [key, rec] of this.userCategories.entries()) {
+      if (rec.userId === userId) {
+        this.userCategories.delete(key);
+      }
+    }
+    for (const cat of categories) {
+      await this.putUserCategory(cat);
+    }
+  }
+
+  async deleteUserCategory(userId: string, categoryId: string): Promise<boolean> {
+    return this.userCategories.delete(getCategoryCacheKey(userId, categoryId));
+  }
+
   async clearAll(): Promise<void> {
     this.userNotes.clear();
     this.tombstones.clear();
     this.roadmaps.clear();
     this.lifecycleQueues.clear();
+    this.userCategories.clear();
   }
 }
 
@@ -180,6 +236,12 @@ class IndexedDbNotesDb implements INotesDb {
         // Durable lifecycle mutation queue (v3)
         if (!db.objectStoreNames.contains(STORE_LIFECYCLE_QUEUE)) {
           db.createObjectStore(STORE_LIFECYCLE_QUEUE, { keyPath: 'userId' });
+        }
+
+        // User categories & Neural Goals cache store (v4)
+        if (!db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+          const catStore = db.createObjectStore(STORE_USER_CATEGORIES, { keyPath: 'cacheKey' });
+          catStore.createIndex('userId', 'userId', { unique: false });
         }
       };
 
@@ -405,6 +467,94 @@ class IndexedDbNotesDb implements INotesDb {
     });
   }
 
+  async getAllUserCategories(userId: string): Promise<UserCategoryRecord[]> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      if (!db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        resolve([]);
+        return;
+      }
+      const tx = db.transaction(STORE_USER_CATEGORIES, 'readonly');
+      const store = tx.objectStore(STORE_USER_CATEGORIES);
+      const index = store.index('userId');
+      const req = index.getAll(userId);
+      req.onsuccess = () => {
+        const records = (req.result || []) as StoredUserCategoryRecord[];
+        resolve(records.map((r) => r.category));
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async putUserCategory(category: UserCategoryRecord): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      if (!db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(STORE_USER_CATEGORIES, 'readwrite');
+      const store = tx.objectStore(STORE_USER_CATEGORIES);
+      const record: StoredUserCategoryRecord = {
+        cacheKey: getCategoryCacheKey(category.userId, category.id),
+        userId: category.userId,
+        categoryId: category.id,
+        category,
+        cachedAt: Date.now(),
+      };
+      const req = store.put(record);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async replaceUserCategories(userId: string, categories: UserCategoryRecord[]): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      if (!db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(STORE_USER_CATEGORIES, 'readwrite');
+      const store = tx.objectStore(STORE_USER_CATEGORIES);
+      const index = store.index('userId');
+      const getKeysReq = index.getAllKeys(userId);
+      getKeysReq.onsuccess = () => {
+        const existingKeys = getKeysReq.result || [];
+        for (const key of existingKeys) {
+          store.delete(key);
+        }
+        for (const cat of categories) {
+          const record: StoredUserCategoryRecord = {
+            cacheKey: getCategoryCacheKey(userId, cat.id),
+            userId,
+            categoryId: cat.id,
+            category: cat,
+            cachedAt: Date.now(),
+          };
+          store.put(record);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async deleteUserCategory(userId: string, categoryId: string): Promise<boolean> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      if (!db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        resolve(false);
+        return;
+      }
+      const tx = db.transaction(STORE_USER_CATEGORIES, 'readwrite');
+      const store = tx.objectStore(STORE_USER_CATEGORIES);
+      const req = store.delete(getCategoryCacheKey(userId, categoryId));
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
   async clearAll(): Promise<void> {
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
@@ -412,11 +562,17 @@ class IndexedDbNotesDb implements INotesDb {
       if (db.objectStoreNames.contains(STORE_ROADMAPS)) {
         storeNames.push(STORE_ROADMAPS);
       }
+      if (db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        storeNames.push(STORE_USER_CATEGORIES);
+      }
       const tx = db.transaction(storeNames, 'readwrite');
       tx.objectStore(STORE_USER_NOTES).clear();
       tx.objectStore(STORE_TOMBSTONES).clear();
       if (db.objectStoreNames.contains(STORE_ROADMAPS)) {
         tx.objectStore(STORE_ROADMAPS).clear();
+      }
+      if (db.objectStoreNames.contains(STORE_USER_CATEGORIES)) {
+        tx.objectStore(STORE_USER_CATEGORIES).clear();
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

@@ -92,6 +92,18 @@ export const categories: Category[] = [
   },
 ];
 
+let dynamicCategoriesBySlug = new Map<string, Category>();
+
+export function setDynamicCategories(nextCategories: readonly Category[]): void {
+  dynamicCategoriesBySlug = new Map(
+    nextCategories.map((cat) => [cat.slug.toLowerCase(), cat])
+  );
+}
+
 export function getCategory(slug: string): Category | undefined {
-  return categories.find((category) => category.slug === slug);
+  const normalized = slug.trim().toLowerCase();
+  return (
+    dynamicCategoriesBySlug.get(normalized) ??
+    categories.find((category) => category.slug === slug || category.slug === normalized)
+  );
 }
