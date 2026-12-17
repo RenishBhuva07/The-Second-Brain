@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './client.ts';
 import type { Database, Json } from '../../types/database.ts';
+import { asLegacySupabaseClient } from '../../types/legacyDatabase.ts';
 import type { NoteTombstone, StoredUserNote } from '../../types/content.ts';
 import { parseMarkdownToStructuredBlocks } from '../mdxConverter.ts';
 import {
@@ -349,6 +350,7 @@ export async function fetchRemotePreview(
   const local = await inspectLocalData(db);
   const isAlreadyMigrated = isPhase5MigrationCompleted();
 
+  const legacyClient = asLegacySupabaseClient(client);
   const [
     userNotesRes,
     overridesRes,
@@ -362,15 +364,15 @@ export async function fetchRemotePreview(
     migrationStateRes,
   ] = await Promise.all([
     client.from('user_notes').select('id, slug, title, plain_text', { count: 'exact' }).eq('user_id', userId),
-    client.from('user_note_overrides').select('id, canonical_note_id, slug, title, plain_text', { count: 'exact' }).eq('user_id', userId),
-    client.from('user_note_tombstones').select('id, note_id, slug', { count: 'exact' }).eq('user_id', userId),
+    legacyClient.from('user_note_overrides').select('id, canonical_note_id, slug, title, plain_text', { count: 'exact' }).eq('user_id', userId),
+    legacyClient.from('user_note_tombstones').select('id, note_id, slug', { count: 'exact' }).eq('user_id', userId),
     client.from('user_favorites').select('slug, note_id', { count: 'exact' }).eq('user_id', userId),
     client.from('user_bookmarks').select('slug, note_id', { count: 'exact' }).eq('user_id', userId),
     client.from('user_recent_views').select('slug, note_id', { count: 'exact' }).eq('user_id', userId),
     client.from('user_reading_progress').select('slug, progress', { count: 'exact' }).eq('user_id', userId),
     client.from('user_note_revisions').select('id, topic_slug, remarks', { count: 'exact' }).eq('user_id', userId),
     client.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
-    client.from('owner_migration_state').select('lock_token, locked_at').maybeSingle(),
+    legacyClient.from('owner_migration_state').select('lock_token, locked_at').maybeSingle(),
   ]);
 
   const remoteCounts: RemotePreviewCounts = {
@@ -489,7 +491,7 @@ export async function executeMigration(
   reportProgress('acquiring_lock', 1, 'Acquiring exclusive migration lock...');
   let lockAcquired = false;
   try {
-    const { data: lockResult, error: lockError } = await client.rpc('acquire_migration_lock', {
+    const { data: lockResult, error: lockError } = await asLegacySupabaseClient(client).rpc('acquire_migration_lock', {
       p_token: lockToken,
     });
     if (lockError) {
@@ -632,7 +634,7 @@ export async function executeMigration(
 
     // Step 4: Canonical Note Overrides (`user_note_overrides`)
     reportProgress('overrides', 4, `Processing ${inspection.overrides.length} note overrides...`);
-    const { data: existingOverrides } = await client
+    const { data: existingOverrides } = await asLegacySupabaseClient(client)
       .from('user_note_overrides')
       .select('*')
       .eq('user_id', userId);
@@ -666,7 +668,7 @@ export async function executeMigration(
         override.contentBlocks && override.contentBlocks.length > 0
           ? override.contentBlocks
           : parseMarkdownToStructuredBlocks(override.content || '');
-      const { error: insertError } = await client.from('user_note_overrides').insert({
+      const { error: insertError } = await asLegacySupabaseClient(client).from('user_note_overrides').insert({
         user_id: userId,
         canonical_note_id: override.id,
         slug: override.meta.slug,
@@ -700,7 +702,7 @@ export async function executeMigration(
 
     // Step 5: Canonical Note Tombstones (`user_note_tombstones`)
     reportProgress('tombstones', 5, `Processing ${validTombstones.length} canonical tombstones...`);
-    const { data: existingTombstones } = await client
+    const { data: existingTombstones } = await asLegacySupabaseClient(client)
       .from('user_note_tombstones')
       .select('*')
       .eq('user_id', userId);
@@ -715,7 +717,7 @@ export async function executeMigration(
       }
 
       const deletedAt = tombstone.deletedAt ? new Date(tombstone.deletedAt).toISOString() : now;
-      const { error: insertError } = await client.from('user_note_tombstones').insert({
+      const { error: insertError } = await asLegacySupabaseClient(client).from('user_note_tombstones').insert({
         user_id: userId,
         note_id: tombstone.id,
         slug: tombstone.slug,
@@ -990,7 +992,7 @@ export async function executeMigration(
     }
 
     // 12.2 Verify Overrides
-    const { data: vOverrides } = await client.from('user_note_overrides').select('*').eq('user_id', userId);
+    const { data: vOverrides } = await asLegacySupabaseClient(client).from('user_note_overrides').select('*').eq('user_id', userId);
     const vOverridesMap = new Map((vOverrides || []).map((o) => [o.canonical_note_id, o]));
     for (const ov of inspection.overrides) {
       const remote = vOverridesMap.get(ov.id);
@@ -1006,7 +1008,7 @@ export async function executeMigration(
     }
 
     // 12.3 Verify Tombstones
-    const { data: vTombstones } = await client.from('user_note_tombstones').select('*').eq('user_id', userId);
+    const { data: vTombstones } = await asLegacySupabaseClient(client).from('user_note_tombstones').select('*').eq('user_id', userId);
     const vTombstonesMap = new Map((vTombstones || []).map((t) => [t.note_id, t]));
     for (const t of validTombstones) {
       const remote = vTombstonesMap.get(t.id);
@@ -1072,7 +1074,7 @@ export async function executeMigration(
 
     // Call trusted RPC function to record completion
     try {
-      await client.rpc('complete_owner_migration', {
+      await asLegacySupabaseClient(client).rpc('complete_owner_migration', {
         p_token: lockToken,
         p_counts: migratedCounts as any,
       });
@@ -1107,7 +1109,7 @@ export async function executeMigration(
     // Release the migration lock if it was acquired
     if (lockAcquired) {
       try {
-        await client.rpc('release_migration_lock', { p_token: lockToken });
+        await asLegacySupabaseClient(client).rpc('release_migration_lock', { p_token: lockToken });
       } catch {
         // Non-fatal lock cleanup
       }

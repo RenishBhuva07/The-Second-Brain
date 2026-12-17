@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase/client.ts';
 import type { Database, Json } from '../types/database.ts';
+import { asLegacySupabaseClient, type LegacyTables } from '../types/legacyDatabase.ts';
 import type { CreateNoteInput, Note, NoteMeta, NoteTombstone, TocHeading, UpdateNoteInput } from '../types/content.ts';
 import type { ContentBlock } from '../types/structuredContent.ts';
 import { categories } from '../data/categories.ts';
@@ -36,11 +37,11 @@ export interface SupabasePersonalNoteRepositoryOptions {
 type UserNoteRow = Database['public']['Tables']['user_notes']['Row'];
 type UserNoteInsert = Database['public']['Tables']['user_notes']['Insert'];
 type UserNoteUpdate = Database['public']['Tables']['user_notes']['Update'];
-type OverrideRow = Database['public']['Tables']['user_note_overrides']['Row'];
-type OverrideInsert = Database['public']['Tables']['user_note_overrides']['Insert'];
-type OverrideUpdate = Database['public']['Tables']['user_note_overrides']['Update'];
-type TombstoneRow = Database['public']['Tables']['user_note_tombstones']['Row'];
-type TombstoneInsert = Database['public']['Tables']['user_note_tombstones']['Insert'];
+type OverrideRow = LegacyTables['user_note_overrides']['Row'];
+type OverrideInsert = LegacyTables['user_note_overrides']['Insert'];
+type OverrideUpdate = LegacyTables['user_note_overrides']['Update'];
+type TombstoneRow = LegacyTables['user_note_tombstones']['Row'];
+type TombstoneInsert = LegacyTables['user_note_tombstones']['Insert'];
 
 /**
  * Validates whether a database JSONB object is a valid ContentBlock array.
@@ -391,8 +392,8 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         const [canonicalNotes, userNotesRes, overridesRes, tombstonesRes] = await Promise.all([
           this.canonicalRepo.getAllNotes(),
           this.client.from('user_notes').select('*').eq('user_id', userId),
-          this.client.from('user_note_overrides').select('*').eq('user_id', userId),
-          this.client.from('user_note_tombstones').select('*').eq('user_id', userId),
+          asLegacySupabaseClient(this.client).from('user_note_overrides').select('*').eq('user_id', userId),
+          asLegacySupabaseClient(this.client).from('user_note_tombstones').select('*').eq('user_id', userId),
         ]);
 
         // Stale session response check
@@ -697,8 +698,8 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              const res = row.canonical_note_id
-                ? await this.client
+              const res = !this.unifiedMode && row.canonical_note_id
+                ? await asLegacySupabaseClient(this.client)
                     .from('user_note_overrides')
                     .update(payload)
                     .eq('user_id', userId)
@@ -843,8 +844,12 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       return mapUserNoteRowToNote(updatedData as unknown as UserNoteRow);
     }
 
+    if (this.unifiedMode) {
+      throw new Error(`Note not found: ${idOrSlug}`);
+    }
+
     // 2. Check if target note has an existing override in `user_note_overrides`
-    const { data: overrideRow, error: overrideFetchError } = await this.client
+    const { data: overrideRow, error: overrideFetchError } = await asLegacySupabaseClient(this.client)
       .from('user_note_overrides')
       .select('*')
       .eq('user_id', userId)
@@ -904,7 +909,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         client_updated_at: now,
       };
 
-      const { data: updatedData, error: updateError } = await this.client
+      const { data: updatedData, error: updateError } = await asLegacySupabaseClient(this.client)
         .from('user_note_overrides')
         .update(updateRecord)
         .eq('id', existingOverride.id)
@@ -969,7 +974,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         client_updated_at: now,
       };
 
-      const { data: insertedOverride, error: insertError } = await this.client
+      const { data: insertedOverride, error: insertError } = await asLegacySupabaseClient(this.client)
         .from('user_note_overrides')
         .insert(overrideInsert)
         .select('*')
@@ -980,7 +985,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       }
 
       // If the canonical note had a tombstone, remove it so the overridden note is visible
-      await this.client
+      await asLegacySupabaseClient(this.client)
         .from('user_note_tombstones')
         .delete()
         .eq('user_id', userId)
@@ -1070,7 +1075,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
     if (canonicalNote) {
       // If an override existed, delete it
-      await this.client
+      await asLegacySupabaseClient(this.client)
         .from('user_note_overrides')
         .delete()
         .eq('user_id', userId)
@@ -1084,7 +1089,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         deleted_at: new Date().toISOString(),
       };
 
-      const { error } = await this.client
+      const { error } = await asLegacySupabaseClient(this.client)
         .from('user_note_tombstones')
         .upsert(tombstoneRecord, { onConflict: 'user_id,note_id' });
 
@@ -1122,7 +1127,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       return true;
     }
 
-    const { error } = await this.client
+    const { error } = await asLegacySupabaseClient(this.client)
       .from('user_note_tombstones')
       .delete()
       .eq('user_id', userId)
@@ -1146,7 +1151,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
     const { userId } = this.getEffectiveSession();
 
-    const { error } = await this.client
+    const { error } = await asLegacySupabaseClient(this.client)
       .from('user_note_overrides')
       .delete()
       .eq('user_id', userId)
@@ -1186,7 +1191,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         }));
     }
 
-    const { data, error } = await this.client
+    const { data, error } = await asLegacySupabaseClient(this.client)
       .from('user_note_tombstones')
       .select('*')
       .eq('user_id', userId);
@@ -1207,7 +1212,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
    */
   async isTombstoned(idOrSlug: string): Promise<boolean> {
     const { userId } = this.getEffectiveSession();
-    const { data } = await this.client
+    const { data } = await asLegacySupabaseClient(this.client)
       .from('user_note_tombstones')
       .select('id')
       .eq('user_id', userId)
@@ -1239,7 +1244,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
    */
   async getOverrides(): Promise<Note[]> {
     const { userId } = this.getEffectiveSession();
-    const { data, error } = await this.client
+    const { data, error } = await asLegacySupabaseClient(this.client)
       .from('user_note_overrides')
       .select('*')
       .eq('user_id', userId);

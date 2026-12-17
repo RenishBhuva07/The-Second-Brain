@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase/client.ts';
 import type { Database } from '../types/database.ts';
+import { asLegacySupabaseClient, type LegacyTables } from '../types/legacyDatabase.ts';
 import type { Note, NoteMeta, TocHeading } from '../types/content.ts';
 import type { ContentBlock } from '../types/structuredContent.ts';
 import {
@@ -19,7 +20,7 @@ export interface SupabaseNoteRepositoryOptions {
   fallbackRepo?: BuiltinNoteRepository;
 }
 
-type CanonicalRow = Database['public']['Tables']['canonical_notes']['Row'];
+type CanonicalRow = LegacyTables['canonical_notes']['Row'];
 
 /**
  * Validates whether a database JSONB object is a valid ContentBlock array.
@@ -153,7 +154,7 @@ export class SupabaseNoteRepository implements INoteRepository {
 
     this.inFlightPromise = (async () => {
       try {
-        const { data, error } = await (this.client as SupabaseClient<Database>)
+        const { data, error } = await asLegacySupabaseClient(this.client as SupabaseClient<Database>)
           .from('canonical_notes')
           .select('*');
 

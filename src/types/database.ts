@@ -39,75 +39,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      canonical_notes: {
-        Row: {
-          category: string
-          code_examples: number
-          content_blocks: NonNullable<Json>
-          created_at: string
-          deleted_at?: string | null
-          description: string
-          featured: boolean
-          id: string
-          order_index: number
-          plain_text: string
-          reading_time: number
-          related_slugs: string[]
-          slug: string
-          source?: 'builtin' | 'custom'
-          subcategory: string | null
-          tags: string[]
-          title: string
-          toc: NonNullable<Json>
-          updated_at: string
-          version: number
-        }
-        ComputedFields: never
-        Insert: {
-          category: string
-          code_examples?: number
-          content_blocks?: NonNullable<Json>
-          created_at?: string
-          deleted_at?: string | null
-          description?: string
-          featured?: boolean
-          id: string
-          order_index?: number
-          plain_text?: string
-          reading_time?: number
-          related_slugs?: string[]
-          slug: string
-          subcategory?: string | null
-          tags?: string[]
-          title: string
-          toc?: NonNullable<Json>
-          updated_at?: string
-          version?: number
-        }
-        Update: {
-          category?: string
-          code_examples?: number
-          content_blocks?: NonNullable<Json>
-          created_at?: string
-          deleted_at?: string | null
-          description?: string
-          featured?: boolean
-          id?: string
-          order_index?: number
-          plain_text?: string
-          reading_time?: number
-          related_slugs?: string[]
-          slug?: string
-          source?: 'builtin' | 'custom'
-          subcategory?: string | null
-          tags?: string[]
-          title?: string
-          toc?: NonNullable<Json>
-          updated_at?: string
-          version?: number
-        }
-        Relationships: []
-      }
       note_versions: {
         Row: {
           category: string | null
@@ -203,43 +134,6 @@ export type Database = {
           created_at?: string
           session_id?: string
           user_id?: string
-        }
-        Relationships: []
-      }
-      owner_migration_state: {
-        Row: {
-          created_at: string
-          lock_token: string | null
-          locked_at: string | null
-          migrated_at: string | null
-          migration_completed: boolean
-          record_counts: NonNullable<Json>
-          updated_at: string
-          user_id: string
-          verified_at: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          lock_token?: string | null
-          locked_at?: string | null
-          migrated_at?: string | null
-          migration_completed?: boolean
-          record_counts?: NonNullable<Json>
-          updated_at?: string
-          user_id: string
-          verified_at?: string | null
-        }
-        Update: {
-          created_at?: string
-          lock_token?: string | null
-          locked_at?: string | null
-          migrated_at?: string | null
-          migration_completed?: boolean
-          record_counts?: NonNullable<Json>
-          updated_at?: string
-          user_id?: string
-          verified_at?: string | null
         }
         Relationships: []
       }
@@ -397,6 +291,73 @@ export type Database = {
         }
         Relationships: []
       }
+      user_categories: {
+        Row: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accent_color?: string
+          activated_at?: string | null
+          archived_at?: string | null
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_builtin?: boolean
+          learning_timeline?: string
+          name: string
+          order_index?: number
+          priority?: string
+          reference_links?: NonNullable<Json>
+          slug: string
+          status?: string
+          subcategories?: string[]
+          target_start_at?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accent_color?: string
+          activated_at?: string | null
+          archived_at?: string | null
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_builtin?: boolean
+          learning_timeline?: string
+          name?: string
+          order_index?: number
+          priority?: string
+          reference_links?: NonNullable<Json>
+          slug?: string
+          status?: string
+          subcategories?: string[]
+          target_start_at?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_category_roadmaps: {
         Row: {
           category_id: string
@@ -533,119 +494,39 @@ export type Database = {
         }
         Relationships: []
       }
-      user_note_overrides: {
+      user_note_revisions: {
         Row: {
-          canonical_note_id: string
-          category: string
-          client_updated_at: string
-          code_examples: number
-          content_blocks: NonNullable<Json>
+          content_version_at_revision: number | null
           created_at: string
-          deleted_at?: string | null
-          description: string
-          featured: boolean
           id: string
-          is_archived: boolean
-          order_index: number | null
-          plain_text: string
-          raw_markdown: string | null
-          reading_time: number
-          related_slugs: string[]
-          slug: string
-          source?: 'builtin' | 'custom'
-          subcategory: string | null
-          tags: string[]
-          title: string
-          toc: NonNullable<Json>
+          note_id: string | null
+          remarks: string | null
+          revised_at: string
+          topic_slug: string
           updated_at: string
           user_id: string
-          version: number
         }
         ComputedFields: never
         Insert: {
-          canonical_note_id: string
-          category: string
-          client_updated_at?: string
-          code_examples?: number
-          content_blocks?: NonNullable<Json>
+          content_version_at_revision?: number | null
           created_at?: string
-          deleted_at?: string | null
-          description?: string
-          featured?: boolean
           id?: string
-          is_archived?: boolean
-          order_index?: number | null
-          plain_text?: string
-          raw_markdown?: string | null
-          reading_time?: number
-          related_slugs?: string[]
-          slug: string
-          subcategory?: string | null
-          tags?: string[]
-          title: string
-          toc?: NonNullable<Json>
+          note_id?: string | null
+          remarks?: string | null
+          revised_at?: string
+          topic_slug: string
           updated_at?: string
-          user_id: string
-          version?: number
-        }
-        Update: {
-          canonical_note_id?: string
-          category?: string
-          client_updated_at?: string
-          code_examples?: number
-          content_blocks?: NonNullable<Json>
-          created_at?: string
-          deleted_at?: string | null
-          description?: string
-          featured?: boolean
-          id?: string
-          is_archived?: boolean
-          order_index?: number | null
-          plain_text?: string
-          raw_markdown?: string | null
-          reading_time?: number
-          related_slugs?: string[]
-          slug?: string
-          source?: 'builtin' | 'custom'
-          subcategory?: string | null
-          tags?: string[]
-          title?: string
-          toc?: NonNullable<Json>
-          updated_at?: string
-          user_id?: string
-          version?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "user_note_overrides_canonical_note_id_fkey"
-            columns: ["canonical_note_id"]
-            isOneToOne: false
-            referencedRelation: "canonical_notes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      user_note_tombstones: {
-        Row: {
-          deleted_at: string
-          id: string
-          note_id: string
-          slug: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          deleted_at?: string
-          id?: string
-          note_id: string
-          slug: string
           user_id: string
         }
         Update: {
-          deleted_at?: string
+          content_version_at_revision?: number | null
+          created_at?: string
           id?: string
-          note_id?: string
-          slug?: string
+          note_id?: string | null
+          remarks?: string | null
+          revised_at?: string
+          topic_slug?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -657,7 +538,7 @@ export type Database = {
           code_examples: number
           content_blocks: NonNullable<Json>
           created_at: string
-          deleted_at?: string | null
+          deleted_at: string | null
           description: string
           featured: boolean
           id: string
@@ -668,7 +549,7 @@ export type Database = {
           reading_time: number
           related_slugs: string[]
           slug: string
-          source?: 'builtin' | 'custom'
+          source: string
           subcategory: string | null
           tags: string[]
           title: string
@@ -695,6 +576,7 @@ export type Database = {
           reading_time?: number
           related_slugs?: string[]
           slug: string
+          source?: string
           subcategory?: string | null
           tags?: string[]
           title: string
@@ -720,7 +602,7 @@ export type Database = {
           reading_time?: number
           related_slugs?: string[]
           slug?: string
-          source?: 'builtin' | 'custom'
+          source?: string
           subcategory?: string | null
           tags?: string[]
           title?: string
@@ -824,64 +706,86 @@ export type Database = {
         }
         Relationships: []
       }
-      user_note_revisions: {
-        Row: {
-          content_version_at_revision: number | null
-          created_at: string
-          id: string
-          note_id: string | null
-          remarks: string | null
-          revised_at: string
-          topic_slug: string
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          content_version_at_revision?: number | null
-          created_at?: string
-          id?: string
-          note_id?: string | null
-          remarks?: string | null
-          revised_at?: string
-          topic_slug: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          content_version_at_revision?: number | null
-          created_at?: string
-          id?: string
-          note_id?: string | null
-          remarks?: string | null
-          revised_at?: string
-          topic_slug?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      acquire_migration_lock: { Args: { p_token: string }; Returns: boolean }
       acquire_note_lifecycle_lock: {
         Args: { p_note_id: string; p_user_id: string }
         Returns: undefined
       }
+      activate_neural_goal: {
+        Args: { p_category_id: string }
+        Returns: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_categories"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      archive_user_category: {
+        Args: { p_category_id: string }
+        Returns: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_categories"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       cleanup_expired_webauthn_challenges: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      cleanup_orphaned_owner_sessions: {
         Args: Record<PropertyKey, never>
         Returns: number
       }
       clear_topic_study_reviews: {
         Args: { p_topic_slug: string }
         Returns: number
-      }
-      complete_owner_migration: {
-        Args: { p_counts: Json; p_token: string }
-        Returns: boolean
       }
       consume_webauthn_challenge: {
         Args: {
@@ -897,35 +801,62 @@ export type Database = {
       get_note_version_history: {
         Args: { p_note_id_or_slug: string }
         Returns: {
-          category: string | null
+          category: string
           code_examples: number
-          content_blocks: NonNullable<Json>
+          content_blocks: Json
           created_at: string
           description: string
           featured: boolean
           id: string
           is_archived: boolean
           note_id: string
-          order_index: number | null
+          order_index: number
           plain_text: string
-          raw_markdown: string | null
+          raw_markdown: string
           reading_time: number
           related_slugs: string[]
-          remarks: string | null
-          slug: string | null
-          subcategory: string | null
+          remarks: string
+          slug: string
+          subcategory: string
           tags: string[]
           title: string
-          toc: NonNullable<Json>
+          toc: Json
           version: number
         }[]
       }
-      get_owner_migration_status: {
-        Args: Record<PropertyKey, never>
-        Returns: Json
-      }
       get_owner_user_id: { Args: Record<PropertyKey, never>; Returns: string }
+      initialize_builtin_categories: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "user_categories"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_valid_reference_links: { Args: { p_links: Json }; Returns: boolean }
       is_valid_roadmap_sections: {
         Args: { p_sections: Json }
         Returns: boolean
@@ -963,7 +894,10 @@ export type Database = {
         }
         Returns: Json
       }
-      release_migration_lock: { Args: { p_token: string }; Returns: boolean }
+      reorder_user_categories: {
+        Args: { p_ordered_ids: string[] }
+        Returns: undefined
+      }
       reserve_pin_attempt: { Args: Record<PropertyKey, never>; Returns: Json }
       reset_pin_attempts: {
         Args: Record<PropertyKey, never>
@@ -972,6 +906,36 @@ export type Database = {
       restore_previous_note_version: {
         Args: { p_expected_version?: number; p_target_id_or_slug: string }
         Returns: Json
+      }
+      restore_user_category: {
+        Args: { p_category_id: string }
+        Returns: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_categories"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       save_category_roadmap: {
         Args: {

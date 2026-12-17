@@ -33,6 +33,7 @@ function createMockSupabaseClient() {
 
   const createTableQuery = (tableName: string) => {
     let currentData = [...(tables[tableName] || [])];
+    const orderClauses: Array<{ col: string; asc: boolean }> = [];
 
     const builder: any = {
       select: () => {
@@ -43,10 +44,12 @@ function createMockSupabaseClient() {
         return builder;
       },
       order: (col: string, opts?: { ascending?: boolean }) => {
-        const asc = opts?.ascending ?? true;
+        orderClauses.push({ col, asc: opts?.ascending ?? true });
         currentData.sort((a, b) => {
-          if (a[col] < b[col]) return asc ? -1 : 1;
-          if (a[col] > b[col]) return asc ? 1 : -1;
+          for (const clause of orderClauses) {
+            if (a[clause.col] < b[clause.col]) return clause.asc ? -1 : 1;
+            if (a[clause.col] > b[clause.col]) return clause.asc ? 1 : -1;
+          }
           return 0;
         });
         return builder;
