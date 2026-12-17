@@ -180,17 +180,27 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
         'label' in rawRows[0]
       ) {
         const rows = rawRows as unknown as { label: string; values: string[] }[];
-        return <ComparisonTable title={b.caption} columns={headers} rows={rows} />;
+        const firstValueCount = Array.isArray(rows[0]?.values) ? rows[0].values.length : 0;
+        const hasLabelHeader = headers.length === firstValueCount + 1 && headers.length >= 2;
+        return (
+          <ComparisonTable
+            title={b.caption}
+            labelHeader={hasLabelHeader ? headers[0] : undefined}
+            columns={hasLabelHeader ? headers.slice(1) : headers}
+            rows={rows}
+          />
+        );
       }
 
       // Case 2: rows are string[][] (e.g. from Markdown table conversion)
       if (headers.length >= 2) {
+        const labelHeader = headers[0];
         const columns = headers.slice(1);
         const rows = (rawRows as unknown as (string | number)[][]).map((r) => ({
           label: Array.isArray(r) ? String(r[0] ?? '') : '',
           values: Array.isArray(r) ? r.slice(1).map(String) : [],
         }));
-        return <ComparisonTable title={b.caption} columns={columns} rows={rows} />;
+        return <ComparisonTable title={b.caption} labelHeader={labelHeader} columns={columns} rows={rows} />;
       }
 
       // Fallback: standard table

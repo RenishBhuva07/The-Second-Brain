@@ -685,22 +685,48 @@ function parseBodyToBlocks(
     // 6. Markdown Tables (| ... |)
     if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
       const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
-        tableLines.push(lines[i].trim());
-        i++;
+      let j = i;
+      while (j < lines.length && lines[j].trim().startsWith('|') && lines[j].trim().endsWith('|')) {
+        tableLines.push(lines[j].trim());
+        j++;
       }
 
-      if (tableLines.length >= 2) {
-        const headers = tableLines[0]
-          .split('|')
-          .slice(1, -1)
-          .map((h) => h.trim());
-        const rows = tableLines.slice(2).map((rowLine) =>
-          rowLine
-            .split('|')
-            .slice(1, -1)
-            .map((c) => c.trim())
-        );
+      const splitRowCells = (rowLine: string): string[] => {
+        const working = rowLine.slice(1, rowLine.endsWith('\\|') ? rowLine.length : -1);
+        const cells: string[] = [];
+        let current = '';
+        for (let idx = 0; idx < working.length; idx++) {
+          const ch = working[idx];
+          if (ch === '\\' && working[idx + 1] === '|') {
+            current += '|';
+            idx++;
+            continue;
+          }
+          if (ch === '|') {
+            cells.push(current.trim());
+            current = '';
+            continue;
+          }
+          current += ch;
+        }
+        cells.push(current.trim());
+        return cells;
+      };
+
+      const isSeparatorRow = (line: string): boolean => {
+        const cells = splitRowCells(line);
+        return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()));
+      };
+
+      if (tableLines.length >= 2 && isSeparatorRow(tableLines[1])) {
+        i = j;
+        const headers = splitRowCells(tableLines[0]);
+        const colCount = headers.length;
+        const rows = tableLines.slice(2).map((rowLine) => {
+          const parsed = splitRowCells(rowLine);
+          while (parsed.length < colCount) parsed.push('');
+          return parsed.slice(0, colCount);
+        });
 
         addBlock({
           type: 'comparison_table',
@@ -840,7 +866,7 @@ function convertJsxComponent(
     }
 
     case 'ComparisonTable': {
-      if (extendedUserMarkdown && !Array.isArray(props.headers) && Array.isArray(props.columns)) {
+      if (!Array.isArray(props.headers) && Array.isArray(props.columns)) {
         return {
           type: 'comparison_table',
           headers: props.columns as string[],
@@ -852,7 +878,7 @@ function convertJsxComponent(
         type: 'comparison_table',
         headers: Array.isArray(props.headers) ? (props.headers as string[]) : [],
         rows: Array.isArray(props.rows) ? (props.rows as string[][]) : [],
-        caption: props.caption ? String(props.caption) : undefined,
+        caption: (props.title || props.caption) ? String(props.title || props.caption) : undefined,
       };
       return tableBlock;
     }

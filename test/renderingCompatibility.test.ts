@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { convertMdxToStructuredNote } from "../src/lib/mdxConverter.ts";
+import {
+  convertMdxToStructuredNote,
+  parseMarkdownToStructuredBlocks,
+  structuredBlocksToMarkdown,
+} from "../src/lib/mdxConverter.ts";
+import { ComparisonTable } from "../src/components/content/ComparisonTable.tsx";
+import { NoteBody } from "../src/components/content/NoteBody.tsx";
 import { StructuredContentRenderer } from "../src/components/content/StructuredContentRenderer.tsx";
 import { DynamicMarkdown } from "../src/lib/dynamicMarkdown.tsx";
 import {
@@ -3982,7 +3988,6 @@ Updated tab line.
 
 test("Unified 3D LearningStatusBadge & RevisionBadge: universal 24px dimensions, full labels, and visibility rules", async () => {
   const {
-    LearningStatusBadge,
     LearningStatusBadges,
     formatRevisionLabel,
     UNIVERSAL_BADGE_CLASSES,
@@ -4094,4 +4099,190 @@ test("NeuralActionButton, FavoriteActionButton, and BookmarkActionButton preserv
   assert.ok(bmUnselectedHtml.includes('aria-pressed="false"'));
   assert.ok(!bmUnselectedHtml.includes("fill-current"));
   assert.ok(bmUnselectedHtml.includes("h-[30px] w-[30px]"));
+});
+
+test("Regression: Markdown table first column header is preserved across NoteBody, StructuredContentRenderer, NeuralTabs, Live Preview, and Neural IQ", () => {
+  const markdownTable = [
+    "| Feature | REST | GraphQL |",
+    "| --- | --- | --- |",
+    "| Endpoint | Multiple | Single |",
+    "| Overfetching | Common | Avoided |",
+  ].join("\n");
+
+  // 1. Persisted ContentBlock[] transformation preserves all headers including column 0
+  const blocks = parseMarkdownToStructuredBlocks(markdownTable);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, "comparison_table");
+  assert.deepEqual(blocks[0].headers, ["Feature", "REST", "GraphQL"]);
+  assert.deepEqual(blocks[0].rows, [
+    ["Endpoint", "Multiple", "Single"],
+    ["Overfetching", "Common", "Avoided"],
+  ]);
+
+  // 2. StructuredContentRenderer (NoteBody persisted path) renders first column header
+  const structuredHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks }),
+  );
+  assert.ok(structuredHtml.includes("Feature"), "StructuredContentRenderer must render first column header 'Feature'");
+  assert.ok(structuredHtml.includes("REST"));
+  assert.ok(structuredHtml.includes("GraphQL"));
+  assert.ok(structuredHtml.includes("Endpoint"));
+
+  // 3. DynamicMarkdown (Live Preview / Split Preview & Neural IQ) renders all headers
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: markdownTable }),
+  );
+  const neuralIqHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: markdownTable, variant: "neuralIQ" }),
+  );
+  for (const html of [previewHtml, neuralIqHtml]) {
+    assert.ok(html.includes("Feature"));
+    assert.ok(html.includes("REST"));
+    assert.ok(html.includes("GraphQL"));
+  }
+
+  // 4. NeuralTabs containing a Markdown table preserves first column header in both persisted & preview paths
+  const tabsMarkdown = [
+    "<NeuralTabs>",
+    '<TabItem label="API Comparison">',
+    markdownTable,
+    "</TabItem>",
+    "</NeuralTabs>",
+  ].join("\n");
+  const tabBlocks = parseMarkdownToStructuredBlocks(tabsMarkdown);
+  const tabsStructuredHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks: tabBlocks }),
+  );
+  assert.ok(tabsStructuredHtml.includes("Feature"), "NeuralTabs persisted blocks must render first column header");
+  assert.ok(tabsStructuredHtml.includes("REST"));
+  assert.ok(tabsStructuredHtml.includes("GraphQL"));
+
+  const tabsPreviewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: tabsMarkdown }),
+  );
+  assert.ok(tabsPreviewHtml.includes("Feature"), "NeuralTabs preview must render first column header");
+
+  // 5. Round-trip edit reconstruction via structuredBlocksToMarkdown -> DynamicMarkdown
+  const reconstructed = structuredBlocksToMarkdown(blocks);
+  const reconstructedPreviewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: reconstructed }),
+  );
+  assert.ok(reconstructedPreviewHtml.includes("Feature"), "Reconstructed <ComparisonTable> preview must render first column header");
+  assert.ok(reconstructedPreviewHtml.includes("REST"));
+  assert.ok(reconstructedPreviewHtml.includes("GraphQL"));
+});
+
+test("Regression: ComparisonTable supports two-column tables, intentionally empty first headers, and both prop shapes", () => {
+  // Two-column Markdown table
+  const twoColMd = [
+    "| Term | Definition |",
+    "| --- | --- |",
+    "| Closure | Function plus lexical scope |",
+  ].join("\n");
+  const twoColBlocks = parseMarkdownToStructuredBlocks(twoColMd);
+  const twoColHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks: twoColBlocks }),
+  );
+  assert.ok(twoColHtml.includes("Term"));
+  assert.ok(twoColHtml.includes("Definition"));
+  assert.ok(twoColHtml.includes("Closure"));
+  assert.ok(twoColHtml.includes("repeat(1, minmax(10rem, 1fr))"));
+
+  // Intentionally empty first header cell in Markdown
+  const emptyFirstHeaderMd = [
+    "| | CommonJS | ES Modules |",
+    "| --- | --- | --- |",
+    "| Loaded | Sync | Async |",
+  ].join("\n");
+  const emptyFirstBlocks = parseMarkdownToStructuredBlocks(emptyFirstHeaderMd);
+  assert.deepEqual(
+    emptyFirstBlocks[0].type === "comparison_table" ? emptyFirstBlocks[0].headers : [],
+    ["", "CommonJS", "ES Modules"],
+  );
+  const emptyFirstHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks: emptyFirstBlocks }),
+  );
+  assert.ok(emptyFirstHtml.includes("CommonJS"));
+  assert.ok(emptyFirstHtml.includes("ES Modules"));
+  assert.ok(emptyFirstHtml.includes("Loaded"));
+
+  // Direct <ComparisonTable headers={...} rows={[[...]]} /> (canonical MDX & preview)
+  const directHeadersHtml = renderToStaticMarkup(
+    React.createElement(ComparisonTable, {
+      headers: ["Type", "Direction", "Example"],
+      rows: [["Readable", "Produces data", "fs.createReadStream()"]],
+    }),
+  );
+  assert.ok(directHeadersHtml.includes("Type"));
+  assert.ok(directHeadersHtml.includes("Direction"));
+  assert.ok(directHeadersHtml.includes("Example"));
+  assert.ok(directHeadersHtml.includes("Readable"));
+
+  // Direct <ComparisonTable columns={...} rows={[{ label, values }]} /> (empty corner cell)
+  const directColumnsHtml = renderToStaticMarkup(
+    React.createElement(ComparisonTable, {
+      title: "require vs import",
+      columns: ["CommonJS", "ES Modules"],
+      rows: [{ label: "Loaded", values: ["Synchronously", "Asynchronously"] }],
+    }),
+  );
+  assert.ok(directColumnsHtml.includes("CommonJS"));
+  assert.ok(directColumnsHtml.includes("ES Modules"));
+  assert.ok(directColumnsHtml.includes("Loaded"));
+
+  // Escaped pipes in Markdown table cells
+  const escapedPipeMd = [
+    "| Syntax | Meaning |",
+    "| --- | --- |",
+    "| A \\| B | Union type |",
+  ].join("\n");
+  const escapedBlocks = parseMarkdownToStructuredBlocks(escapedPipeMd);
+  assert.equal(escapedBlocks[0].type, "comparison_table");
+  if (escapedBlocks[0].type === "comparison_table") {
+    assert.deepEqual(escapedBlocks[0].rows, [["A | B", "Union type"]]);
+  }
+});
+
+test("Regression: NoteBody renders persisted comparison_table blocks with first column header", () => {
+  const md = [
+    "| Metric | Before | After |",
+    "| --- | --- | --- |",
+    "| Latency | 120ms | 18ms |",
+  ].join("\n");
+  const note: Note = {
+    id: "test-table-note",
+    meta: {
+      id: "test-table-note",
+      slug: "test-table-note",
+      title: "Test Table Note",
+      description: "Test",
+      category: "system-design",
+      tags: ["test"],
+      readingTime: 1,
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+      source: "user",
+    },
+    content: md,
+    plainText: "Metric Before After",
+    contentBlocks: parseMarkdownToStructuredBlocks(md),
+  };
+
+  const noteBodyHtml = renderToStaticMarkup(React.createElement(NoteBody, { note }));
+  assert.ok(noteBodyHtml.includes("Metric"), "NoteBody must render first column header 'Metric'");
+  assert.ok(noteBodyHtml.includes("Before"));
+  assert.ok(noteBodyHtml.includes("After"));
+  assert.ok(noteBodyHtml.includes("Latency"));
+
+  const editorPreviewNote: Note = {
+    ...note,
+    contentBlocks: undefined,
+  };
+  const editorPreviewHtml = renderToStaticMarkup(
+    React.createElement(NoteBody, { note: editorPreviewNote, isPreview: true }),
+  );
+  assert.ok(editorPreviewHtml.includes("Metric"), "Editor preview NoteBody must render first column header 'Metric'");
+  assert.ok(editorPreviewHtml.includes("Before"));
+  assert.ok(editorPreviewHtml.includes("After"));
+  assert.ok(editorPreviewHtml.includes("Latency"));
 });
