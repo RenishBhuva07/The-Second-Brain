@@ -6,6 +6,7 @@ import { NodeJsVisual } from './NodeJsVisual';
 import { SystemDesignVisual } from './SystemDesignVisual';
 import { TypeScriptVisual } from './TypeScriptVisual';
 import { WebDevVisual } from './WebDevVisual';
+import { FallbackVisual } from './FallbackVisual';
 
 interface CategoryVisualDispatcherProps {
   slug: string;
@@ -31,6 +32,6 @@ export function CategoryVisualDispatcher({ slug, accent }: CategoryVisualDispatc
     case 'web-development':
       return <WebDevVisual accent={accent} />;
     default:
-      return <DsaVisual accent={accent} />;
+      return <FallbackVisual accent={accent} />;
   }
 }

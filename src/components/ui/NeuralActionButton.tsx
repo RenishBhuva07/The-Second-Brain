@@ -5,6 +5,7 @@ import { Bookmark, Loader2, Star } from 'lucide-react';
  * Shared Component Contract — Global Neural 3D Action System:
  * - Favorite: `FavoriteActionButton` (variant="favorite", gold when selected, neutral silver when unselected, filled vs outline Star)
  * - Bookmark: `BookmarkActionButton` (variant="bookmark", sapphire blue when selected, neutral silver when unselected, filled vs outline Bookmark)
+ * - Primary: `NeuralActionButton` with `variant="primary"` (theme accent 3D for primary actions like Create, Save, Add, Start)
  * - Mark as Learned: `NeuralActionButton` with `variant="learn"` (emerald 3D)
  * - Mark as Revised: `NeuralActionButton` with `variant="revise"` (purple 3D)
  * - Revision Note: `NeuralActionButton` with `variant="revision-note"`
@@ -15,6 +16,7 @@ import { Bookmark, Loader2, Star } from 'lucide-react';
  * Always reuse these shared components instead of creating local `<button>` implementations.
  */
 export type NeuralActionVariant =
+  | 'primary'
   | 'favorite'
   | 'bookmark'
   | 'learn'
@@ -69,6 +71,23 @@ const NEUTRAL_METALLIC_STYLE: VariantStyleConfig = {
 };
 
 const VARIANT_STYLES: Record<Exclude<NeuralActionVariant, 'neutral'>, VariantStyleConfig> = {
+  primary: {
+    base: [
+      'bg-gradient-to-b from-accent-2/95 via-accent to-accent text-white border-accent-2/75',
+      'dark:from-accent/95 dark:via-accent dark:to-accent/85 dark:text-white dark:border-accent-2/45',
+      'shadow-[0_3px_10px_-2px_rgb(var(--color-accent)/0.42),inset_0_1px_0.5px_rgba(255,255,255,0.62),inset_0_-1.5px_2px_rgba(15,23,42,0.28)]',
+      'dark:shadow-[0_3px_12px_-2px_rgb(var(--color-accent)/0.45),inset_0_1px_0.5px_rgba(255,255,255,0.35),inset_0_-1.5px_2px_rgba(0,0,0,0.45)]',
+    ].join(' '),
+    hover: [
+      'hover:brightness-105',
+      'hover:shadow-[0_5px_14px_-2px_rgb(var(--color-accent)/0.52),inset_0_1px_0.5px_rgba(255,255,255,0.7),inset_0_-1.5px_2px_rgba(15,23,42,0.26)]',
+      'dark:hover:shadow-[0_5px_16px_-2px_rgb(var(--color-accent)/0.55),inset_0_1px_0.5px_rgba(255,255,255,0.42),inset_0_-1.5px_2px_rgba(0,0,0,0.45)]',
+    ].join(' '),
+    active:
+      'active:brightness-95 active:shadow-[0_1px_3px_rgb(var(--color-accent)/0.35),inset_0_1.5px_2.5px_rgba(15,23,42,0.35)]',
+    focusRing: 'focus-visible:ring-accent/75',
+    specular: 'from-white/45 via-white/15 to-transparent',
+  },
   favorite: {
     base: [
       'bg-gradient-to-b from-[#FDE047] via-[#FACC15] to-[#CA8A04] text-amber-950 border-[#FEF08A]/85',

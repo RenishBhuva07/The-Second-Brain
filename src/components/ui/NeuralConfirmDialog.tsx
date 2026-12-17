@@ -11,6 +11,7 @@ export interface NeuralConfirmDialogProps {
   subtitle?: string;
   description: React.ReactNode;
   confirmLabel: string;
+  confirmVariant?: 'danger' | 'primary';
   cancelLabel?: string;
   loading?: boolean;
   errorMessage?: string | null;
@@ -25,6 +26,7 @@ export function NeuralConfirmDialog({
   subtitle,
   description,
   confirmLabel,
+  confirmVariant = 'danger',
   cancelLabel = 'Cancel',
   loading = false,
   errorMessage = null,
@@ -98,7 +100,7 @@ export function NeuralConfirmDialog({
         </NeuralActionButton>
 
         <NeuralActionButton
-          variant="danger"
+          variant={confirmVariant}
           presentation="full"
           loading={loading}
           onClick={onConfirm}
