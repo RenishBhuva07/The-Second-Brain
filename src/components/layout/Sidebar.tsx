@@ -143,7 +143,7 @@ function SidebarContent({
   const showSingleKeyNav = settings.singleKeyNavigation;
 
   const { notes, getNoteBySlug } = useNotes();
-  const { activeCategories } = useCategories();
+  const { activeCategories, isHydrated } = useCategories();
 
   const topicsByCategory = useMemo(() => {
     const map = new Map<string, Topic[]>();
@@ -188,8 +188,9 @@ function SidebarContent({
     }
     if (pathname.startsWith("/categories/")) {
       const categorySlug = pathname.replace("/categories/", "").split("/")[0];
+      const isKnownActive = activeCategories.some((c) => c.slug === categorySlug);
       return {
-        activeCategorySlug: categorySlug || null,
+        activeCategorySlug: isKnownActive ? categorySlug : null,
         activeTopicSlug: null,
       };
     }
@@ -197,19 +198,27 @@ function SidebarContent({
       activeCategorySlug: null,
       activeTopicSlug: null,
     };
-  }, [pathname, getNoteBySlug]);
+  }, [pathname, getNoteBySlug, activeCategories]);
 
-  // Track the last auto-expanded topic so manual collapses are never undone
-  const lastAutoExpandedTopic = useRef<string | null>(null);
-
-  // Auto-expand category ONLY when actively navigating to a new note
+  // Prune stale expanded category state when a category becomes inactive
   useEffect(() => {
-    if (
-      activeTopicSlug &&
-      activeCategorySlug &&
-      lastAutoExpandedTopic.current !== activeTopicSlug
-    ) {
-      lastAutoExpandedTopic.current = activeTopicSlug;
+    if (!isHydrated || !expandedCategory) return;
+    if (!activeCategories.some((c) => c.slug === expandedCategory)) {
+      setExpandedCategory(null);
+      writeStorage(STORAGE_EXPANDED_CATEGORIES_KEY, []);
+      updateSettings({ sidebarExpandedCategories: [] });
+    }
+  }, [isHydrated, expandedCategory, activeCategories, updateSettings]);
+
+  // Track the last auto-expanded route target so manual collapses are never undone
+  const lastAutoExpandedTarget = useRef<string | null>(null);
+
+  // Auto-expand category when actively navigating to a new note or category overview
+  useEffect(() => {
+    if (!activeCategorySlug) return;
+    const routeKey = `${activeCategorySlug}:${activeTopicSlug ?? "__overview__"}`;
+    if (lastAutoExpandedTarget.current !== routeKey) {
+      lastAutoExpandedTarget.current = routeKey;
       setExpandedCategory((prev) => {
         if (prev === activeCategorySlug) return prev;
         const nextList = [activeCategorySlug];
@@ -623,33 +632,31 @@ const CategoryNavItem = memo(function CategoryNavItem({
         </div>
 
         {/* Note count pill & subtle expand/collapse chevron */}
-        {hasTopics && (
-          <div className="relative ml-2 flex items-center gap-1.5">
-            {isExpanded && (
-              <span
-                className="rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
-                style={{
-                  backgroundColor: `${category.accent}1f`,
-                  color: category.accent,
-                }}
-              >
-                {topics.length}
-              </span>
-            )}
-            <span className="rounded-md p-0.5 text-muted/60 transition group-hover:text-ink">
-              <ChevronRight
-                className={`h-4 w-4 transition-transform duration-150 ${
-                  isExpanded ? "rotate-90 text-ink" : ""
-                }`}
-              />
+        <div className="relative ml-2 flex items-center gap-1.5">
+          {hasTopics && isExpanded && (
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+              style={{
+                backgroundColor: `${category.accent}1f`,
+                color: category.accent,
+              }}
+            >
+              {topics.length}
             </span>
-          </div>
-        )}
+          )}
+          <span className="rounded-md p-0.5 text-muted/60 transition group-hover:text-ink">
+            <ChevronRight
+              className={`h-4 w-4 transition-transform duration-150 ${
+                isExpanded ? "rotate-90 text-ink" : ""
+              }`}
+            />
+          </span>
+        </div>
       </div>
 
       {/* Expandable subcategories/topics list */}
       <AnimatePresence initial={false}>
-        {isExpanded && hasTopics && (
+        {isExpanded && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
@@ -665,6 +672,7 @@ const CategoryNavItem = memo(function CategoryNavItem({
               {/* Overview link for category hub */}
               <NavLink
                 to={`/categories/${category.slug}`}
+                end
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   `group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${

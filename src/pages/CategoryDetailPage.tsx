@@ -35,6 +35,8 @@ export function CategoryDetailPage() {
   const roadmapCtx = useContext(RoadmapContext);
   const {
     activeCategories,
+    isLoading: isCategoriesLoading,
+    isHydrated: isCategoriesHydrated,
     getCategoryBySlug,
     getCategoryRecordBySlug,
     updateCategoryReferences,
@@ -145,6 +147,18 @@ export function CategoryDetailPage() {
     [roadmap]
   );
 
+  if (!category && !categoryRecord && (isCategoriesLoading || !isCategoriesHydrated)) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (categoryRecord && categoryRecord.status !== 'active') {
+    return <Navigate to={`/neural-goals/${categoryRecord.id}`} replace />;
+  }
+
   if (!category || !taxonomy) return <Navigate to="/404" replace />;
 
   const tabIds = {
@@ -180,7 +194,7 @@ export function CategoryDetailPage() {
   return (
     <>
       <CategoryArtwork category={category.slug} variant="page" />
-      <div className="relative z-10 mx-auto max-w-6xl">
+      <div className="relative z-10 mx-auto max-w-6xl pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-[calc(8rem+env(safe-area-inset-bottom))]">
         <Breadcrumbs items={[{ label: 'Categories', to: '/categories' }, { label: category.title }]} />
 
       <CategoryHero
@@ -331,29 +345,31 @@ export function CategoryDetailPage() {
             </>
           )}
 
-          <section aria-labelledby="related-categories" className="mt-14">
-            <h2 id="related-categories" className="mb-5 text-xl font-bold text-ink">
-              Related categories
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {relatedCategories.map((item) => (
-                <Link
-                  key={item.slug}
-                  to={`/categories/${item.slug}`}
-                  className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
-                >
-                  <span className="shrink-0 rounded-xl p-2.5" style={{ backgroundColor: `${item.accent}1f`, color: item.accent }}>
-                    <item.icon className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-ink transition-colors group-hover:text-accent">{item.title}</span>
-                    <span className="block text-xs text-muted">{getNotesForCategory(item.slug).length} topics</span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
-                </Link>
-              ))}
-            </div>
-          </section>
+          {relatedCategories.length > 0 && (
+            <section aria-labelledby="related-categories" className="mt-14">
+              <h2 id="related-categories" className="mb-5 text-xl font-bold text-ink">
+                Related categories
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-3">
+                {relatedCategories.map((item) => (
+                  <Link
+                    key={item.slug}
+                    to={`/categories/${item.slug}`}
+                    className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"
+                  >
+                    <span className="shrink-0 rounded-xl p-2.5" style={{ backgroundColor: `${item.accent}1f`, color: item.accent }}>
+                      <item.icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-ink transition-colors group-hover:text-accent">{item.title}</span>
+                      <span className="block text-xs text-muted">{getNotesForCategory(item.slug).length} topics</span>
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       ) : activeTab === 'roadmap' ? (
         <div

@@ -461,8 +461,8 @@ export function countActiveSubcategoriesByCategory(
 }
 
 /**
- * Finds related categories using normalized overlap of curated and active note subcategories,
- * falling back to the first 3 other categories when no overlap exists.
+ * Finds related categories using normalized overlap of curated and active note subcategories.
+ * Returns an empty list when no meaningful relationship exists rather than falling back to unrelated categories.
  */
 export function getRelatedCategories(
   currentCategory: Category,
@@ -501,8 +501,5 @@ export function getRelatedCategories(
     return false;
   });
 
-  if (overlapping.length > 0) {
-    return overlapping.slice(0, limit);
-  }
-  return others.slice(0, limit);
+  return overlapping.slice(0, limit);
 }
