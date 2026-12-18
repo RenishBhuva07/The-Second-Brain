@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   Archive,
@@ -96,6 +97,83 @@ function formatTargetDate(dateStr: string | null): string | null {
   });
 }
 
+interface FloatingCoords {
+  top?: number;
+  bottom?: number;
+  left: number;
+}
+
+function useFloatingPopoverPosition({
+  isOpen,
+  triggerRef,
+  popoverRef,
+  align,
+  preferredWidth,
+  estimatedHeight,
+}: {
+  isOpen: boolean;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  popoverRef: React.RefObject<HTMLDivElement | null>;
+  align: 'left' | 'right';
+  preferredWidth: number;
+  estimatedHeight: number;
+}): FloatingCoords | null {
+  const [coords, setCoords] = useState<FloatingCoords | null>(null);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const margin = 8;
+    const gap = 6;
+
+    const measuredWidth = popoverRef.current?.offsetWidth || Math.min(preferredWidth, viewportW - margin * 2);
+    const measuredHeight = popoverRef.current?.offsetHeight || estimatedHeight;
+
+    const rawLeft = align === 'right' ? rect.right - measuredWidth : rect.left;
+    const maxLeft = Math.max(margin, viewportW - measuredWidth - margin);
+    const left = Math.min(Math.max(margin, rawLeft), maxLeft);
+
+    const spaceBelow = viewportH - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const openUpward = spaceBelow < measuredHeight + gap && spaceAbove > spaceBelow;
+
+    if (openUpward) {
+      const bottom = Math.min(
+        viewportH - rect.top + gap,
+        Math.max(margin, viewportH - measuredHeight - margin)
+      );
+      setCoords({ bottom, left });
+    } else {
+      const top = Math.min(
+        rect.bottom + gap,
+        Math.max(margin, viewportH - measuredHeight - margin)
+      );
+      setCoords({ top, left });
+    }
+  }, [align, estimatedHeight, popoverRef, preferredWidth, triggerRef]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setCoords(null);
+      return;
+    }
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [isOpen, updatePosition]);
+
+  return coords;
+}
+
 export function NeuralGoalCard({
   goal,
   canReorder = false,
@@ -114,32 +192,114 @@ export function NeuralGoalCard({
 }: NeuralGoalCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [refsOpen, setRefsOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const refsRef = useRef<HTMLDivElement>(null);
+  const refsTriggerRef = useRef<HTMLButtonElement>(null);
+  const refsPopoverRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const refsPopoverId = useId();
+
+  const menuCoords = useFloatingPopoverPosition({
+    isOpen: menuOpen,
+    triggerRef: menuTriggerRef,
+    popoverRef: menuRef,
+    align: 'right',
+    preferredWidth: 192,
+    estimatedHeight: 220,
+  });
+
+  const refsCoords = useFloatingPopoverPosition({
+    isOpen: refsOpen,
+    triggerRef: refsTriggerRef,
+    popoverRef: refsPopoverRef,
+    align: 'left',
+    preferredWidth: 288,
+    estimatedHeight: 224,
+  });
+
+  useEffect(() => {
+    if (isDragging) {
+      setMenuOpen(false);
+      setRefsOpen(false);
+    }
+  }, [isDragging]);
 
   useEffect(() => {
     if (!menuOpen && !refsOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (menuOpen && menuRef.current && !menuRef.current.contains(e.target as Node)) {
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        menuOpen &&
+        !menuTriggerRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
         setMenuOpen(false);
       }
-      if (refsOpen && refsRef.current && !refsRef.current.contains(e.target as Node)) {
+      if (
+        refsOpen &&
+        !refsTriggerRef.current?.contains(target) &&
+        !refsPopoverRef.current?.contains(target)
+      ) {
         setRefsOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMenuOpen(false);
-        setRefsOpen(false);
+        e.preventDefault();
+        if (menuOpen) {
+          setMenuOpen(false);
+          menuTriggerRef.current?.focus();
+        }
+        if (refsOpen) {
+          setRefsOpen(false);
+          refsTriggerRef.current?.focus();
+        }
       }
     };
-    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
     window.addEventListener('keydown', handleEsc);
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('pointerdown', handleOutside);
       window.removeEventListener('keydown', handleEsc);
     };
   }, [menuOpen, refsOpen]);
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+    );
+    if (items.length === 0) return;
+
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    switch (e.key) {
+      case 'ArrowDown': {
+        e.preventDefault();
+        const next = items[(currentIndex + 1) % items.length];
+        next?.focus();
+        break;
+      }
+      case 'ArrowUp': {
+        e.preventDefault();
+        const prev = items[(currentIndex - 1 + items.length) % items.length];
+        prev?.focus();
+        break;
+      }
+      case 'Home': {
+        e.preventDefault();
+        items[0]?.focus();
+        break;
+      }
+      case 'End': {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+        break;
+      }
+      case 'Tab': {
+        setMenuOpen(false);
+        break;
+      }
+    }
+  };
 
   const Icon = resolveCategoryIcon(goal.icon);
   const priorityBadge = PRIORITY_BADGE_CONFIG[goal.priority];
@@ -187,22 +347,54 @@ export function NeuralGoalCard({
               {statusBadge.label}
             </span>
 
-            <div className="relative" ref={menuRef}>
+            <div className="relative">
               <button
+                ref={menuTriggerRef}
                 type="button"
                 aria-label={`Actions for ${goal.name}`}
+                aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-controls={menuOpen ? menuId : undefined}
+                onClick={() => {
+                  setRefsOpen(false);
+                  setMenuOpen((prev) => !prev);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setRefsOpen(false);
+                    setMenuOpen(true);
+                    requestAnimationFrame(() => {
+                      const items = menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+                      if (!items || items.length === 0) return;
+                      const targetItem = e.key === 'ArrowUp' ? items[items.length - 1] : items[0];
+                      targetItem?.focus();
+                    });
+                  }
+                }}
                 className="rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
               >
                 <MoreVertical className="h-4 w-4" aria-hidden="true" />
               </button>
 
-              {menuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lift"
-                >
+              {menuOpen &&
+                (() => {
+                  const menuContent = (
+                    <div
+                      ref={menuRef}
+                      id={menuId}
+                      role="menu"
+                      aria-label={`Actions for ${goal.name}`}
+                      onKeyDown={handleMenuKeyDown}
+                      style={{
+                        position: 'fixed',
+                        top: menuCoords?.top,
+                        bottom: menuCoords?.bottom,
+                        left: menuCoords?.left ?? 0,
+                        visibility: menuCoords ? 'visible' : 'hidden',
+                      }}
+                      className="z-[95] w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lift"
+                    >
                   {goal.isBuiltin ? (
                     <Link
                       to={`/categories/${goal.slug}?tab=references`}
@@ -317,8 +509,12 @@ export function NeuralGoalCard({
                       Delete Goal
                     </button>
                   )}
-                </div>
-              )}
+                    </div>
+                  );
+                  return typeof document !== 'undefined'
+                    ? createPortal(menuContent, document.body)
+                    : menuContent;
+                })()}
             </div>
           </div>
         </div>
@@ -351,11 +547,16 @@ export function NeuralGoalCard({
 
         {/* Compact References Popover Trigger */}
         {goal.references.length > 0 && (
-          <div className="relative mt-3" ref={refsRef}>
+          <div className="relative mt-3">
             <button
+              ref={refsTriggerRef}
               type="button"
               aria-expanded={refsOpen}
-              onClick={() => setRefsOpen((prev) => !prev)}
+              aria-controls={refsOpen ? refsPopoverId : undefined}
+              onClick={() => {
+                setMenuOpen(false);
+                setRefsOpen((prev) => !prev);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-accent/40 hover:text-accent"
             >
               <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
@@ -364,30 +565,49 @@ export function NeuralGoalCard({
               </span>
             </button>
 
-            {refsOpen && (
-              <div className="absolute left-0 top-full z-30 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-2xl border border-line bg-surface p-2 shadow-lift">
-                <div className="max-h-52 space-y-1 overflow-y-auto">
-                  {goal.references.map((ref) => {
-                    const { icon: RefIcon } = inferReferenceResourceType(ref.url);
-                    return (
-                      <a
-                        key={ref.id}
-                        href={ref.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-                          <span className="truncate font-medium">{ref.title}</span>
-                        </span>
-                        <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
-                      </a>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {refsOpen &&
+              (() => {
+                const refsContent = (
+                  <div
+                    ref={refsPopoverRef}
+                    id={refsPopoverId}
+                    role="region"
+                    aria-label={`${goal.name} references`}
+                    style={{
+                      position: 'fixed',
+                      top: refsCoords?.top,
+                      bottom: refsCoords?.bottom,
+                      left: refsCoords?.left ?? 0,
+                      visibility: refsCoords ? 'visible' : 'hidden',
+                    }}
+                    className="z-[95] w-72 max-w-[calc(100vw-3rem)] rounded-2xl border border-line bg-surface p-2 shadow-lift"
+                  >
+                    <div className="max-h-52 space-y-1 overflow-y-auto">
+                      {goal.references.map((ref) => {
+                        const { icon: RefIcon } = inferReferenceResourceType(ref.url);
+                        return (
+                          <a
+                            key={ref.id}
+                            href={ref.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                              <span className="truncate font-medium">{ref.title}</span>
+                            </span>
+                            <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+                return typeof document !== 'undefined'
+                  ? createPortal(refsContent, document.body)
+                  : refsContent;
+              })()}
           </div>
         )}
       </div>

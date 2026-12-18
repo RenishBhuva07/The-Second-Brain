@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { categories as builtinCategories, getCategory, setDynamicCategories } from '../src/data/categories.ts';
 import {
   CURATED_UNUSED_ACCENT_PRESETS,
@@ -388,4 +390,28 @@ test('8. Account-scoped IndexedDB memory store & Dashboard deterministic orderin
   const activatedCustom = await activateNeuralGoalRecord(TEST_USER_ID, g1.id, [...builtins, g1]);
   const updatedActivated = [...builtins, activatedCustom].filter((r) => r.status === 'active');
   assert.equal(updatedActivated.length, 9);
+});
+
+test('9. NeuralGoalCard portals action menu and references popover above card 3D CTA stacking context', () => {
+  const cardSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/components/neuralGoals/NeuralGoalCard.tsx'),
+    'utf8'
+  );
+
+  // Both menus must be portaled to document.body to escape the card's overflow-hidden and z-10 stacking contexts
+  assert.match(cardSource, /import \{ createPortal \} from 'react-dom';/);
+  assert.match(cardSource, /createPortal\(menuContent, document\.body\)/);
+  assert.match(cardSource, /createPortal\(refsContent, document\.body\)/);
+
+  // Portaled overlays must use fixed viewport-aware positioning and sit above card content (z-[95])
+  assert.match(cardSource, /useFloatingPopoverPosition/);
+  assert.match(cardSource, /position: 'fixed'/);
+  assert.match(cardSource, /z-\[95\]/);
+
+  // Must preserve keyboard navigation, Escape focus restoration, outside pointer dismissal, and drag dismissal
+  assert.match(cardSource, /handleMenuKeyDown/);
+  assert.match(cardSource, /menuTriggerRef\.current\?\.focus\(\)/);
+  assert.match(cardSource, /refsTriggerRef\.current\?\.focus\(\)/);
+  assert.match(cardSource, /pointerdown/);
+  assert.match(cardSource, /if \(isDragging\)/);
 });
