@@ -3719,7 +3719,7 @@ test("28. Neural Roadmap UI: CategoryPageTabs placement, All Notes default, empt
   );
   assert.ok(
     defaultHtml.includes('aria-selected="true"') &&
-      defaultHtml.includes("Related categories"),
+      !defaultHtml.includes("Related categories"),
   );
 
   // 2. Empty roadmap state at ?tab=roadmap

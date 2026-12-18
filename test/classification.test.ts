@@ -206,9 +206,13 @@ test('5. Live category metrics and active subcategory counts use live non-archiv
   assert.equal(subCounts.get('typescript'), 0);
 
   const dsa = getCategory('dsa') as Category;
-  const related = getRelatedCategories(dsa, categories, notes);
-  assert.equal(related.length, 3);
-  assert.ok(related.every((c) => c.slug !== 'dsa'));
+  const dsaRelated = getRelatedCategories(dsa, categories, notes);
+  assert.equal(dsaRelated.length, 0);
+
+  const js = getCategory('javascript') as Category;
+  const jsRelated = getRelatedCategories(js, categories, notes);
+  assert.equal(jsRelated.length, 3);
+  assert.ok(jsRelated.every((c) => c.slug !== 'javascript'));
 });
 
 test('6. resolveSubcategoryPatch enforces omit=preserve, null/empty=clear, value=normalize', () => {

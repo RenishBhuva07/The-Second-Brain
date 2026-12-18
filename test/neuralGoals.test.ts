@@ -29,14 +29,17 @@ import {
   activateNeuralGoalRecord,
   archiveUserCategoryRecord,
   createNeuralGoalRecord,
+  deactivateNeuralGoalRecord,
   deletePlannedGoalRecord,
   reorderNeuralGoalsRecords,
   restoreUserCategoryRecord,
   updateUserCategoryRecord,
 } from '../src/lib/supabase/categoryService.ts';
+import { getRelatedCategories } from '../src/lib/classification.ts';
 import { createMemoryNotesDb } from '../src/lib/notesIndexedDb.ts';
 import { evaluateAllCategories } from '../src/lib/categoryEvaluation.ts';
 import type { NeuralReference, UserCategoryRecord } from '../src/types/category.ts';
+import type { Note } from '../src/types/content.ts';
 
 const TEST_USER_ID = 'local-owner';
 
@@ -525,4 +528,172 @@ test('12. Reference domain extraction, language learning resource inference, and
   );
   assert.match(contextSource, /BroadcastChannel/);
   assert.match(contextSource, /second-brain\.categories/);
+});
+
+test('13. Reversible Neural Goal lifecycle: Move to Upcoming, reactivation, and dependency blocks', async () => {
+  const builtins = buildBuiltinCategoryRecords(TEST_USER_ID);
+  const refs: NeuralReference[] = [
+    { id: 'ielts-1', title: 'IELTS Official', url: 'https://www.ielts.org/' },
+    { id: 'ielts-2', title: 'British Council', url: 'https://takeielts.britishcouncil.org/' },
+    { id: 'ielts-3', title: 'Cambridge English', url: 'https://www.cambridgeenglish.org/' },
+    { id: 'ielts-4', title: 'IELTS Liz', url: 'https://ieltsliz.com/' },
+  ];
+
+  const created = await createNeuralGoalRecord(
+    TEST_USER_ID,
+    {
+      name: 'English IELTS Test',
+      icon: 'languages',
+      accentColor: '#0D9488',
+      priority: 'high',
+      learningTimeline: 'next',
+      references: refs,
+    },
+    builtins
+  );
+
+  const activated = await activateNeuralGoalRecord(TEST_USER_ID, created.id, [...builtins, created]);
+  assert.equal(activated.status, 'active');
+  assert.equal(activated.id, created.id);
+  assert.equal(activated.slug, 'english-ielts-test');
+  assert.equal(activated.references.length, 4);
+
+  // Built-in categories cannot be moved to Upcoming
+  await assert.rejects(
+    () => deactivateNeuralGoalRecord(TEST_USER_ID, builtins[0].id, [...builtins, activated]),
+    /Built-in core categories cannot be moved to Upcoming/
+  );
+
+  // Blocked when notes (including archived notes) exist
+  const mockNote = {
+    meta: {
+      slug: 'ielts-speaking-part-1',
+      title: 'IELTS Speaking Part 1',
+      category: 'english-ielts-test',
+      description: '',
+      tags: [],
+      readingTime: 3,
+      isArchived: true,
+    },
+    content: '',
+    rawMarkdown: '',
+    codeExamples: 0,
+    toc: [],
+  } as unknown as Note;
+
+  await assert.rejects(
+    () =>
+      deactivateNeuralGoalRecord(
+        TEST_USER_ID,
+        activated.id,
+        [...builtins, activated],
+        { notes: [mockNote], roadmapSectionsCount: 0 }
+      ),
+    /still has 1 note/
+  );
+
+  // Blocked when a non-empty Neural Roadmap exists
+  await assert.rejects(
+    () =>
+      deactivateNeuralGoalRecord(
+        TEST_USER_ID,
+        activated.id,
+        [...builtins, activated],
+        { notes: [], roadmapSectionsCount: 2 }
+      ),
+    /Neural Roadmap/
+  );
+
+  // Allowed when empty: preserves UUID, slug, icon, accentColor, and all 4 references
+  const deactivated = await deactivateNeuralGoalRecord(
+    TEST_USER_ID,
+    activated.id,
+    [...builtins, activated],
+    { notes: [], roadmapSectionsCount: 0 }
+  );
+  assert.equal(deactivated.status, 'planned');
+  assert.equal(deactivated.id, created.id);
+  assert.equal(deactivated.slug, 'english-ielts-test');
+  assert.equal(deactivated.icon, 'languages');
+  assert.equal(deactivated.accentColor, '#0D9488');
+  assert.equal(deactivated.activatedAt, null);
+  assert.deepEqual(deactivated.references, refs);
+
+  // Reactivation reuses the exact same record without duplication
+  const reactivated = await activateNeuralGoalRecord(
+    TEST_USER_ID,
+    deactivated.id,
+    [...builtins, deactivated]
+  );
+  assert.equal(reactivated.status, 'active');
+  assert.equal(reactivated.id, created.id);
+  assert.equal(reactivated.slug, 'english-ielts-test');
+  assert.deepEqual(reactivated.references, refs);
+});
+
+test('14. Related Categories returns empty for unrelated custom categories while preserving built-in relationships', () => {
+  const builtins = buildBuiltinCategoryRecords(TEST_USER_ID).map(toResolvedCategory);
+  const englishIelts = toResolvedCategory({
+    id: 'goal-ielts',
+    userId: TEST_USER_ID,
+    name: 'English IELTS',
+    slug: 'english-ielts',
+    description: '',
+    icon: 'languages',
+    accentColor: '#0D9488',
+    status: 'active',
+    priority: 'high',
+    learningTimeline: 'next',
+    targetStartAt: null,
+    references: [],
+    activatedAt: null,
+    archivedAt: null,
+    orderIndex: 8,
+    isBuiltin: false,
+    subcategories: [],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  const all = [...builtins, englishIelts];
+  assert.deepEqual(getRelatedCategories(englishIelts, all, []), []);
+
+  const jsCategory = builtins.find((c) => c.slug === 'javascript')!;
+  const jsRelated = getRelatedCategories(jsCategory, all, []);
+  assert.ok(jsRelated.length > 0, 'Built-in categories with shared subcategories remain related');
+  assert.ok(!jsRelated.some((c) => c.slug === 'english-ielts'));
+});
+
+test('15. Sidebar zero-note Overview, CategoryDetailPage hydration, and SQL migration guards', () => {
+  const sidebarSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/components/layout/Sidebar.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(sidebarSource, /isExpanded\s*&&\s*hasTopics/);
+  assert.match(sidebarSource, /to=\{`\/categories\/\$\{category\.slug\}`\}/);
+
+  const categoryDetailSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/pages/CategoryDetailPage.tsx'),
+    'utf8'
+  );
+  assert.match(categoryDetailSource, /categoryRecord\.status !== 'active'/);
+  assert.match(categoryDetailSource, /relatedCategories\.length > 0/);
+
+  const migrationSql = fs.readFileSync(
+    path.resolve(
+      import.meta.dirname,
+      '../supabase/migrations/20261218000000_neural_goal_deactivate_and_guards.sql'
+    ),
+    'utf8'
+  );
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.lock_active_category_for_write/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.deactivate_neural_goal/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.guard_active_category_for_note/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.guard_active_category_for_roadmap/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.save_category_roadmap/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.toggle_roadmap_topic_completion/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.link_roadmap_topic_note/);
+  assert.match(migrationSql, /Cannot write to unknown or deleted category/);
+  assert.match(migrationSql, /FOR UPDATE/);
+  assert.match(migrationSql, /FOR SHARE/);
 });
