@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Pencil,
   Rocket,
   RotateCcw,
+  Undo2,
 } from 'lucide-react';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { NeuralReferencesEditor } from '@/components/neuralGoals/NeuralReferencesEditor';
@@ -17,6 +18,8 @@ import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
 import { useCategories } from '@/context/CategoryContext';
+import { useNotes } from '@/context/NotesContext';
+import { RoadmapContext } from '@/context/RoadmapContext';
 import { resolveCategoryIcon } from '@/lib/categoryIcons';
 import type { GoalPriority, GoalTimeline, NeuralReference, UserCategoryRecord } from '@/types/category';
 
@@ -87,15 +90,21 @@ export function NeuralGoalDetailPage() {
     getCategoryRecordById,
     updateCategoryReferences,
     activateGoal,
+    deactivateGoal,
     restoreCategory,
     refreshCategories,
   } = useCategories();
+  const { notes } = useNotes();
+  const roadmapCtx = useContext(RoadmapContext);
 
   const goal = id ? getCategoryRecordById(id) : undefined;
 
   const [confirmActivateOpen, setConfirmActivateOpen] = useState(false);
   const [activationLoading, setActivationLoading] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
+  const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false);
+  const [deactivationLoading, setDeactivationLoading] = useState(false);
+  const [deactivationError, setDeactivationError] = useState<string | null>(null);
   const [referencesError, setReferencesError] = useState<string | null>(null);
   const [restoreLoading, setRestoreLoading] = useState(false);
 
@@ -210,6 +219,26 @@ export function NeuralGoalDetailPage() {
       );
     } finally {
       setActivationLoading(false);
+    }
+  };
+
+  const handleConfirmDeactivation = async () => {
+    if (!isActive || goal.isBuiltin || deactivationLoading) return;
+    setDeactivationLoading(true);
+    setDeactivationError(null);
+    try {
+      const roadmap = roadmapCtx?.getRoadmap(goal.slug);
+      await deactivateGoal(goal.id, {
+        notes,
+        roadmapSectionsCount: roadmap?.sections.length ?? 0,
+      });
+      setConfirmDeactivateOpen(false);
+    } catch (err) {
+      setDeactivationError(
+        err instanceof Error ? err.message : 'Unable to move this goal to Upcoming.'
+      );
+    } finally {
+      setDeactivationLoading(false);
     }
   };
 
@@ -348,14 +377,27 @@ export function NeuralGoalDetailPage() {
             )}
 
             {isActive && (
-              <NeuralActionButton
-                variant="primary"
-                presentation="full"
-                icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => navigate(`/categories/${goal.slug}`)}
-              >
-                Open Category
-              </NeuralActionButton>
+              <>
+                <NeuralActionButton
+                  variant="neutral"
+                  presentation="full"
+                  icon={<Undo2 className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => {
+                    setDeactivationError(null);
+                    setConfirmDeactivateOpen(true);
+                  }}
+                >
+                  Move to Upcoming
+                </NeuralActionButton>
+                <NeuralActionButton
+                  variant="primary"
+                  presentation="full"
+                  icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => navigate(`/categories/${goal.slug}`)}
+                >
+                  Open Category
+                </NeuralActionButton>
+              </>
             )}
 
             {isArchived && (
@@ -459,6 +501,30 @@ export function NeuralGoalDetailPage() {
         loading={activationLoading}
         errorMessage={activationError}
         icon={<Rocket className="h-5 w-5" aria-hidden="true" />}
+      />
+
+      {/* Move to Upcoming Confirmation */}
+      <NeuralConfirmDialog
+        open={confirmDeactivateOpen}
+        onClose={() => {
+          if (!deactivationLoading) {
+            setConfirmDeactivateOpen(false);
+            setDeactivationError(null);
+          }
+        }}
+        onConfirm={handleConfirmDeactivation}
+        title="Move to Upcoming?"
+        subtitle="Return active category to planned Neural Goals"
+        description={
+          <p>
+            <strong>{goal.name}</strong> will return to your upcoming Neural Goals and will be removed from your active categories and sidebar. Your saved Neural References and goal preferences will be preserved.
+          </p>
+        }
+        confirmLabel="Move to Upcoming"
+        confirmVariant="primary"
+        loading={deactivationLoading}
+        errorMessage={deactivationError}
+        icon={<Undo2 className="h-5 w-5" aria-hidden="true" />}
       />
     </div>
   );

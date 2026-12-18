@@ -26,6 +26,8 @@ import { getNotesDb } from '../notesIndexedDb.ts';
 import { generateRandomUUID } from '../uuid.ts';
 import { isSupabaseConfigured, supabase } from './client.ts';
 import { isPersonalDataSyncEnabled } from './personalDataService.ts';
+import { getPendingRoadmapOps } from './roadmapService.ts';
+import type { Note } from '../../types/content.ts';
 
 type UserCategoryRow = Database['public']['Tables']['user_categories']['Row'];
 
@@ -167,6 +169,19 @@ export function shouldUseRemoteCategorySync(userId: string | null | undefined): 
       isSupabaseConfigured() &&
       isPersonalDataSyncEnabled()
   );
+}
+
+const RECOVERABLE_PG_CODES = new Set(['40P01', '40001']);
+
+async function runCategoryRpcWithTransientRetry<T>(
+  operation: () => PromiseLike<{ data: T | null; error: { code?: string; message?: string } | null }>
+): Promise<{ data: T | null; error: { code?: string; message?: string } | null }> {
+  const first = await operation();
+  if (!first.error || !first.error.code || !RECOVERABLE_PG_CODES.has(first.error.code)) {
+    return first;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  return operation();
 }
 
 export async function fetchCachedUserCategories(userId: string): Promise<UserCategoryRecord[]> {
@@ -611,12 +626,14 @@ export async function activateNeuralGoalRecord(
       );
     }
 
-    const { data, error } = await client.rpc('activate_neural_goal', {
-      p_category_id: categoryId,
-    });
+    const { data, error } = await runCategoryRpcWithTransientRetry(() =>
+      client.rpc('activate_neural_goal', {
+        p_category_id: categoryId,
+      })
+    );
 
-    if (error) {
-      throw new Error(error.message || 'Failed to activate Neural Goal.');
+    if (error || !data) {
+      throw new Error(error?.message || 'Failed to activate Neural Goal.');
     }
 
     const synced = mapRowToRecord(data);
@@ -641,6 +658,117 @@ export async function activateNeuralGoalRecord(
   const db = getNotesDb();
   await db.putUserCategory(activated);
   return activated;
+}
+
+export interface DeactivateNeuralGoalOptions {
+  notes?: readonly Note[];
+  roadmapSectionsCount?: number;
+}
+
+export async function deactivateNeuralGoalRecord(
+  userId: string,
+  categoryId: string,
+  existingCategories: UserCategoryRecord[],
+  options: DeactivateNeuralGoalOptions = {},
+  client: SupabaseClient<Database> = supabase
+): Promise<UserCategoryRecord> {
+  const existing = existingCategories.find((c) => c.id === categoryId);
+  if (!existing) {
+    throw new Error('Neural Goal not found.');
+  }
+  if (existing.isBuiltin) {
+    throw new Error('Built-in core categories cannot be moved to Upcoming.');
+  }
+  if (existing.status === 'planned') {
+    return existing;
+  }
+  if (existing.status === 'archived') {
+    throw new Error('Archived goals must be restored before moving to Upcoming.');
+  }
+
+  const categoryNotes = (options.notes ?? []).filter(
+    (note) => note.meta.category === existing.slug
+  );
+  if (categoryNotes.length > 0) {
+    throw new Error(
+      `Cannot move "${existing.name}" to Upcoming because it still has ${categoryNotes.length} ${
+        categoryNotes.length === 1 ? 'note' : 'notes'
+      }. Delete or move those notes first.`
+    );
+  }
+
+  if ((options.roadmapSectionsCount ?? 0) > 0) {
+    throw new Error(
+      `Cannot move "${existing.name}" to Upcoming because it has a Neural Roadmap. Clear or remove the roadmap first.`
+    );
+  }
+
+  const pendingRoadmapOps = getPendingRoadmapOps(userId, existing.slug);
+  if (pendingRoadmapOps.length > 0) {
+    throw new Error(
+      `Cannot move "${existing.name}" to Upcoming while Neural Roadmap changes are pending sync. Please sync first.`
+    );
+  }
+
+  const db = getNotesDb();
+  const lifecycleQueue = await db.getLifecycleQueue<{ noteId?: string; slug?: string }>(userId);
+  if (lifecycleQueue.length > 0 && categoryNotes.length > 0) {
+    throw new Error(
+      `Cannot move "${existing.name}" to Upcoming while learning state changes are pending sync.`
+    );
+  }
+
+  if (shouldUseRemoteCategorySync(userId)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(
+        'Moving an active category back to Upcoming requires an active internet connection so dependencies can be verified safely.'
+      );
+    }
+
+    await replayPendingCategoryOps(userId, client);
+    const remainingOps = getPendingCategoryOps(userId);
+    if (
+      remainingOps.some(
+        (op) =>
+          (op.type === 'create' && op.category.id === categoryId) ||
+          ('categoryId' in op && op.categoryId === categoryId)
+      )
+    ) {
+      throw new Error(
+        'Unable to sync pending category changes before moving to Upcoming. Please check your connection and try again.'
+      );
+    }
+
+    const { data, error } = await runCategoryRpcWithTransientRetry(() =>
+      client.rpc('deactivate_neural_goal', {
+        p_category_id: categoryId,
+      })
+    );
+
+    if (error || !data) {
+      throw new Error(error?.message || 'Failed to move Neural Goal to Upcoming.');
+    }
+
+    const synced = mapRowToRecord(data);
+    await db.putUserCategory(synced);
+    return synced;
+  }
+
+  const plannedCategories = existingCategories.filter((c) => c.status === 'planned');
+  const nextOrder =
+    plannedCategories.reduce((max, c) => Math.max(max, c.orderIndex), -1) + 1;
+  const now = new Date().toISOString();
+  const deactivated: UserCategoryRecord = {
+    ...existing,
+    status: 'planned',
+    activatedAt: null,
+    archivedAt: null,
+    orderIndex: nextOrder,
+    updatedAt: now,
+  };
+
+  await db.putUserCategory(deactivated);
+  return deactivated;
 }
 
 export async function archiveUserCategoryRecord(

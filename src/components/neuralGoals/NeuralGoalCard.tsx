@@ -16,6 +16,7 @@ import {
   Pencil,
   RotateCcw,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
@@ -76,6 +77,7 @@ export interface NeuralGoalCardProps {
   isLast?: boolean;
   onView?: (goal: UserCategoryRecord) => void;
   onEdit: (goal: UserCategoryRecord) => void;
+  onMoveToUpcoming?: (goal: UserCategoryRecord) => void;
   onArchive: (goal: UserCategoryRecord) => void;
   onRestore: (goal: UserCategoryRecord) => void;
   onDelete: (goal: UserCategoryRecord) => void;
@@ -181,6 +183,7 @@ export function NeuralGoalCard({
   isLast = false,
   onView,
   onEdit,
+  onMoveToUpcoming,
   onArchive,
   onRestore,
   onDelete,
@@ -378,7 +381,8 @@ export function NeuralGoalCard({
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-controls={menuOpen ? menuId : undefined}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setRefsOpen(false);
                   setMenuOpen((prev) => !prev);
                 }}
@@ -492,6 +496,22 @@ export function NeuralGoalCard({
                     </button>
                   )}
 
+                  {goal.status === 'active' && !goal.isBuiltin && onMoveToUpcoming && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen(false);
+                        onMoveToUpcoming(goal);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-2"
+                    >
+                      <Undo2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      Move to Upcoming
+                    </button>
+                  )}
+
                   {goal.status === 'archived' ? (
                     <button
                       type="button"
@@ -596,7 +616,8 @@ export function NeuralGoalCard({
                 type="button"
                 aria-expanded={refsOpen}
                 aria-controls={refsOpen ? refsPopoverId : undefined}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setMenuOpen(false);
                   setRefsOpen((prev) => !prev);
                 }}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
@@ -27,6 +27,7 @@ import {
   Search,
   Sparkles,
   Target,
+  Undo2,
 } from 'lucide-react';
 import { MetricWatermark } from '@/components/ui/CardWatermark';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
@@ -37,6 +38,8 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { NeuralGoalCard, type NeuralGoalCardProps } from '@/components/neuralGoals/NeuralGoalCard';
 import { NeuralGoalsHeroArtwork } from '@/components/neuralGoals/NeuralGoalsHeroArtwork';
 import { useCategories } from '@/context/CategoryContext';
+import { useNotes } from '@/context/NotesContext';
+import { RoadmapContext } from '@/context/RoadmapContext';
 import type { GoalPriority, GoalTimeline, UserCategoryRecord } from '@/types/category';
 
 type GoalTab = 'planned' | 'activated' | 'archived';
@@ -92,12 +95,15 @@ export function NeuralGoalsPage() {
     isLoading,
     syncError,
     hasPendingOps,
+    deactivateGoal,
     archiveCategory,
     restoreCategory,
     deleteGoal,
     reorderGoals,
     refreshCategories,
   } = useCategories();
+  const { notes } = useNotes();
+  const roadmapCtx = useContext(RoadmapContext);
 
   const tabParam = searchParams.get('tab');
   const activeTab: GoalTab =
@@ -110,7 +116,7 @@ export function NeuralGoalsPage() {
   const [timelineFilter, setTimelineFilter] = useState<'all' | GoalTimeline>('all');
 
   const [confirmAction, setConfirmAction] = useState<{
-    type: 'archive' | 'delete';
+    type: 'archive' | 'delete' | 'move-to-upcoming';
     goal: UserCategoryRecord;
   } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -184,6 +190,12 @@ export function NeuralGoalsPage() {
     try {
       if (confirmAction.type === 'archive') {
         await archiveCategory(confirmAction.goal.id);
+      } else if (confirmAction.type === 'move-to-upcoming') {
+        const roadmap = roadmapCtx?.getRoadmap(confirmAction.goal.slug);
+        await deactivateGoal(confirmAction.goal.id, {
+          notes,
+          roadmapSectionsCount: roadmap?.sections.length ?? 0,
+        });
       } else {
         await deleteGoal(confirmAction.goal.id);
       }
@@ -196,7 +208,7 @@ export function NeuralGoalsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="mx-auto max-w-6xl space-y-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-[calc(8rem+env(safe-area-inset-bottom))]">
       {/* Page Hero */}
       <section className="relative overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-8">
         <div
@@ -403,6 +415,10 @@ export function NeuralGoalsPage() {
                   isLast={index === filteredList.length - 1}
                   onView={(g) => navigate(`/neural-goals/${g.id}`)}
                   onEdit={(g) => navigate(`/neural-goals/${g.id}/edit`)}
+                  onMoveToUpcoming={(g) => {
+                    setActionError(null);
+                    setConfirmAction({ type: 'move-to-upcoming', goal: g });
+                  }}
                   onArchive={(g) => {
                     setActionError(null);
                     setConfirmAction({ type: 'archive', goal: g });
@@ -434,11 +450,15 @@ export function NeuralGoalsPage() {
         title={
           confirmAction?.type === 'delete'
             ? `Delete "${confirmAction.goal.name}"?`
+            : confirmAction?.type === 'move-to-upcoming'
+            ? 'Move to Upcoming?'
             : `Archive "${confirmAction?.goal.name}"?`
         }
         subtitle={
           confirmAction?.type === 'delete'
             ? 'Permanent removal of planned goal'
+            : confirmAction?.type === 'move-to-upcoming'
+            ? 'Return active category to planned Neural Goals'
             : 'Hide from active views while preserving all data'
         }
         description={
@@ -446,13 +466,29 @@ export function NeuralGoalsPage() {
             <p>
               This planned goal has no notes or learning history and will be permanently removed.
             </p>
+          ) : confirmAction?.type === 'move-to-upcoming' ? (
+            <p>
+              <strong>{confirmAction.goal.name}</strong> will return to your upcoming Neural Goals and will be removed from your active categories and sidebar. Your saved Neural References and goal preferences will be preserved.
+            </p>
           ) : (
             <p>
               Archiving hides this {confirmAction?.goal.status === 'active' ? 'category' : 'goal'} from active selectors while preserving all associated notes, roadmaps, and learning history. You can restore it anytime.
             </p>
           )
         }
-        confirmLabel={confirmAction?.type === 'delete' ? 'Delete Goal' : 'Archive'}
+        confirmLabel={
+          confirmAction?.type === 'delete'
+            ? 'Delete Goal'
+            : confirmAction?.type === 'move-to-upcoming'
+            ? 'Move to Upcoming'
+            : 'Archive'
+        }
+        confirmVariant={confirmAction?.type === 'move-to-upcoming' ? 'primary' : 'danger'}
+        icon={
+          confirmAction?.type === 'move-to-upcoming' ? (
+            <Undo2 className="h-5 w-5" aria-hidden="true" />
+          ) : undefined
+        }
         loading={actionLoading}
         errorMessage={actionError}
       />

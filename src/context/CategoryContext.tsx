@@ -27,6 +27,7 @@ import {
 import {
   activateNeuralGoalRecord,
   archiveUserCategoryRecord,
+  deactivateNeuralGoalRecord,
   deletePlannedGoalRecord,
   fetchAndSyncUserCategories,
   fetchCachedUserCategories,
@@ -36,6 +37,7 @@ import {
   restoreUserCategoryRecord,
   createNeuralGoalRecord,
   updateUserCategoryRecord,
+  type DeactivateNeuralGoalOptions,
 } from '@/lib/supabase/categoryService';
 
 export interface CategoryContextValue {
@@ -56,6 +58,7 @@ export interface CategoryContextValue {
   updateCategory: (id: string, patch: UpdateUserCategoryInput) => Promise<UserCategoryRecord>;
   updateCategoryReferences: (id: string, references: NeuralReference[]) => Promise<UserCategoryRecord>;
   activateGoal: (id: string) => Promise<UserCategoryRecord>;
+  deactivateGoal: (id: string, options?: DeactivateNeuralGoalOptions) => Promise<UserCategoryRecord>;
   archiveCategory: (id: string) => Promise<UserCategoryRecord>;
   restoreCategory: (id: string) => Promise<UserCategoryRecord>;
   deleteGoal: (id: string) => Promise<void>;
@@ -85,6 +88,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
 
   const sessionKeyRef = useRef<string>('');
   const inFlightActivationsRef = useRef<Map<string, Promise<UserCategoryRecord>>>(new Map());
+  const inFlightDeactivationsRef = useRef<Map<string, Promise<UserCategoryRecord>>>(new Map());
 
   const currentSessionKey = isAuthenticated && effectiveUserId ? effectiveUserId : '__locked__';
 
@@ -150,6 +154,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
     if (sessionKeyRef.current !== currentSessionKey) {
       sessionKeyRef.current = currentSessionKey;
       inFlightActivationsRef.current.clear();
+      inFlightDeactivationsRef.current.clear();
       if (!isAuthenticated || !effectiveUserId) {
         applyRecords([], null);
         setIsLoading(false);
@@ -219,7 +224,9 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
     (slug: string): ResolvedCategory | undefined => {
       const normalized = slug.trim().toLowerCase();
       if (!normalized) return undefined;
-      const found = records.find((r) => r.slug.toLowerCase() === normalized);
+      const found = records.find(
+        (r) => r.slug.toLowerCase() === normalized && r.status === 'active'
+      );
       return found ? toResolvedCategory(found) : undefined;
     },
     [records]
@@ -227,9 +234,13 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
 
   const resolveCategoryMeta = useCallback(
     (slug: string): ResolvedCategory => {
-      return getCategoryBySlug(slug) ?? createFallbackResolvedCategory(slug);
+      const normalized = slug.trim().toLowerCase();
+      const found = normalized
+        ? records.find((r) => r.slug.toLowerCase() === normalized)
+        : undefined;
+      return found ? toResolvedCategory(found) : createFallbackResolvedCategory(slug);
     },
-    [getCategoryBySlug]
+    [records]
   );
 
   const createGoal = useCallback(
@@ -277,6 +288,36 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
         });
 
       inFlightActivationsRef.current.set(id, promise);
+      return promise;
+    },
+    [effectiveUserId, applyRecords, broadcastChange]
+  );
+
+  const deactivateGoal = useCallback(
+    async (id: string, options?: DeactivateNeuralGoalOptions): Promise<UserCategoryRecord> => {
+      if (!effectiveUserId) throw new Error('Authentication required.');
+      const existingFlight = inFlightDeactivationsRef.current.get(id);
+      if (existingFlight) return existingFlight;
+
+      const promise = deactivateNeuralGoalRecord(
+        effectiveUserId,
+        id,
+        recordsRef.current,
+        options
+      )
+        .then((deactivated) => {
+          applyRecords(
+            recordsRef.current.map((r) => (r.id === id ? deactivated : r)),
+            effectiveUserId
+          );
+          broadcastChange();
+          return deactivated;
+        })
+        .finally(() => {
+          inFlightDeactivationsRef.current.delete(id);
+        });
+
+      inFlightDeactivationsRef.current.set(id, promise);
       return promise;
     },
     [effectiveUserId, applyRecords, broadcastChange]
@@ -377,6 +418,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
       updateCategory,
       updateCategoryReferences,
       activateGoal,
+      deactivateGoal,
       archiveCategory,
       restoreCategory,
       deleteGoal,
@@ -401,6 +443,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
       updateCategory,
       updateCategoryReferences,
       activateGoal,
+      deactivateGoal,
       archiveCategory,
       restoreCategory,
       deleteGoal,
@@ -448,6 +491,9 @@ export function useCategories(): CategoryContextValue {
       throw new Error('CategoryProvider is required.');
     },
     activateGoal: async () => {
+      throw new Error('CategoryProvider is required.');
+    },
+    deactivateGoal: async () => {
       throw new Error('CategoryProvider is required.');
     },
     archiveCategory: async () => {
