@@ -92,7 +92,6 @@ export function NeuralGoalsPage() {
     isLoading,
     syncError,
     hasPendingOps,
-    activateGoal,
     archiveCategory,
     restoreCategory,
     deleteGoal,
@@ -109,10 +108,6 @@ export function NeuralGoalsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | GoalPriority>('all');
   const [timelineFilter, setTimelineFilter] = useState<'all' | GoalTimeline>('all');
-
-  const [activatingGoal, setActivatingGoal] = useState<UserCategoryRecord | null>(null);
-  const [activationLoading, setActivationLoading] = useState(false);
-  const [activationError, setActivationError] = useState<string | null>(null);
 
   const [confirmAction, setConfirmAction] = useState<{
     type: 'archive' | 'delete';
@@ -180,23 +175,6 @@ export function NeuralGoalsPage() {
     if (idx === -1 || targetIdx < 0 || targetIdx >= plannedGoals.length) return;
     const reordered = arrayMove(plannedGoals, idx, targetIdx);
     void reorderGoals(reordered.map((g) => g.id));
-  };
-
-  const handleConfirmActivation = async () => {
-    if (!activatingGoal || activationLoading) return;
-    setActivationLoading(true);
-    setActivationError(null);
-    try {
-      const activated = await activateGoal(activatingGoal.id);
-      setActivatingGoal(null);
-      navigate(`/categories/${activated.slug}`);
-    } catch (err) {
-      setActivationError(
-        err instanceof Error ? err.message : 'Unable to activate this Neural Goal.'
-      );
-    } finally {
-      setActivationLoading(false);
-    }
   };
 
   const handleConfirmLifecycleAction = async () => {
@@ -423,11 +401,8 @@ export function NeuralGoalsPage() {
                   canReorder={isCustomOrderActive}
                   isFirst={index === 0}
                   isLast={index === filteredList.length - 1}
+                  onView={(g) => navigate(`/neural-goals/${g.id}`)}
                   onEdit={(g) => navigate(`/neural-goals/${g.id}/edit`)}
-                  onStartLearning={(g) => {
-                    setActivationError(null);
-                    setActivatingGoal(g);
-                  }}
                   onArchive={(g) => {
                     setActionError(null);
                     setConfirmAction({ type: 'archive', goal: g });
@@ -445,38 +420,6 @@ export function NeuralGoalsPage() {
           </SortableContext>
         </DndContext>
       )}
-
-      {/* Start Learning Activation Confirmation */}
-      <NeuralConfirmDialog
-        open={Boolean(activatingGoal)}
-        onClose={() => {
-          if (!activationLoading) {
-            setActivatingGoal(null);
-            setActivationError(null);
-          }
-        }}
-        onConfirm={handleConfirmActivation}
-        title={`Start Learning ${activatingGoal?.name ?? ''}?`}
-        subtitle="Promote Neural Goal to Active Category"
-        description={
-          <div className="space-y-2">
-            <p>
-              <strong>{activatingGoal?.name}</strong> will be promoted from your planned pipeline into an active learning category at{' '}
-              <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">
-                /categories/{activatingGoal?.slug}
-              </code>.
-            </p>
-            <p className="text-xs text-muted">
-              Its identity, icon, accent color, and Neural References will be preserved. No placeholder notes or synthetic progress will be created.
-            </p>
-          </div>
-        }
-        confirmLabel="Start Learning"
-        confirmVariant="primary"
-        loading={activationLoading}
-        errorMessage={activationError}
-        icon={<Rocket className="h-5 w-5" aria-hidden="true" />}
-      />
 
       {/* Archive / Delete Confirmation */}
       <NeuralConfirmDialog

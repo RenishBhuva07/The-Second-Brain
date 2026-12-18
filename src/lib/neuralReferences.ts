@@ -130,6 +130,15 @@ export function validateNeuralReference(
   return { valid: true, title, url: urlResult.normalizedUrl };
 }
 
+export function extractReferenceDomain(url: string): string {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
 export function inferReferenceResourceType(url: string): {
   type: ReferenceResourceType;
   label: string;
@@ -175,7 +184,18 @@ export function inferReferenceResourceType(url: string): {
     host.includes('pluralsight.com') ||
     host.includes('khanacademy.org') ||
     host.includes('freecodecamp.org') ||
-    host.includes('deeplearning.ai')
+    host.includes('deeplearning.ai') ||
+    host.includes('codecademy.com') ||
+    host.includes('scrimba.com') ||
+    host.includes('ocw.mit.edu') ||
+    host.includes('duolingo.com') ||
+    host.includes('babbel.com') ||
+    host.includes('busuu.com') ||
+    host.includes('italki.com') ||
+    host.includes('memrise.com') ||
+    host.includes('lingq.com') ||
+    host.includes('wanikani.com') ||
+    host.includes('ankiweb.net')
   ) {
     return { type: 'course', label: 'Course', icon: GraduationCap };
   }
@@ -189,6 +209,10 @@ export function inferReferenceResourceType(url: string): {
     host.includes('postgresql.org') ||
     host.includes('kubernetes.io') ||
     host.includes('python.org') ||
+    host.includes('spanishdict.com') ||
+    host.includes('jisho.org') ||
+    host.includes('forvo.com') ||
+    host.includes('wikipedia.org') ||
     pathname.includes('/docs')
   ) {
     return { type: 'docs', label: 'Documentation', icon: BookOpen };
@@ -199,7 +223,10 @@ export function inferReferenceResourceType(url: string): {
     host.includes('dev.to') ||
     host.includes('substack.com') ||
     host.includes('hashnode.dev') ||
-    host.includes('martinfowler.com')
+    host.includes('martinfowler.com') ||
+    host.includes('arxiv.org') ||
+    host.includes('baeldung.com') ||
+    host.includes('realpython.com')
   ) {
     return { type: 'article', label: 'Article', icon: FileText };
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Archive,
   ArrowDown,
@@ -9,11 +9,11 @@ import {
   Calendar,
   Compass,
   ExternalLink,
+  Eye,
   GripVertical,
   Link2,
   MoreVertical,
   Pencil,
-  Rocket,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -74,8 +74,8 @@ export interface NeuralGoalCardProps {
   canReorder?: boolean;
   isFirst?: boolean;
   isLast?: boolean;
+  onView?: (goal: UserCategoryRecord) => void;
   onEdit: (goal: UserCategoryRecord) => void;
-  onStartLearning: (goal: UserCategoryRecord) => void;
   onArchive: (goal: UserCategoryRecord) => void;
   onRestore: (goal: UserCategoryRecord) => void;
   onDelete: (goal: UserCategoryRecord) => void;
@@ -179,8 +179,8 @@ export function NeuralGoalCard({
   canReorder = false,
   isFirst = false,
   isLast = false,
+  onView,
   onEdit,
-  onStartLearning,
   onArchive,
   onRestore,
   onDelete,
@@ -190,6 +190,7 @@ export function NeuralGoalCard({
   dragHandleListeners,
   isDragging = false,
 }: NeuralGoalCardProps) {
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [refsOpen, setRefsOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -305,10 +306,32 @@ export function NeuralGoalCard({
   const priorityBadge = PRIORITY_BADGE_CONFIG[goal.priority];
   const statusBadge = STATUS_BADGE_CONFIG[goal.status];
   const formattedTargetDate = formatTargetDate(goal.targetStartAt);
+  const isPlanned = goal.status === 'planned';
+  const detailPath = `/neural-goals/${goal.id}`;
+
+  const handleNavigateDetail = () => {
+    if (onView) {
+      onView(goal);
+    } else {
+      navigate(detailPath);
+    }
+  };
+
+  const handleCardBodyClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (!isPlanned) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, [role="menu"], [role="menuitem"]')) {
+      return;
+    }
+    handleNavigateDetail();
+  };
 
   return (
     <article
+      onClick={handleCardBodyClick}
       className={`group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface p-6 shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lift ${
+        isPlanned ? 'cursor-pointer' : ''
+      } ${
         isDragging ? 'z-20 scale-[1.01] opacity-90 shadow-lift ring-2 ring-accent/40' : ''
       }`}
     >
@@ -395,6 +418,25 @@ export function NeuralGoalCard({
                       }}
                       className="z-[95] w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lift"
                     >
+                  {!goal.isBuiltin && (
+                    <Link
+                      to={detailPath}
+                      role="menuitem"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen(false);
+                        if (onView) {
+                          e.preventDefault();
+                          onView(goal);
+                        }
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-ink transition hover:bg-surface-2"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      View Goal
+                    </Link>
+                  )}
+
                   {goal.isBuiltin ? (
                     <Link
                       to={`/categories/${goal.slug}?tab=references`}
@@ -417,21 +459,6 @@ export function NeuralGoalCard({
                     >
                       <Pencil className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                       Edit {goal.status === 'planned' ? 'Goal' : 'Metadata'}
-                    </button>
-                  )}
-
-                  {goal.status === 'planned' && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onStartLearning(goal);
-                      }}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-emerald-600 transition hover:bg-surface-2 dark:text-emerald-400"
-                    >
-                      <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-                      Start Learning
                     </button>
                   )}
 
@@ -521,7 +548,22 @@ export function NeuralGoalCard({
 
         {/* Title */}
         <h2 className="mt-4 text-lg font-semibold text-ink transition-colors group-hover:text-accent">
-          {goal.name}
+          {isPlanned ? (
+            <Link
+              to={detailPath}
+              onClick={(e) => {
+                if (onView) {
+                  e.preventDefault();
+                  onView(goal);
+                }
+              }}
+              className="focus-visible:outline-none focus-visible:underline"
+            >
+              {goal.name}
+            </Link>
+          ) : (
+            goal.name
+          )}
         </h2>
 
         {/* Metadata Pills (omitted for built-in core categories to avoid fabricated priority/timeline) */}
@@ -545,25 +587,33 @@ export function NeuralGoalCard({
           </div>
         )}
 
-        {/* Compact References Popover Trigger */}
-        {goal.references.length > 0 && (
+        {/* Compact References Popover Trigger / Count */}
+        {(goal.references.length > 0 || isPlanned) && (
           <div className="relative mt-3">
-            <button
-              ref={refsTriggerRef}
-              type="button"
-              aria-expanded={refsOpen}
-              aria-controls={refsOpen ? refsPopoverId : undefined}
-              onClick={() => {
-                setMenuOpen(false);
-                setRefsOpen((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-accent/40 hover:text-accent"
-            >
-              <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
-              <span>
-                {goal.references.length} {goal.references.length === 1 ? 'Reference' : 'References'}
+            {goal.references.length > 0 ? (
+              <button
+                ref={refsTriggerRef}
+                type="button"
+                aria-expanded={refsOpen}
+                aria-controls={refsOpen ? refsPopoverId : undefined}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setRefsOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-accent/40 hover:text-accent"
+              >
+                <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
+                <span>
+                  {goal.references.length}{' '}
+                  {goal.references.length === 1 ? 'Reference' : 'References'}
+                </span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line bg-surface-2/40 px-2.5 py-1 text-[11px] font-medium text-muted">
+                <Link2 className="h-3 w-3 text-muted/80" aria-hidden="true" />
+                <span>0 References</span>
               </span>
-            </button>
+            )}
 
             {refsOpen &&
               (() => {
@@ -618,11 +668,11 @@ export function NeuralGoalCard({
           <NeuralActionButton
             variant="primary"
             presentation="full"
-            onClick={() => onStartLearning(goal)}
-            icon={<Rocket className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={handleNavigateDetail}
+            icon={<Compass className="h-3.5 w-3.5" aria-hidden="true" />}
             className="w-full justify-center"
           >
-            Start Learning
+            Explore Goal
           </NeuralActionButton>
         ) : goal.status === 'active' ? (
           <Link

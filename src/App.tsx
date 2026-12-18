@@ -29,6 +29,9 @@ const NeuralGoalsPage = lazy(() =>
 const NeuralGoalCreatePage = lazy(() =>
   import("@/pages/NeuralGoalCreatePage").then((m) => ({ default: m.NeuralGoalCreatePage })),
 );
+const NeuralGoalDetailPage = lazy(() =>
+  import("@/pages/NeuralGoalDetailPage").then((m) => ({ default: m.NeuralGoalDetailPage })),
+);
 const NeuralGoalEditPage = lazy(() =>
   import("@/pages/NeuralGoalEditPage").then((m) => ({ default: m.NeuralGoalEditPage })),
 );
@@ -140,6 +143,14 @@ export default function App() {
                           element={
                             <Suspense fallback={<PageFallback />}>
                               <NeuralGoalCreatePage />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path="/neural-goals/:id"
+                          element={
+                            <Suspense fallback={<PageFallback />}>
+                              <NeuralGoalDetailPage />
                             </Suspense>
                           }
                         />

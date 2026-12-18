@@ -19,6 +19,7 @@ import {
   validateCategorySlug,
 } from '../src/lib/categoryRegistry.ts';
 import {
+  extractReferenceDomain,
   inferReferenceResourceType,
   sanitizeNeuralReferences,
   validateAndNormalizeReferenceUrl,
@@ -414,4 +415,114 @@ test('9. NeuralGoalCard portals action menu and references popover above card 3D
   assert.match(cardSource, /refsTriggerRef\.current\?\.focus\(\)/);
   assert.match(cardSource, /pointerdown/);
   assert.match(cardSource, /if \(isDragging\)/);
+});
+
+test('10. Upcoming NeuralGoalCard redesign: Explore Goal CTA, card navigation, View Goal menu, and no direct Start Learning', () => {
+  const cardSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/components/neuralGoals/NeuralGoalCard.tsx'),
+    'utf8'
+  );
+
+  // Upcoming cards navigate to /neural-goals/:id on body click while ignoring interactive controls
+  assert.match(cardSource, /const detailPath = `\/neural-goals\/\$\{goal\.id\}`/);
+  assert.match(cardSource, /target\.closest\('button, a, \[role="menu"\], \[role="menuitem"\]'\)/);
+
+  // Primary CTA on Upcoming cards is Explore Goal (not Start Learning)
+  assert.match(cardSource, /Explore Goal/);
+  assert.doesNotMatch(cardSource, /Start Learning/);
+
+  // Three-dot menu includes View Goal and retains Edit, Archive, Delete
+  assert.match(cardSource, /View Goal/);
+  assert.match(cardSource, /Archive/);
+  assert.match(cardSource, /Delete Goal/);
+
+  // Saved references count is displayed even when zero on planned cards
+  assert.match(cardSource, /0 References/);
+
+  // Preserves activated and archived footer actions
+  assert.match(cardSource, /Open Category/);
+  assert.match(cardSource, /Restore/);
+});
+
+test('11. Dedicated detail route, sidebar active state, invalid/archived goal handling, and activation lifecycle', () => {
+  const appSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/App.tsx'),
+    'utf8'
+  );
+  const sidebarSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/components/layout/Sidebar.tsx'),
+    'utf8'
+  );
+  const detailSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/pages/NeuralGoalDetailPage.tsx'),
+    'utf8'
+  );
+
+  // Lazy-loaded detail route registered alongside existing routes
+  assert.match(appSource, /NeuralGoalDetailPage/);
+  assert.match(appSource, /path="\/neural-goals"/);
+  assert.match(appSource, /path="\/neural-goals\/new"/);
+  assert.match(appSource, /path="\/neural-goals\/:id"/);
+  assert.match(appSource, /path="\/neural-goals\/:id\/edit"/);
+
+  // Sidebar Neural Goals NavItem stays active on nested routes (no `end` prop)
+  assert.match(sidebarSource, /to="\/neural-goals"\s+icon=\{Telescope\}/);
+  assert.doesNotMatch(sidebarSource, /to="\/neural-goals"\s+end/);
+
+  // Detail page handles invalid IDs, built-in categories, archived restrictions, and duplicate activation guard
+  assert.match(detailSource, /Neural Goal not found/);
+  assert.match(detailSource, /Built-in Learning Category/);
+  assert.match(detailSource, /This goal is currently archived and cannot be activated directly/);
+  assert.match(detailSource, /if \(!isPlanned \|\| activationLoading\) return/);
+  assert.match(detailSource, /updateCategoryReferences\(goal\.id, nextRefs\)/);
+  assert.match(detailSource, /activateGoal\(goal\.id\)/);
+  assert.match(detailSource, /navigate\(`\/categories\/\$\{activated\.slug\}`\)/);
+  assert.match(detailSource, /<NeuralReferencesEditor/);
+  assert.match(detailSource, /<NeuralConfirmDialog/);
+  assert.match(detailSource, /pb-\[calc\(7rem\+env\(safe-area-inset-bottom\)\)\]/);
+});
+
+test('12. Reference domain extraction, language learning resource inference, and offline multi-tab sync', async () => {
+  assert.equal(extractReferenceDomain('https://www.duolingo.com/learn'), 'duolingo.com');
+  assert.equal(extractReferenceDomain('https://react.dev/learn'), 'react.dev');
+  assert.equal(extractReferenceDomain('not-a-url'), '');
+
+  assert.equal(inferReferenceResourceType('https://www.duolingo.com/course/ja/en').type, 'course');
+  assert.equal(inferReferenceResourceType('https://jisho.org/word/猫').type, 'docs');
+  assert.equal(inferReferenceResourceType('https://arxiv.org/abs/1706.03762').type, 'article');
+  assert.equal(inferReferenceResourceType('https://roadmap.sh/postgresql').type, 'roadmap');
+
+  // Offline / memory IndexedDB persistence preserves references across updates and activation
+  const db = createMemoryNotesDb();
+  const builtins = buildBuiltinCategoryRecords(TEST_USER_ID);
+  const goal = await createNeuralGoalRecord(
+    TEST_USER_ID,
+    { name: 'Japanese N3', accentColor: '#0D9488', priority: 'high', learningTimeline: 'next' },
+    builtins
+  );
+  const refs: NeuralReference[] = [
+    { id: 'ref-jp-1', title: 'Jisho Dictionary', url: 'https://jisho.org/' },
+    { id: 'ref-jp-2', title: 'WaniKani', url: 'https://www.wanikani.com/' },
+  ];
+  const updated = await updateUserCategoryRecord(
+    TEST_USER_ID,
+    goal.id,
+    { references: refs },
+    [...builtins, goal]
+  );
+  await db.replaceUserCategories(TEST_USER_ID, [...builtins, updated]);
+  const stored = (await db.getAllUserCategories(TEST_USER_ID)).find((r) => r.id === goal.id);
+  assert.equal(stored?.references.length, 2);
+
+  const activated = await activateNeuralGoalRecord(TEST_USER_ID, goal.id, [...builtins, updated]);
+  assert.equal(activated.status, 'active');
+  assert.deepEqual(activated.references, refs);
+
+  // Verify CategoryContext retains BroadcastChannel multi-tab sync
+  const contextSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../src/context/CategoryContext.tsx'),
+    'utf8'
+  );
+  assert.match(contextSource, /BroadcastChannel/);
+  assert.match(contextSource, /second-brain\.categories/);
 });

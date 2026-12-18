@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   DndContext,
   KeyboardSensor,
@@ -33,6 +33,7 @@ import {
   MAX_REFERENCES_PER_CATEGORY,
   MAX_REFERENCE_TITLE_LENGTH,
   MAX_REFERENCE_URL_LENGTH,
+  extractReferenceDomain,
   inferReferenceResourceType,
   validateNeuralReference,
 } from '@/lib/neuralReferences';
@@ -81,6 +82,7 @@ function SortableReferenceRow({
   };
 
   const { icon: ResourceIcon, label: resourceLabel } = inferReferenceResourceType(reference.url);
+  const domain = extractReferenceDomain(reference.url);
 
   if (isEditing) {
     return (
@@ -179,8 +181,16 @@ function SortableReferenceRow({
         </span>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-ink">{reference.title}</p>
-          <p className="truncate font-mono text-[11px] text-muted">{reference.url}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate text-xs font-semibold text-ink">{reference.title}</p>
+            <span className="inline-flex shrink-0 items-center rounded-md border border-line bg-surface-2/80 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+              {resourceLabel}
+            </span>
+          </div>
+          <p className="truncate font-mono text-[11px] text-muted">
+            {domain ? `${domain} · ` : ''}
+            {reference.url}
+          </p>
         </div>
       </div>
 
@@ -256,6 +266,7 @@ export function NeuralReferencesEditor({
   const [draftUrl, setDraftUrl] = useState('');
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -329,6 +340,7 @@ export function NeuralReferencesEditor({
       <div className="rounded-xl border border-line bg-surface-2/40 p-3 space-y-2.5">
         <div className="grid gap-2 sm:grid-cols-[1fr_1.3fr_auto]">
           <input
+            ref={titleInputRef}
             type="text"
             value={draftTitle}
             onChange={(e) => {
@@ -385,9 +397,21 @@ export function NeuralReferencesEditor({
 
       {/* Reference List */}
       {references.length === 0 ? (
-        <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-line bg-surface/50 px-3.5 py-3 text-xs text-muted">
-          <Link2 className="h-4 w-4 shrink-0 text-muted/70" aria-hidden="true" />
-          <span>{emptyMessage}</span>
+        <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-line bg-surface/50 px-4 py-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5 text-xs text-muted">
+            <Link2 className="h-4 w-4 shrink-0 text-muted/70" aria-hidden="true" />
+            <span>{emptyMessage}</span>
+          </div>
+          <NeuralActionButton
+            type="button"
+            variant="neutral"
+            presentation="full"
+            onClick={() => titleInputRef.current?.focus()}
+            icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            className="shrink-0"
+          >
+            Add Reference
+          </NeuralActionButton>
         </div>
       ) : (
         <DndContext
