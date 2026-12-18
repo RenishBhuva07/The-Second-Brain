@@ -796,6 +796,36 @@ export type Database = {
         }
         Returns: Json
       }
+      deactivate_neural_goal: {
+        Args: { p_category_id: string }
+        Returns: {
+          accent_color: string
+          activated_at: string | null
+          archived_at: string | null
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          learning_timeline: string
+          name: string
+          order_index: number
+          priority: string
+          reference_links: NonNullable<Json>
+          slug: string
+          status: string
+          subcategories: string[]
+          target_start_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_categories"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       delete_note_learning_state: { Args: { p_note_id: string }; Returns: Json }
       delete_study_revision: { Args: { p_id: string }; Returns: boolean }
       get_note_version_history: {
