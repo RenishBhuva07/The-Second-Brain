@@ -16,7 +16,6 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SecuritySettingsSection } from '@/components/settings/SecuritySettingsSection';
 import { DataMigrationSection } from '@/components/settings/DataMigrationSection';
 import { SettingCard } from '@/components/settings/SettingCard';
-import { libraryTopics } from '@/lib/contentRegistry';
 import { isPhase5MigrationCompleted } from '@/lib/supabase/personalDataService';
 import {
   CODE_SIZE_OPTIONS,
@@ -56,17 +55,30 @@ const SCHEME_META: Record<ColorScheme, { name: string; description: string; swat
 };
 
 export function SettingsPage() {
-  const { notes, restoreNote } = useNotes();
+  const {
+    notes,
+    deletedBuiltinNotes,
+    loading: notesLoading,
+    hasAuthoritativeLoad,
+    hasDeletedNotesLoad,
+    loadError: notesLoadError,
+    deletedNotesError,
+    restoreNote,
+  } = useNotes();
   const { settings, updateSettings } = useSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
 
+  // Only show built-in notes that have authoritative persisted deletion status.
+  // Never infer deletion from missing slugs during loading, offline, or RLS denial.
   const hiddenBuiltinTopics = useMemo(() => {
-    const currentSlugs = new Set(notes.map((n) => n.meta.slug));
-    return libraryTopics.filter((bt) => !currentSlugs.has(bt.meta.slug));
-  }, [notes]);
+    if (!hasAuthoritativeLoad || !hasDeletedNotesLoad || notesLoading || notesLoadError || deletedNotesError) {
+      return [];
+    }
+    return deletedBuiltinNotes;
+  }, [hasAuthoritativeLoad, hasDeletedNotesLoad, notesLoading, notesLoadError, deletedNotesError, deletedBuiltinNotes]);
 
   const libraryStats = useMemo(() => {
     let builtinCount = 0;
@@ -375,12 +387,13 @@ export function SettingsPage() {
                         </span>
                         <button
                           type="button"
+                          disabled={!hasAuthoritativeLoad || !hasDeletedNotesLoad || notesLoading || Boolean(notesLoadError || deletedNotesError)}
                           onClick={async () => {
                             await restoreNote(topic.id);
                             setRestoreNotice(`Restored "${topic.meta.title}" to your library.`);
                             setTimeout(() => setRestoreNotice(null), 3500);
                           }}
-                          className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/20 transition"
+                          className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50 transition"
                         >
                           <RotateCcw className="h-3 w-3" />
                           Restore

@@ -53,14 +53,54 @@ export function isSupabaseConfigured(): boolean {
   }
 }
 
-const REMEMBER_DEVICE_STORAGE_KEY = 'notely_remember_device';
+export const REMEMBER_DEVICE_STORAGE_KEY = 'second-brain.remember-device';
+export const LEGACY_REMEMBER_DEVICE_STORAGE_KEY = 'notely_remember_device';
 
-function isRememberDeviceEnabled(): boolean {
+/**
+ * Authoritative Remember This Device reader.
+ * Migrates legacy `notely_remember_device` into `second-brain.remember-device`.
+ * If both keys exist with conflicting values, prefers `'false'` (fail-safe: never
+ * inadvertently increases persistence).
+ */
+export function isRememberDeviceEnabled(): boolean {
   if (typeof window === 'undefined') return true;
   try {
-    return window.localStorage.getItem(REMEMBER_DEVICE_STORAGE_KEY) !== 'false';
+    const primary = window.localStorage.getItem(REMEMBER_DEVICE_STORAGE_KEY);
+    const legacy = window.localStorage.getItem(LEGACY_REMEMBER_DEVICE_STORAGE_KEY);
+
+    if (primary !== null && legacy !== null) {
+      const resolved = primary === 'false' || legacy === 'false' ? false : true;
+      if (String(resolved) !== primary) {
+        window.localStorage.setItem(REMEMBER_DEVICE_STORAGE_KEY, String(resolved));
+      }
+      window.localStorage.removeItem(LEGACY_REMEMBER_DEVICE_STORAGE_KEY);
+      return resolved;
+    }
+
+    if (primary !== null) {
+      return primary !== 'false';
+    }
+
+    if (legacy !== null) {
+      const resolved = legacy !== 'false';
+      window.localStorage.setItem(REMEMBER_DEVICE_STORAGE_KEY, String(resolved));
+      window.localStorage.removeItem(LEGACY_REMEMBER_DEVICE_STORAGE_KEY);
+      return resolved;
+    }
+
+    return true;
   } catch {
     return true;
+  }
+}
+
+export function setRememberDevicePreference(remember: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(REMEMBER_DEVICE_STORAGE_KEY, String(remember));
+    window.localStorage.removeItem(LEGACY_REMEMBER_DEVICE_STORAGE_KEY);
+  } catch {
+    // Storage unavailable
   }
 }
 

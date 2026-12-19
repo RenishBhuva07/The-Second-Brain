@@ -9,7 +9,12 @@ import type { INoteRepository } from './INoteRepository.ts';
 import { LocalNoteRepository } from './LocalNoteRepository.ts';
 import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
 import { SupabasePersonalNoteRepository } from './SupabasePersonalNoteRepository.ts';
-import { isPhase5MigrationCompleted, isRemoteNotePersistenceEnabled } from '../lib/supabase/personalDataService.ts';
+import {
+  isPotentialAuthOrRlsError,
+  isPhase5MigrationCompleted,
+  isRemoteNotePersistenceEnabled,
+  isSyncSessionRevoked,
+} from '../lib/supabase/personalDataService.ts';
 
 const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));
 
@@ -50,10 +55,17 @@ export class CompositeNoteRepository implements INoteRepository {
   }
 
   async getAllNotes(): Promise<Note[]> {
+    if (isSyncSessionRevoked()) {
+      throw new Error('Unauthorized: Session has been revoked.');
+    }
+
     if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
       try {
         return await this.remotePersonalRepo.getAllNotes();
       } catch (err) {
+        if (isSyncSessionRevoked() || isPotentialAuthOrRlsError(err) || (err instanceof Error && err.message.toLowerCase().includes('unauthorized'))) {
+          throw err;
+        }
         console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
         if (isPhase5MigrationCompleted() && isRemoteNotePersistenceEnabled()) {
           const cachedNotes = await this.localRepo.getAllNotes();
@@ -327,6 +339,20 @@ export class CompositeNoteRepository implements INoteRepository {
 
   async getTombstones() {
     return this.localRepo.getAllTombstones();
+  }
+
+  async getDeletedBuiltinNotes(): Promise<Note[]> {
+    if (isSyncSessionRevoked()) {
+      return [];
+    }
+    if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
+      return this.remotePersonalRepo.getDeletedBuiltinNotes();
+    }
+    const tombstones = await this.localRepo.getAllTombstones();
+    const tombIds = new Set(tombstones.map((t) => t.id));
+    const tombSlugs = new Set(tombstones.map((t) => t.slug));
+    const canonical = await this.canonicalRepo.getAllNotes();
+    return canonical.filter((n) => tombIds.has(n.id) || tombSlugs.has(n.meta.slug));
   }
 
   async getNoteVersions(idOrSlug: string): Promise<any[]> {

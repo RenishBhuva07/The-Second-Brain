@@ -691,3 +691,141 @@ export async function revokeSession(scope: 'local' | 'others' | 'global' = 'loca
 
   return { success: true, message: data.message };
 }
+
+export type ServerSessionVerificationStatus =
+  | 'authorized'
+  | 'expired'
+  | 'revoked'
+  | 'unauthorized_owner'
+  | 'recovery_required'
+  | 'security_locked'
+  | 'invalid'
+  | 'unauthenticated'
+  | 'unavailable';
+
+export interface VerifySessionResult {
+  valid: boolean;
+  status: ServerSessionVerificationStatus;
+  code?: string;
+  error?: string;
+  globalRevoked?: boolean;
+  sessionId?: string;
+}
+
+/**
+ * Verifies the active session against `auth-gate` (`verify-session` action).
+ * Read-only on the server: validates JWT, owner identity, `auth.sessions`,
+ * `owner_authorized_sessions`, and `owner_security_config`.
+ */
+export async function verifySession(accessToken?: string | null): Promise<VerifySessionResult> {
+  let token = accessToken ?? null;
+  if (!token) {
+    const { data: { session: activeSession } } = await supabase.auth.getSession();
+    token = activeSession?.access_token ?? null;
+  }
+
+  if (!token) {
+    return {
+      valid: false,
+      status: 'unauthenticated',
+      code: 'UNAUTHORIZED',
+      error: 'No active session token available.',
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.functions.invoke('auth-gate', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { action: 'verify-session' },
+    });
+
+    if (!error && data && data.success && data.valid) {
+      return {
+        valid: true,
+        status: 'authorized',
+        sessionId: typeof data.session_id === 'string' ? data.session_id : undefined,
+      };
+    }
+
+    const parsed = await extractEdgeFunctionError(error, data, 'Session verification failed');
+    const rawStatus =
+      typeof parsed.payload.status === 'string' ? parsed.payload.status : undefined;
+    const code = parsed.code;
+
+    if (
+      code === 'SESSION_REVOKED' ||
+      rawStatus === 'revoked'
+    ) {
+      return {
+        valid: false,
+        status: 'revoked',
+        code: 'SESSION_REVOKED',
+        error: parsed.message,
+        globalRevoked: Boolean(parsed.payload.global_revoked),
+      };
+    }
+
+    if (code === 'TOKEN_EXPIRED' || rawStatus === 'expired') {
+      return {
+        valid: false,
+        status: 'expired',
+        code: 'TOKEN_EXPIRED',
+        error: parsed.message,
+      };
+    }
+
+    if (code === 'OWNER_AUTH_FAILED' || rawStatus === 'unauthorized_owner') {
+      return {
+        valid: false,
+        status: 'unauthorized_owner',
+        code: 'OWNER_AUTH_FAILED',
+        error: parsed.message,
+      };
+    }
+
+    if (
+      code === 'PIN_NOT_CONFIGURED' ||
+      code === 'RECOVERY_IN_PROGRESS' ||
+      rawStatus === 'recovery_required'
+    ) {
+      return {
+        valid: false,
+        status: 'recovery_required',
+        code,
+        error: parsed.message,
+      };
+    }
+
+    if (code === 'SECURITY_LOCKED' || rawStatus === 'security_locked') {
+      return {
+        valid: false,
+        status: 'security_locked',
+        code: 'SECURITY_LOCKED',
+        error: parsed.message,
+      };
+    }
+
+    if (code === 'INVALID_TOKEN' || code === 'UNAUTHORIZED' || rawStatus === 'invalid') {
+      return {
+        valid: false,
+        status: 'invalid',
+        code: code ?? 'INVALID_TOKEN',
+        error: parsed.message,
+      };
+    }
+
+    return {
+      valid: false,
+      status: 'unavailable',
+      code: code ?? 'VERIFICATION_UNAVAILABLE',
+      error: parsed.message,
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      status: 'unavailable',
+      code: 'VERIFICATION_UNAVAILABLE',
+      error: err instanceof Error ? err.message : 'Network error during session verification',
+    };
+  }
+}

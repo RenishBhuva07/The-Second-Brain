@@ -23,10 +23,16 @@ import { buildBacklinksIndex } from '../lib/neuralLinks.ts';
 import { normalizePracticeProblems } from '../lib/neuralChallenges.ts';
 import { resolveSubcategoryPatch } from '../lib/classification.ts';
 import { AuthContext } from './AuthContext.tsx';
+import { getCurrentSyncSession, isSyncSessionRevoked } from '../lib/supabase/personalDataService.ts';
 
 export interface NotesContextValue {
   notes: Note[];
+  deletedBuiltinNotes: Note[];
   loading: boolean;
+  hasAuthoritativeLoad: boolean;
+  hasDeletedNotesLoad: boolean;
+  loadError: string | null;
+  deletedNotesError: string | null;
   getNoteBySlug: (slug: string) => Note | undefined;
   getNoteById: (id: string) => Note | undefined;
   getNotesForCategory: (categorySlug: string) => Note[];
@@ -60,7 +66,12 @@ export function NotesProvider({
 
   // In authenticated mode, notes remain empty until authenticated to prevent private content leaks
   const [notes, setNotes] = useState<Note[]>(() => (isAuthenticated ? [...libraryTopics] : []));
+  const [deletedBuiltinNotes, setDeletedBuiltinNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasAuthoritativeLoad, setHasAuthoritativeLoad] = useState(false);
+  const [hasDeletedNotesLoad, setHasDeletedNotesLoad] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [deletedNotesError, setDeletedNotesError] = useState<string | null>(null);
 
   // Keep repository aware of current authenticated user id
   useEffect(() => {
@@ -80,17 +91,73 @@ export function NotesProvider({
   }, [notes]);
 
   const refreshNotes = useCallback(async () => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || isSyncSessionRevoked()) {
+      if (repository instanceof SupabasePersonalNoteRepository) {
+        repository.invalidateCache();
+      } else if (repository instanceof CompositeNoteRepository) {
+        repository.getRemotePersonalRepo()?.invalidateCache();
+      }
       setNotes([]);
+      setDeletedBuiltinNotes([]);
+      setHasAuthoritativeLoad(false);
+      setHasDeletedNotesLoad(false);
+      setLoadError(null);
+      setDeletedNotesError(null);
       setLoading(false);
       return;
     }
 
+    const epochAtStart = getCurrentSyncSession().epoch;
+    setLoading(true);
+    setLoadError(null);
+
     try {
       const all = await repository.getAllNotes();
+      if (getCurrentSyncSession().epoch !== epochAtStart) {
+        return;
+      }
+
+      let deletedBuiltins: Note[] = [];
+      let deletedLoadOk = true;
+      let deletedErrMsg: string | null = null;
+      const repoWithDeleted = repository as INoteRepository & {
+        getDeletedBuiltinNotes?: () => Promise<Note[]>;
+      };
+      if (typeof repoWithDeleted.getDeletedBuiltinNotes === 'function') {
+        try {
+          deletedBuiltins = await repoWithDeleted.getDeletedBuiltinNotes();
+        } catch (delErr) {
+          deletedLoadOk = false;
+          deletedErrMsg = delErr instanceof Error ? delErr.message : 'Failed to load deleted built-in notes';
+        }
+        if (getCurrentSyncSession().epoch !== epochAtStart) {
+          return;
+        }
+      }
+
       setNotes(all);
+      setHasAuthoritativeLoad(true);
+      setLoadError(null);
+      if (deletedLoadOk) {
+        setDeletedBuiltinNotes(deletedBuiltins);
+        setHasDeletedNotesLoad(true);
+        setDeletedNotesError(null);
+      } else {
+        setHasDeletedNotesLoad(false);
+        setDeletedNotesError(deletedErrMsg);
+      }
     } catch (err) {
+      if (getCurrentSyncSession().epoch !== epochAtStart) {
+        return;
+      }
       console.error('Failed to load notes from repository:', err);
+      setHasAuthoritativeLoad(false);
+      setHasDeletedNotesLoad(false);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load notes');
+      if (isSyncSessionRevoked()) {
+        setNotes([]);
+        setDeletedBuiltinNotes([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -254,21 +321,43 @@ export function NotesProvider({
 
   const restoreNote = useCallback(
     async (idOrSlug: string): Promise<boolean> => {
+      if (!hasAuthoritativeLoad || isSyncSessionRevoked()) {
+        throw new Error('Cannot restore note until workspace authorization and library state are verified.');
+      }
+      const epochAtStart = getCurrentSyncSession().epoch;
       const previousNotes = [...notes];
+      const previousDeleted = [...deletedBuiltinNotes];
       try {
         let restored = false;
         if (typeof repository.restoreNote === 'function') {
           restored = await repository.restoreNote(idOrSlug);
         }
         const updatedNotes = await repository.getAllNotes();
+        if (getCurrentSyncSession().epoch !== epochAtStart) {
+          return false;
+        }
+        const repoWithDeleted = repository as INoteRepository & {
+          getDeletedBuiltinNotes?: () => Promise<Note[]>;
+        };
+        const updatedDeleted =
+          typeof repoWithDeleted.getDeletedBuiltinNotes === 'function'
+            ? await repoWithDeleted.getDeletedBuiltinNotes()
+            : [];
+        if (getCurrentSyncSession().epoch !== epochAtStart) {
+          return false;
+        }
         setNotes(updatedNotes);
+        setDeletedBuiltinNotes(updatedDeleted);
         return restored;
       } catch (err) {
-        setNotes(previousNotes);
+        if (getCurrentSyncSession().epoch === epochAtStart) {
+          setNotes(previousNotes);
+          setDeletedBuiltinNotes(previousDeleted);
+        }
         throw err;
       }
     },
-    [repository, notes]
+    [repository, notes, deletedBuiltinNotes, hasAuthoritativeLoad]
   );
 
   const resetNote = useCallback(
@@ -325,7 +414,12 @@ export function NotesProvider({
   const value = useMemo<NotesContextValue>(
     () => ({
       notes,
+      deletedBuiltinNotes,
       loading,
+      hasAuthoritativeLoad,
+      hasDeletedNotesLoad,
+      loadError,
+      deletedNotesError,
       getNoteBySlug,
       getNoteById,
       getNotesForCategory,
@@ -343,7 +437,12 @@ export function NotesProvider({
     }),
     [
       notes,
+      deletedBuiltinNotes,
       loading,
+      hasAuthoritativeLoad,
+      hasDeletedNotesLoad,
+      loadError,
+      deletedNotesError,
       getNoteBySlug,
       getNoteById,
       getNotesForCategory,

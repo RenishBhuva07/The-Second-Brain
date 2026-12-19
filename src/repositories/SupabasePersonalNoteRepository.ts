@@ -19,6 +19,9 @@ import {
   beginSyncOperation,
   endSyncOperation,
   getCurrentSyncSession,
+  isSyncSessionRevoked,
+  reportAuthOrRlsError,
+  verifySessionAuthorization,
 } from '../lib/supabase/personalDataService.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
@@ -275,6 +278,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   private unifiedMode: boolean;
 
   private cachedNotes: Note[] | null = null;
+  private cachedDeletedBuiltinNotes: Note[] = [];
   private bySlug = new Map<string, Note>();
   private byId = new Map<string, Note>();
   private cacheTimestamp = 0;
@@ -315,6 +319,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
   invalidateCache(): void {
     this.cachedNotes = null;
+    this.cachedDeletedBuiltinNotes = [];
     this.bySlug.clear();
     this.byId.clear();
     this.cacheTimestamp = 0;
@@ -353,6 +358,10 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
     this.inFlightPromise = (async () => {
       beginSyncOperation();
       try {
+        if (isSyncSessionRevoked()) {
+          throw new Error('Unauthorized: Session has been revoked.');
+        }
+
         const { epoch, userId } = this.getEffectiveSession();
 
         if (this.unifiedMode) {
@@ -367,12 +376,27 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
           }
 
           if (userNotesRes.error) {
+            void reportAuthOrRlsError(userNotesRes.error);
             throw new Error(`Failed to query user_notes [${userNotesRes.error.code}]: ${userNotesRes.error.message}`);
           }
 
           const rows = (userNotesRes.data || []) as unknown as UserNoteRow[];
+
+          // Protect against PostgreSQL RLS silently returning { data: [], error: null }
+          // when owner authorization has been revoked.
+          if (rows.length === 0 && !this.explicitUserId) {
+            const authorized = await verifySessionAuthorization(true);
+            if (!authorized || getCurrentSyncSession().epoch !== epoch) {
+              throw new Error('Unauthorized: Session revoked or invalid.');
+            }
+          }
+
           const unifiedNotes = rows
             .filter((row) => !row.is_archived && !row.deleted_at)
+            .map((row) => mapUserNoteRowToNote(row));
+
+          const deletedBuiltins = rows
+            .filter((row) => row.source === 'builtin' && Boolean(row.deleted_at))
             .map((row) => mapUserNoteRowToNote(row));
 
           unifiedNotes.sort(
@@ -382,6 +406,7 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
               a.meta.title.localeCompare(b.meta.title)
           );
 
+          this.cachedDeletedBuiltinNotes = deletedBuiltins;
           this.setCache(unifiedNotes);
           endSyncOperation(false);
           return [...unifiedNotes];
@@ -1105,21 +1130,69 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
   }
 
   /**
-   * Restores a deleted/hidden canonical note by removing its tombstone from `user_note_tombstones`.
+   * Returns built-in notes that are explicitly soft-deleted (`deleted_at IS NOT NULL`)
+   * based on authoritative persisted lifecycle data.
+   */
+  async getDeletedBuiltinNotes(): Promise<Note[]> {
+    if (isSyncSessionRevoked()) {
+      return [];
+    }
+    if (this.unifiedMode) {
+      if (!this.isCacheFresh()) {
+        await this.getAllNotes();
+      }
+      return [...this.cachedDeletedBuiltinNotes];
+    }
+    const tombstones = await this.getTombstones();
+    const tombIds = new Set(tombstones.map((t) => t.id));
+    const tombSlugs = new Set(tombstones.map((t) => t.slug));
+    const canonical = await this.canonicalRepo.getAllNotes();
+    return canonical.filter((n) => tombIds.has(n.id) || tombSlugs.has(n.meta.slug));
+  }
+
+  /**
+   * Restores a deleted/hidden canonical note.
+   * Idempotent in unified mode: if already active (`deleted_at IS NULL`), avoids unnecessary UPDATEs.
    */
   async restoreNote(idOrSlug: string): Promise<boolean> {
+    if (isSyncSessionRevoked()) {
+      throw new Error('Unauthorized: Session has been revoked.');
+    }
     const { userId } = this.getEffectiveSession();
 
     if (this.unifiedMode) {
+      const { data: existing, error: fetchErr } = await this.client
+        .from('user_notes')
+        .select('id, deleted_at')
+        .eq('user_id', userId)
+        .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+        .maybeSingle();
+
+      if (fetchErr) {
+        void reportAuthOrRlsError(fetchErr);
+        throw new Error(`Failed to inspect note [${fetchErr.code}]: ${fetchErr.message}`);
+      }
+
+      if (!existing) {
+        void reportAuthOrRlsError({ code: '42501', message: 'Note not accessible or not found' });
+        throw new Error('Note is unavailable or authorization was revoked.');
+      }
+
+      if (existing.deleted_at === null) {
+        // Already active — idempotent no-op to preserve updated_at
+        return true;
+      }
+
       const { error } = await this.client
         .from('user_notes')
         .update({ deleted_at: null })
+        .eq('id', existing.id)
         .eq('user_id', userId)
-        .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
         .select('id')
         .single();
 
       if (error) {
+        void reportAuthOrRlsError(error);
         throw new Error(`Failed to restore note [${error.code}]: ${error.message}`);
       }
 

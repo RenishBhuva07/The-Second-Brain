@@ -25,7 +25,12 @@ import {
 import { getNotesDb } from '../notesIndexedDb.ts';
 import { generateRandomUUID } from '../uuid.ts';
 import { isSupabaseConfigured, supabase } from './client.ts';
-import { isPersonalDataSyncEnabled } from './personalDataService.ts';
+import {
+  isPersonalDataSyncEnabled,
+  isSyncSessionRevoked,
+  reportAuthOrRlsError,
+  verifySessionAuthorization,
+} from './personalDataService.ts';
 import { getPendingRoadmapOps } from './roadmapService.ts';
 import type { Note } from '../../types/content.ts';
 
@@ -323,6 +328,10 @@ export async function fetchAndSyncUserCategories(
     return local;
   }
 
+  if (isSyncSessionRevoked()) {
+    throw new Error('Unauthorized: Session has been revoked.');
+  }
+
   await replayPendingCategoryOps(userId, client);
 
   const { data, error } = await client
@@ -333,13 +342,20 @@ export async function fetchAndSyncUserCategories(
     .order('created_at', { ascending: true });
 
   if (error) {
+    void reportAuthOrRlsError(error);
     throw error;
   }
 
   let rows = data ?? [];
   if (rows.length === 0) {
+    const authorized = await verifySessionAuthorization(true);
+    if (!authorized) {
+      throw new Error('Unauthorized: Session revoked or invalid.');
+    }
+
     const { data: seeded, error: seedError } = await client.rpc('initialize_builtin_categories');
     if (seedError) {
+      void reportAuthOrRlsError(seedError);
       throw seedError;
     }
     rows = seeded ?? [];

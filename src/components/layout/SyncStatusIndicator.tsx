@@ -11,7 +11,7 @@ interface SyncStatusIndicatorProps {
   className?: string;
 }
 
-type VisualSyncState = 'synced' | 'syncing' | 'pending' | 'offline' | 'standby' | 'error';
+type VisualSyncState = 'synced' | 'syncing' | 'pending' | 'offline' | 'standby' | 'error' | 'auth_revoked';
 
 interface VisualPalette {
   label: string;
@@ -78,12 +78,28 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     stroke: '#f43f5e',
     accent: '#f43f5e',
   },
+  auth_revoked: {
+    label: 'Session ended',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
+    gradTop: 'rgba(244, 63, 94, 0.34)',
+    gradBottom: 'rgba(225, 29, 72, 0.14)',
+    stroke: '#f43f5e',
+    accent: '#f43f5e',
+  },
 };
 
 function resolveVisualState(details: SyncStatusDetails): {
   visualState: VisualSyncState;
   description: string;
 } {
+  if (details.status === 'auth_revoked' || details.isAuthRevoked) {
+    return {
+      visualState: 'auth_revoked',
+      description: 'Your session has ended or been revoked. Sign in again to resume sync.',
+    };
+  }
+
   if (details.isOffline) {
     return {
       visualState: 'offline',
