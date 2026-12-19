@@ -9,6 +9,7 @@ import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useNotes } from '@/context/NotesContext';
 import { useEffect, useMemo } from 'react';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function BookmarksPage() {
   const { getNoteBySlug } = useNotes();
@@ -33,7 +34,9 @@ export function BookmarksPage() {
   } = useLearningStatusFilter(saved);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <>
+      <PageWatermarkBackground variant="bookmarks" />
+      <div className="mx-auto max-w-6xl">
       <PageHeader
         eyebrow="Saved for later"
         title="Bookmarks"
@@ -100,6 +103,7 @@ export function BookmarksPage() {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
