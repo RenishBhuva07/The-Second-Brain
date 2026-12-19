@@ -14,6 +14,7 @@ import { searchTopics } from '@/lib/search';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 type Layout = 'grid' | 'list';
 type SortKey = 'alpha' | 'recent';
@@ -67,7 +68,9 @@ export function AllNotesPage() {
   } = useLearningStatusFilter(filteredBeforeStatus);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <>
+      <PageWatermarkBackground variant="library" />
+      <div className="mx-auto max-w-6xl">
       <PageHeader
         eyebrow="The library"
         title="All Notes"
@@ -207,6 +210,7 @@ export function AllNotesPage() {
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
       />
-    </div>
+      </div>
+    </>
   );
 }
