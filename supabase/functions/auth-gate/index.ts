@@ -948,6 +948,138 @@ Deno.serve(async (req: Request) => {
       return createJsonResponse({ success: true, message: 'Session revoked successfully' });
     }
 
+    // ==========================================================================
+    // ACTION 9: verify-session (Read-Only Server-Side Session & Owner Verification)
+    // ==========================================================================
+    if (action === 'verify-session') {
+      const authHeader = req.headers.get('Authorization');
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return createErrorResponse('Unauthorized: Authentication required', 401, {
+          valid: false,
+          status: 'unauthenticated',
+          code: 'UNAUTHORIZED',
+        });
+      }
+
+      const jwt = authHeader.replace('Bearer ', '').trim();
+      const { data: { user }, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+
+      if (userErr || !user) {
+        const msg = (userErr?.message || '').toLowerCase();
+        const isExpired = msg.includes('expired') || msg.includes('jwt expired');
+        const isRevoked =
+          msg.includes('session') ||
+          msg.includes('does not exist') ||
+          msg.includes('revoked');
+
+        return createErrorResponse(
+          isRevoked
+            ? 'Session has been revoked'
+            : isExpired
+            ? 'Access token expired'
+            : 'Unauthorized: Invalid or expired session',
+          401,
+          {
+            valid: false,
+            status: isRevoked ? 'revoked' : isExpired ? 'expired' : 'invalid',
+            code: isRevoked ? 'SESSION_REVOKED' : isExpired ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN',
+          }
+        );
+      }
+
+      const ownerUserId = await resolveOwnerUserId();
+      if (user.id !== ownerUserId || user.email !== ownerEmail) {
+        return createErrorResponse('Forbidden: Unauthorized owner identity', 403, {
+          valid: false,
+          status: 'unauthorized_owner',
+          code: 'OWNER_AUTH_FAILED',
+        });
+      }
+
+      const payload = decodeJwtPayload(jwt);
+      const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+
+      if (!sessionId) {
+        return createErrorResponse('Unauthorized: Missing workspace session identifier', 401, {
+          valid: false,
+          status: 'revoked',
+          code: 'SESSION_REVOKED',
+        });
+      }
+
+      const { data: config, error: cfgErr } = await supabaseAdmin
+        .from('owner_security_config')
+        .select('pin_hash, recovery_in_progress, locked_until')
+        .eq('user_id', ownerUserId)
+        .maybeSingle();
+
+      if (cfgErr) {
+        return createErrorResponse('Temporary verification error', 503, {
+          valid: false,
+          status: 'unavailable',
+          code: 'VERIFICATION_UNAVAILABLE',
+        });
+      }
+
+      if (!config?.pin_hash) {
+        return createErrorResponse('Owner PIN is not configured', 403, {
+          valid: false,
+          status: 'recovery_required',
+          code: 'PIN_NOT_CONFIGURED',
+        });
+      }
+
+      if (config.recovery_in_progress) {
+        return createErrorResponse('Account recovery is in progress', 403, {
+          valid: false,
+          status: 'recovery_required',
+          code: 'RECOVERY_IN_PROGRESS',
+        });
+      }
+
+      if (config.locked_until && new Date(config.locked_until).getTime() > Date.now()) {
+        return createErrorResponse('Workspace is temporarily security-locked', 403, {
+          valid: false,
+          status: 'security_locked',
+          code: 'SECURITY_LOCKED',
+        });
+      }
+
+      const { data: authSess, error: sessErr } = await supabaseAdmin
+        .from('owner_authorized_sessions')
+        .select('session_id')
+        .eq('session_id', sessionId)
+        .eq('user_id', ownerUserId)
+        .maybeSingle();
+
+      if (sessErr) {
+        return createErrorResponse('Temporary verification error', 503, {
+          valid: false,
+          status: 'unavailable',
+          code: 'VERIFICATION_UNAVAILABLE',
+        });
+      }
+
+      if (!authSess?.session_id) {
+        return createErrorResponse(
+          'Your session has ended. Please sign in again.',
+          401,
+          {
+            valid: false,
+            status: 'revoked',
+            code: 'SESSION_REVOKED',
+          }
+        );
+      }
+
+      return createJsonResponse({
+        success: true,
+        valid: true,
+        status: 'authorized',
+        session_id: sessionId,
+      });
+    }
+
     return createErrorResponse(`Unknown authentication action: ${action}`, 404);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Authentication processing error';
