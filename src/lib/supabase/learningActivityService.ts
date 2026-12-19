@@ -6,6 +6,8 @@ import {
   endSyncOperation,
   getCurrentSyncSession,
   isPersonalDataSyncEnabled,
+  isSyncSessionRevoked,
+  registerExternalQueueRecovery,
   resolveNoteUuid,
   updateExternalPendingCount,
 } from './personalDataService.ts';
@@ -415,12 +417,18 @@ export async function retryPendingLearningActivityEvents(
   userId: string,
   client: SupabaseClient<Database> = supabase
 ): Promise<void> {
-  if (!userId || !isPersonalDataSyncEnabled()) return;
+  if (!userId || !isPersonalDataSyncEnabled() || isSyncSessionRevoked()) return;
   const queue = loadPendingActivityQueue(userId);
+  updateExternalPendingCount('learning-activity', queue.length);
   if (queue.length === 0) return;
 
   const remaining: QueuedActivityOp[] = [];
   for (const op of queue) {
+    const activeUserId = getCurrentSyncSession().userId;
+    if (isSyncSessionRevoked() || (activeUserId && activeUserId !== userId)) {
+      remaining.push(op);
+      continue;
+    }
     if (op.userId !== userId) continue;
     if (op.retryCount > 0) {
       const backoffMs = Math.min(30_000, 1000 * Math.pow(2, op.retryCount));
@@ -517,10 +525,14 @@ export async function recordLearningActivityEvent(params: {
   return { recorded: true, event: newEvent };
 }
 
+registerExternalQueueRecovery('learning-activity', (userId, client) =>
+  retryPendingLearningActivityEvents(userId, client)
+);
+
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     const activeUserId = getCurrentSyncSession().userId;
-    if (activeUserId && isPersonalDataSyncEnabled()) {
+    if (activeUserId && isPersonalDataSyncEnabled() && !isSyncSessionRevoked()) {
       retryPendingLearningActivityEvents(activeUserId).catch((err) =>
         console.warn('[LearningActivity] Auto-retry on online failed:', err)
       );

@@ -5,6 +5,8 @@ import {
   endSyncOperation,
   getCurrentSyncSession,
   isPersonalDataSyncEnabled,
+  isSyncSessionRevoked,
+  registerExternalQueueRecovery,
   updateExternalPendingCount,
 } from './personalDataService.ts';
 import { getNotesDb, type INotesDb } from '../notesIndexedDb.ts';
@@ -826,13 +828,22 @@ export async function retryPendingRoadmapOperations(
   client: SupabaseClient<Database> = supabase,
   db: INotesDb = getNotesDb()
 ): Promise<{ succeeded: number; failed: number }> {
+  pendingRoadmapOps = loadPendingRoadmapOps();
   const ops = getPendingRoadmapOps(userId, categoryId);
-  if (ops.length === 0) return { succeeded: 0, failed: 0 };
+  updateExternalPendingCount(
+    'roadmaps',
+    pendingRoadmapOps.filter((op) => op.userId === userId).length
+  );
+  if (ops.length === 0 || isSyncSessionRevoked()) return { succeeded: 0, failed: 0 };
 
   let succeeded = 0;
   let failed = 0;
 
   for (const op of ops) {
+    const activeUserId = getCurrentSyncSession().userId;
+    if (isSyncSessionRevoked() || (activeUserId && activeUserId !== userId)) {
+      break;
+    }
     removePendingRoadmapOp(op.id);
     if (op.type === 'save_sections' && op.payload.sections) {
       const res = await saveCategoryRoadmap(op.userId, op.categoryId, op.payload.sections, {
@@ -876,11 +887,15 @@ export async function retryPendingRoadmapOperations(
   return { succeeded, failed };
 }
 
+registerExternalQueueRecovery('roadmaps', async (userId, client) => {
+  await retryPendingRoadmapOperations(userId, undefined, client);
+});
+
 // Auto-retry pending roadmap operations on reconnect
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     const { userId } = getCurrentSyncSession();
-    if (userId && isPersonalDataSyncEnabled()) {
+    if (userId && isPersonalDataSyncEnabled() && !isSyncSessionRevoked()) {
       retryPendingRoadmapOperations(userId).catch((err) => {
         console.warn('[RoadmapService] Auto-retry on reconnect failed:', err);
       });

@@ -207,6 +207,7 @@ export function setActiveSyncSession(userId: string | null): void {
 export function invalidateSyncSession(options?: { revoked?: boolean; errorMessage?: string | null }): void {
   currentSessionEpoch += 1;
   currentSessionUserId = null;
+  clearScheduledRetry();
   const revoked = Boolean(options?.revoked);
   authRevokedLock = revoked;
   globalSyncStatus = revoked ? 'auth_revoked' : 'synced';
@@ -271,9 +272,21 @@ export function updateExternalPendingCount(source: string, count: number): void 
 }
 
 function computeTotalPendingCount(): number {
-  let count = unsynchronizedQueue.length;
-  count += progressPendingPayloads.size;
-  if (settingsPendingPayload) count += 1;
+  const activeUserId = currentSessionUserId;
+  let count = activeUserId
+    ? unsynchronizedQueue.filter((op) => op.userId === activeUserId).length
+    : unsynchronizedQueue.length;
+  if (activeUserId) {
+    for (const payload of progressPendingPayloads.values()) {
+      if (payload.userId === activeUserId) count += 1;
+    }
+    if (settingsPendingPayload && settingsPendingPayload.userId === activeUserId) {
+      count += 1;
+    }
+  } else {
+    count += progressPendingPayloads.size;
+    if (settingsPendingPayload) count += 1;
+  }
   for (const ext of externalPendingCounts.values()) {
     count += ext;
   }
@@ -400,8 +413,13 @@ export function endSyncOperation(
       if (globalSyncStatus !== 'auth_revoked') {
         globalSyncStatus = 'synced';
       }
-    } else if (unsynchronizedQueue.length === 0 && globalSyncStatus !== 'auth_revoked') {
-      globalSyncStatus = 'synced';
+    } else {
+      const activeUserPending = currentSessionUserId
+        ? unsynchronizedQueue.filter((op) => op.userId === currentSessionUserId).length
+        : unsynchronizedQueue.length;
+      if (activeUserPending === 0 && globalSyncStatus !== 'auth_revoked') {
+        globalSyncStatus = 'synced';
+      }
     }
   }
   notifySyncStatusChange();
@@ -476,6 +494,95 @@ function saveUnsynchronizedQueue(queue: UnsynchronizedOp[]): void {
 
 let unsynchronizedQueue: UnsynchronizedOp[] = loadUnsynchronizedQueue();
 
+const RETRY_CROSS_TAB_LOCK_KEY = 'second-brain.sync.retry-lock';
+const RETRY_LOCK_TTL_MS = 15_000;
+const SYNC_BROADCAST_CHANNEL = 'second-brain.sync.channel';
+const TAB_INSTANCE_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+let retryScheduleTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlightRetryPromise: Promise<void> | null = null;
+let retryNeedsAnotherPass = false;
+let inFlightRecoveryPromise: Promise<void> | null = null;
+let recoveryNeedsAnotherPass = false;
+
+type ExternalQueueRecoveryHandler = (
+  userId: string,
+  client: SupabaseClient<Database>
+) => Promise<void>;
+
+const externalQueueRecoveryHandlers = new Map<string, ExternalQueueRecoveryHandler>();
+
+export function registerExternalQueueRecovery(
+  source: string,
+  handler: ExternalQueueRecoveryHandler | null
+): void {
+  if (!handler) {
+    externalQueueRecoveryHandlers.delete(source);
+  } else {
+    externalQueueRecoveryHandlers.set(source, handler);
+  }
+}
+
+function clearScheduledRetry(): void {
+  if (retryScheduleTimer !== null) {
+    clearTimeout(retryScheduleTimer);
+    retryScheduleTimer = null;
+  }
+}
+
+function broadcastQueueUpdate(): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(SYNC_BROADCAST_CHANNEL);
+    channel.postMessage({ type: 'queue-updated', sender: TAB_INSTANCE_ID });
+    channel.close();
+  } catch {
+    // BroadcastChannel unavailable
+  }
+}
+
+function tryAcquireCrossTabRetryLock(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return true;
+  try {
+    const now = Date.now();
+    const raw = window.localStorage.getItem(RETRY_CROSS_TAB_LOCK_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { tabId?: string; expiresAt?: number } | null;
+      if (
+        parsed &&
+        parsed.tabId &&
+        parsed.tabId !== TAB_INSTANCE_ID &&
+        typeof parsed.expiresAt === 'number' &&
+        parsed.expiresAt > now
+      ) {
+        return false;
+      }
+    }
+    window.localStorage.setItem(
+      RETRY_CROSS_TAB_LOCK_KEY,
+      JSON.stringify({ tabId: TAB_INSTANCE_ID, expiresAt: now + RETRY_LOCK_TTL_MS })
+    );
+    return true;
+  } catch {
+    // Fail open when localStorage is unavailable or full
+    return true;
+  }
+}
+
+function releaseCrossTabRetryLock(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(RETRY_CROSS_TAB_LOCK_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { tabId?: string } | null;
+    if (parsed?.tabId === TAB_INSTANCE_ID) {
+      window.localStorage.removeItem(RETRY_CROSS_TAB_LOCK_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function reloadUnsynchronizedQueueFromStorage(): void {
   unsynchronizedQueue = loadUnsynchronizedQueue();
   notifySyncStatusChange();
@@ -491,10 +598,13 @@ export function queueFailedOperation(
   payload: any
 ): void {
   const key = getOpKey(type, payload);
+  // Merge against latest persisted queue so concurrent tabs or in-flight replays are not clobbered
+  const latestQueue = loadUnsynchronizedQueue();
+  const baseQueue = latestQueue.length > 0 || unsynchronizedQueue.length === 0 ? latestQueue : unsynchronizedQueue;
   // Deduplicate against existing operations for the same target entity,
   // preserving monotonic progress high-water mark for reading_progress_upsert.
-  const existingOp = unsynchronizedQueue.find((op) => op.userId === userId && op.key === key);
-  const filtered = unsynchronizedQueue.filter((op) => !(op.userId === userId && op.key === key));
+  const existingOp = baseQueue.find((op) => op.userId === userId && op.key === key);
+  const filtered = baseQueue.filter((op) => !(op.userId === userId && op.key === key));
 
   let effectivePayload = payload;
   if (
@@ -522,128 +632,384 @@ export function queueFailedOperation(
   filtered.push(op);
   unsynchronizedQueue = filtered;
   saveUnsynchronizedQueue(unsynchronizedQueue);
+  broadcastQueueUpdate();
 }
+
+function scheduleBoundedRetry(waitMs: number, client: SupabaseClient<Database>): void {
+  if (typeof window === 'undefined') return;
+  if (!currentSessionUserId || authRevokedLock || isBrowserOffline() || !isPersonalDataSyncEnabled()) {
+    return;
+  }
+  clearScheduledRetry();
+  const clampedMs = Math.min(30_000, Math.max(250, Math.ceil(waitMs)));
+  const scheduledEpoch = currentSessionEpoch;
+  const scheduledUserId = currentSessionUserId;
+
+  retryScheduleTimer = setTimeout(() => {
+    retryScheduleTimer = null;
+    if (
+      authRevokedLock ||
+      isBrowserOffline() ||
+      !isPersonalDataSyncEnabled() ||
+      currentSessionEpoch !== scheduledEpoch ||
+      currentSessionUserId !== scheduledUserId
+    ) {
+      return;
+    }
+    void recoverPendingSynchronization({ client, reconcileSettings: false });
+  }, clampedMs);
+}
+
+type OpReplayOutcome = 'succeeded' | 'retryable_failure' | 'obsolete';
 
 /**
  * Retries all unsynchronized operations in order with bounded exponential backoff.
- * Preserves recoverable operations across failures (never silently drops after 5 retries)
- * and pauses immediately if authorization is revoked or uncertain.
+ * - Protected by a single-flight in-memory mutex and cross-tab lease lock.
+ * - Acknowledges completed/obsolete ops by ID against the latest storage snapshot
+ *   so new ops added during replay are never overwritten.
+ * - Preserves recoverable operations across failures and pauses immediately on revocation.
  */
 export async function retryUnsynchronizedOperations(
   client: SupabaseClient<Database> = supabase
 ): Promise<void> {
-  if (unsynchronizedQueue.length === 0) return;
-  if (!currentSessionUserId || authRevokedLock) return;
+  if (inFlightRetryPromise) {
+    retryNeedsAnotherPass = true;
+    return inFlightRetryPromise;
+  }
 
-  const remaining: UnsynchronizedOp[] = [];
-  let pauseRemaining = false;
-  let hadFailure = false;
-  beginSyncOperation();
+  const run = async (): Promise<void> => {
+    reloadUnsynchronizedQueueFromStorage();
+    if (unsynchronizedQueue.length === 0) return;
+    if (!currentSessionUserId || authRevokedLock || isBrowserOffline()) return;
 
-  try {
-    for (const op of [...unsynchronizedQueue]) {
-      if (pauseRemaining || authRevokedLock || op.userId !== currentSessionUserId) {
-        remaining.push(op);
-        continue;
-      }
+    if (!tryAcquireCrossTabRetryLock()) {
+      scheduleBoundedRetry(2_000, client);
+      return;
+    }
 
-      // Check exponential backoff window: min(30s, 1s * 2^min(retryCount, 5))
-      if (op.retryCount > 0) {
-        const backoffMs = Math.min(30000, 1000 * Math.pow(2, Math.min(op.retryCount, 5)));
-        if (Date.now() - op.timestamp < backoffMs) {
-          remaining.push(op);
+    const sessionAtStart = getCurrentSyncSession();
+    const snapshot = [...unsynchronizedQueue];
+    const settledIds = new Set<string>();
+    const failedUpdates = new Map<string, { retryCount: number; timestamp: number }>();
+
+    let pauseRemaining = false;
+    let hadFailure = false;
+    let succeededCount = 0;
+    let minBackoffWaitMs: number | null = null;
+    let lastErrorMessage: string | undefined;
+
+    clearScheduledRetry();
+    beginSyncOperation();
+
+    try {
+      for (const op of snapshot) {
+        if (
+          pauseRemaining ||
+          authRevokedLock ||
+          isBrowserOffline() ||
+          currentSessionEpoch !== sessionAtStart.epoch ||
+          currentSessionUserId !== sessionAtStart.userId
+        ) {
+          break;
+        }
+
+        if (op.userId !== sessionAtStart.userId) {
           continue;
         }
-      }
 
-      try {
-        let success = false;
-        switch (op.type) {
-          case 'favorite_upsert':
-            success = await upsertRemoteFavorite(op.userId, op.payload.slug, op.payload.noteId, client, true);
-            break;
-          case 'favorite_delete':
-            success = await deleteRemoteFavorite(op.userId, op.payload.slug, client, true);
-            break;
-          case 'bookmark_upsert':
-            success = await upsertRemoteBookmark(op.userId, op.payload.slug, op.payload.noteId, client, true);
-            break;
-          case 'bookmark_delete':
-            success = await deleteRemoteBookmark(op.userId, op.payload.slug, client, true);
-            break;
-          case 'recent_view_upsert':
-            success = await upsertRemoteRecentView(op.userId, op.payload.slug, op.payload.viewedAt, op.payload.noteId, client, true);
-            break;
-          case 'reading_progress_upsert': {
-            const persisted = await executeUpsertReadingProgress(
-              op.userId,
-              op.payload.slug,
-              op.payload.progress,
-              op.payload.noteId,
-              client,
-              true
-            );
-            success = persisted !== null;
-            break;
+        // Check exponential backoff window: min(30s, 1s * 2^min(retryCount, 5))
+        if (op.retryCount > 0) {
+          const backoffMs = Math.min(30000, 1000 * Math.pow(2, Math.min(op.retryCount, 5)));
+          const elapsed = Date.now() - op.timestamp;
+          if (elapsed < backoffMs) {
+            const remainingWait = backoffMs - elapsed;
+            minBackoffWaitMs =
+              minBackoffWaitMs === null ? remainingWait : Math.min(minBackoffWaitMs, remainingWait);
+            continue;
           }
-          case 'study_review_upsert':
-            success = await upsertRemoteStudyReview(op.userId, op.payload.record, client, true);
-            break;
-          case 'study_review_delete':
-            success = await deleteRemoteStudyReview(op.userId, op.payload.revisionId, client, true);
-            break;
-          case 'settings_upsert':
-            success = await executeUpsertUserSettings(
-              op.userId,
-              op.payload.settings,
-              op.payload.sidebarExpandedCategories,
-              client,
-              true
-            );
-            break;
         }
 
-        if (!success) {
+        try {
+          let outcome: OpReplayOutcome = 'retryable_failure';
+          switch (op.type) {
+            case 'favorite_upsert':
+              outcome = (await upsertRemoteFavorite(op.userId, op.payload.slug, op.payload.noteId, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'favorite_delete':
+              outcome = (await deleteRemoteFavorite(op.userId, op.payload.slug, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'bookmark_upsert':
+              outcome = (await upsertRemoteBookmark(op.userId, op.payload.slug, op.payload.noteId, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'bookmark_delete':
+              outcome = (await deleteRemoteBookmark(op.userId, op.payload.slug, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'recent_view_upsert':
+              outcome = await executeUpsertRecentViewOutcome(
+                op.userId,
+                op.payload.slug,
+                op.payload.viewedAt,
+                op.payload.noteId,
+                client,
+                true
+              );
+              break;
+            case 'reading_progress_upsert': {
+              const persisted = await executeUpsertReadingProgress(
+                op.userId,
+                op.payload.slug,
+                op.payload.progress,
+                op.payload.noteId,
+                client,
+                true
+              );
+              outcome = persisted !== null ? 'succeeded' : 'retryable_failure';
+              break;
+            }
+            case 'study_review_upsert':
+              outcome = (await upsertRemoteStudyReview(op.userId, op.payload.record, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'study_review_delete':
+              outcome = (await deleteRemoteStudyReview(op.userId, op.payload.revisionId, client, true))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+            case 'settings_upsert':
+              outcome = (await executeUpsertUserSettings(
+                op.userId,
+                op.payload.settings,
+                op.payload.sidebarExpandedCategories,
+                client,
+                true
+              ))
+                ? 'succeeded'
+                : 'retryable_failure';
+              break;
+          }
+
+          // Discard stale response if session epoch or user changed mid-request
+          if (
+            currentSessionEpoch !== sessionAtStart.epoch ||
+            currentSessionUserId !== sessionAtStart.userId
+          ) {
+            pauseRemaining = true;
+            break;
+          }
+
+          if (outcome === 'succeeded' || outcome === 'obsolete') {
+            settledIds.add(op.id);
+            if (outcome === 'succeeded') {
+              succeededCount += 1;
+            }
+          } else {
+            hadFailure = true;
+            const nextRetryCount = op.retryCount + 1;
+            const nextTimestamp = Date.now();
+            failedUpdates.set(op.id, { retryCount: nextRetryCount, timestamp: nextTimestamp });
+            const nextBackoffMs = Math.min(30000, 1000 * Math.pow(2, Math.min(nextRetryCount, 5)));
+            minBackoffWaitMs =
+              minBackoffWaitMs === null ? nextBackoffMs : Math.min(minBackoffWaitMs, nextBackoffMs);
+            if (authRevokedLock) {
+              pauseRemaining = true;
+            }
+          }
+        } catch (err) {
           hadFailure = true;
-          op.retryCount += 1;
-          op.timestamp = Date.now();
-          remaining.push(op);
-          if (authRevokedLock) {
+          lastErrorMessage = err instanceof Error ? err.message : undefined;
+          if (isPotentialAuthOrRlsError(err)) {
+            void reportAuthOrRlsError(err);
             pauseRemaining = true;
           }
+          const nextRetryCount = op.retryCount + 1;
+          const nextTimestamp = Date.now();
+          failedUpdates.set(op.id, { retryCount: nextRetryCount, timestamp: nextTimestamp });
         }
-      } catch (err) {
-        hadFailure = true;
-        if (isPotentialAuthOrRlsError(err)) {
-          void reportAuthOrRlsError(err);
-          pauseRemaining = true;
+      }
+
+      // Merge acknowledgments against the latest queue in storage so concurrent additions are preserved
+      const latestPersisted = loadUnsynchronizedQueue();
+      const baseQueue =
+        latestPersisted.length > 0 || unsynchronizedQueue.length === 0 ? latestPersisted : unsynchronizedQueue;
+
+      const mergedQueue: UnsynchronizedOp[] = [];
+      for (const liveOp of baseQueue) {
+        if (settledIds.has(liveOp.id)) {
+          continue;
         }
-        op.retryCount += 1;
-        op.timestamp = Date.now();
-        remaining.push(op);
+        const update = failedUpdates.get(liveOp.id);
+        if (update) {
+          mergedQueue.push({
+            ...liveOp,
+            retryCount: update.retryCount,
+            timestamp: update.timestamp,
+          });
+        } else {
+          mergedQueue.push(liveOp);
+        }
+      }
+
+      unsynchronizedQueue = mergedQueue;
+      saveUnsynchronizedQueue(unsynchronizedQueue);
+      broadcastQueueUpdate();
+
+      if (minBackoffWaitMs !== null && !authRevokedLock && !isBrowserOffline()) {
+        scheduleBoundedRetry(minBackoffWaitMs, client);
+      }
+    } finally {
+      releaseCrossTabRetryLock();
+      const hasRemainingForUser = unsynchronizedQueue.some(
+        (op) => op.userId === sessionAtStart.userId
+      );
+      endSyncOperation(
+        hadFailure,
+        false,
+        lastErrorMessage,
+        !hadFailure && (succeededCount > 0 || !hasRemainingForUser)
+      );
+    }
+  };
+
+  inFlightRetryPromise = run().finally(() => {
+    inFlightRetryPromise = null;
+    if (retryNeedsAnotherPass) {
+      retryNeedsAnotherPass = false;
+      if (currentSessionUserId && !authRevokedLock && !isBrowserOffline()) {
+        void retryUnsynchronizedOperations(client);
+      }
+    }
+  });
+
+  return inFlightRetryPromise;
+}
+
+/**
+ * Centralized, bounded synchronization recovery coordinator.
+ * Verifies server authorization and reconciles remote settings before replaying
+ * personal data, learning activity, and roadmap queues.
+ */
+export async function recoverPendingSynchronization(options?: {
+  client?: SupabaseClient<Database>;
+  reconcileSettings?: boolean;
+}): Promise<void> {
+  if (inFlightRecoveryPromise) {
+    recoveryNeedsAnotherPass = true;
+    return inFlightRecoveryPromise;
+  }
+
+  const client = options?.client ?? supabase;
+
+  const runRecovery = async (): Promise<void> => {
+    if (!currentSessionUserId || authRevokedLock || isBrowserOffline() || !isPersonalDataSyncEnabled()) {
+      return;
+    }
+
+    const sessionAtStart = getCurrentSyncSession();
+    if (!sessionAtStart.userId) return;
+
+    const authorized = await verifySessionAuthorization(true);
+    if (
+      !authorized ||
+      authRevokedLock ||
+      isBrowserOffline() ||
+      currentSessionEpoch !== sessionAtStart.epoch ||
+      currentSessionUserId !== sessionAtStart.userId
+    ) {
+      return;
+    }
+
+    reloadUnsynchronizedQueueFromStorage();
+
+    if (options?.reconcileSettings !== false) {
+      const hasQueuedSettings = unsynchronizedQueue.some(
+        (op) => op.userId === sessionAtStart.userId && op.type === 'settings_upsert'
+      );
+      if (hasQueuedSettings) {
+        await fetchRemoteUserSettings(sessionAtStart.userId, client);
       }
     }
 
-    unsynchronizedQueue = remaining;
-    saveUnsynchronizedQueue(unsynchronizedQueue);
-  } finally {
-    endSyncOperation(hadFailure || remaining.length > 0, false, undefined, !hadFailure && remaining.length === 0);
-  }
+    if (
+      authRevokedLock ||
+      isBrowserOffline() ||
+      currentSessionEpoch !== sessionAtStart.epoch ||
+      currentSessionUserId !== sessionAtStart.userId
+    ) {
+      return;
+    }
+
+    await retryUnsynchronizedOperations(client);
+
+    for (const handler of externalQueueRecoveryHandlers.values()) {
+      if (
+        authRevokedLock ||
+        isBrowserOffline() ||
+        currentSessionEpoch !== sessionAtStart.epoch ||
+        currentSessionUserId !== sessionAtStart.userId
+      ) {
+        break;
+      }
+      try {
+        await handler(sessionAtStart.userId, client);
+      } catch (err) {
+        console.warn('[PersonalDataService] External queue recovery error:', err);
+      }
+    }
+  };
+
+  inFlightRecoveryPromise = runRecovery().finally(() => {
+    inFlightRecoveryPromise = null;
+    if (recoveryNeedsAnotherPass) {
+      recoveryNeedsAnotherPass = false;
+      if (currentSessionUserId && !authRevokedLock && !isBrowserOffline()) {
+        void recoverPendingSynchronization(options);
+      }
+    }
+  });
+
+  return inFlightRecoveryPromise;
 }
 
-// Auto-retry on browser online event and refresh sync status on connectivity transitions
+// Auto-retry on browser online event, cross-tab storage updates, and connectivity transitions
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     notifySyncStatusChange();
     if (isPersonalDataSyncEnabled()) {
-      retryUnsynchronizedOperations().catch((err) =>
+      recoverPendingSynchronization().catch((err) =>
         console.warn('[PersonalDataService] Auto-retry on online failed:', err)
       );
     }
   });
   window.addEventListener('offline', () => {
+    clearScheduledRetry();
     notifySyncStatusChange();
   });
+  window.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key === UNSYNCHRONIZED_OPS_STORAGE_KEY) {
+      reloadUnsynchronizedQueueFromStorage();
+    }
+  });
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(SYNC_BROADCAST_CHANNEL);
+      channel.addEventListener('message', (event: MessageEvent<{ type?: string; sender?: string }>) => {
+        if (event.data?.type === 'queue-updated' && event.data?.sender !== TAB_INSTANCE_ID) {
+          reloadUnsynchronizedQueueFromStorage();
+        }
+      });
+    } catch {
+      // BroadcastChannel unavailable
+    }
+  }
 }
 
 // ============================================================================
@@ -755,6 +1121,7 @@ export async function flushPendingSyncOperations(
  * Cancels all pending timers without executing them (used only during hard reset).
  */
 export function cancelPendingSyncOperations(): void {
+  clearScheduledRetry();
   for (const timer of progressDebounceTimers.values()) {
     clearTimeout(timer);
   }
@@ -1073,15 +1440,16 @@ export async function fetchRemoteRecentViews(
   }
 }
 
-export async function upsertRemoteRecentView(
+async function executeUpsertRecentViewOutcome(
   userId: string,
   slug: string,
   viewedAtMs: number,
   noteId?: string | null,
   client: SupabaseClient<Database> = supabase,
   skipQueue = false
-): Promise<boolean> {
-  if (!userId || !slug || authRevokedLock) return false;
+): Promise<OpReplayOutcome> {
+  if (!userId || !slug || authRevokedLock) return 'retryable_failure';
+  const sessionAtStart = getCurrentSyncSession();
   beginSyncOperation();
   try {
     const resolvedId = resolveNoteUuid(slug, noteId);
@@ -1093,9 +1461,22 @@ export async function upsertRemoteRecentView(
 
     if (error) {
       if (error.code === 'P0002') {
-        // Note no longer exists remotely; do not keep retrying
-        endSyncOperation(false);
-        return false;
+        // Only treat P0002 as obsolete when session authorization is confirmed;
+        // never discard an op if authorization/RLS restrictions may be hiding the target.
+        const authorized =
+          !authRevokedLock &&
+          sessionAtStart.epoch === currentSessionEpoch &&
+          (await verifySessionAuthorization(true));
+        if (authorized && !authRevokedLock && sessionAtStart.epoch === currentSessionEpoch) {
+          endSyncOperation(false);
+          return 'obsolete';
+        }
+        void reportAuthOrRlsError(error);
+        if (!skipQueue) {
+          queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
+        }
+        endSyncOperation(true, false, error.message);
+        return 'retryable_failure';
       }
       console.warn('[PersonalDataService] Failed to record remote recent view:', error.message);
       void reportAuthOrRlsError(error);
@@ -1103,10 +1484,10 @@ export async function upsertRemoteRecentView(
         queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
       }
       endSyncOperation(true, false, error.message);
-      return false;
+      return 'retryable_failure';
     }
     endSyncOperation(false);
-    return true;
+    return 'succeeded';
   } catch (err) {
     console.warn('[PersonalDataService] Error saving remote recent view:', err);
     void reportAuthOrRlsError(err);
@@ -1114,8 +1495,27 @@ export async function upsertRemoteRecentView(
       queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
     }
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save recent view');
-    return false;
+    return 'retryable_failure';
   }
+}
+
+export async function upsertRemoteRecentView(
+  userId: string,
+  slug: string,
+  viewedAtMs: number,
+  noteId?: string | null,
+  client: SupabaseClient<Database> = supabase,
+  skipQueue = false
+): Promise<boolean> {
+  const outcome = await executeUpsertRecentViewOutcome(
+    userId,
+    slug,
+    viewedAtMs,
+    noteId,
+    client,
+    skipQueue
+  );
+  return outcome === 'succeeded';
 }
 
 export async function deleteRemoteRecentView(
@@ -1312,7 +1712,10 @@ async function executeUpsertReadingProgress(
 
       if (renameErr) {
         console.warn('[PersonalDataService] Failed to migrate renamed reading progress:', renameErr.message);
-        queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
+        void reportAuthOrRlsError(renameErr);
+        if (!skipQueue) {
+          queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
+        }
         endSyncOperation(true, false, renameErr.message);
         return null;
       }
@@ -1343,7 +1746,10 @@ async function executeUpsertReadingProgress(
 
     if (error) {
       console.warn('[PersonalDataService] Failed to save reading progress:', error.message);
-      queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
+      void reportAuthOrRlsError(error);
+      if (!skipQueue) {
+        queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
+      }
       endSyncOperation(true, false, error.message);
       return null;
     } else {
@@ -1352,7 +1758,10 @@ async function executeUpsertReadingProgress(
     }
   } catch (err) {
     console.warn('[PersonalDataService] Error saving reading progress:', err);
-    queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
+    void reportAuthOrRlsError(err);
+    if (!skipQueue) {
+      queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
+    }
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to save reading progress');
     return null;
   }
