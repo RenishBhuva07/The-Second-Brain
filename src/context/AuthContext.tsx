@@ -32,6 +32,7 @@ import {
 import {
   flushPendingSyncOperations,
   invalidateSyncSession,
+  recoverPendingSynchronization,
   registerAuthErrorHandler,
   registerSessionVerifier,
   setActiveSyncSession,
@@ -250,11 +251,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
 
           if (result.valid) {
+            const wasUnverified = authLifecycleStateRef.current !== 'authorized';
             lastVerifiedAtRef.current = Date.now();
             unavailableStreakRef.current = 0;
             revokedSessionConfirmedRef.current = false;
             authLifecycleStateRef.current = 'authorized';
             setAuthLifecycleState('authorized');
+            if (wasUnverified && sessionRef.current?.user?.id) {
+              void recoverPendingSynchronization();
+            }
             return true;
           }
 
@@ -346,6 +351,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           if (isMounted && isValid) {
             setActiveSyncSession(initialSession.user.id);
+            if (authLifecycleStateRef.current === 'authorized') {
+              void recoverPendingSynchronization();
+            }
           }
         } else {
           setSession(null);
@@ -394,6 +402,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             sessionRef.current = newSession;
             setActiveSyncSession(newSession.user.id);
             setAuthLifecycleState('authorized');
+            if (event === 'SIGNED_IN') {
+              setTimeout(() => {
+                if (isMounted) void recoverPendingSynchronization();
+              }, 0);
+            }
+          } else if (!locked && newSession?.user && event === 'SIGNED_IN' && revokedSessionConfirmedRef.current) {
+            // Genuinely new Magic Link / OAuth sign-in after prior revocation:
+            // verify server-side owner authorization before clearing the revocation guard.
+            const genAtEvent = authSessionGenRef.current;
+            setTimeout(() => {
+              void (async () => {
+                if (!isMounted || authSessionGenRef.current !== genAtEvent) return;
+                const serverResult = await verifySession(newSession.access_token);
+                if (!isMounted || authSessionGenRef.current !== genAtEvent) return;
+                if (serverResult.valid) {
+                  revokedSessionConfirmedRef.current = false;
+                  lastVerifiedAtRef.current = Date.now();
+                  unavailableStreakRef.current = 0;
+                  setSession(newSession);
+                  setUser(newSession.user);
+                  sessionRef.current = newSession;
+                  authLifecycleStateRef.current = 'authorized';
+                  setAuthLifecycleState('authorized');
+                  setActiveSyncSession(newSession.user.id);
+                  void recoverPendingSynchronization();
+                } else if (
+                  serverResult.status === 'revoked' ||
+                  serverResult.status === 'unauthorized_owner' ||
+                  serverResult.status === 'invalid' ||
+                  serverResult.status === 'recovery_required' ||
+                  serverResult.status === 'security_locked'
+                ) {
+                  await applyConfirmedRevocation({
+                    expectedGen: genAtEvent,
+                    globalRevoked: serverResult.globalRevoked,
+                  });
+                }
+              })();
+            }, 0);
           } else if (locked) {
             invalidateSyncSession();
             setAuthLifecycleState('locked');
@@ -409,7 +456,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isMounted = false;
       subscription.unsubscribe();
     };
-  }, [refreshAuthStatus, verifyActiveSession]);
+  }, [refreshAuthStatus, verifyActiveSession, applyConfirmedRevocation]);
 
   // 2b. Event-driven cross-device & cross-tab session verification
   useEffect(() => {
@@ -423,7 +470,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const handleFocus = () => {
       if (sessionRef.current && !isDeviceLockedRef.current) {
-        void verifyActiveSession({ urgent: false });
+        void verifyActiveSession({ urgent: false }).then((ok) => {
+          if (ok && authLifecycleStateRef.current === 'authorized') {
+            void recoverPendingSynchronization();
+          }
+        });
       }
     };
 
@@ -434,14 +485,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionRef.current &&
         !isDeviceLockedRef.current
       ) {
-        void verifyActiveSession({ urgent: false });
+        void verifyActiveSession({ urgent: false }).then((ok) => {
+          if (ok && authLifecycleStateRef.current === 'authorized') {
+            void recoverPendingSynchronization();
+          }
+        });
       }
     };
 
     const handleOnline = () => {
       unavailableStreakRef.current = 0;
       if (sessionRef.current && !isDeviceLockedRef.current) {
-        void verifyActiveSession({ urgent: true });
+        void verifyActiveSession({ urgent: true }).then((ok) => {
+          if (ok && authLifecycleStateRef.current === 'authorized') {
+            void recoverPendingSynchronization();
+          }
+        });
       }
     };
 
@@ -545,6 +604,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthLifecycleState('authorized');
         if (sessionData.user?.id) {
           setActiveSyncSession(sessionData.user.id);
+          void recoverPendingSynchronization();
         }
         await refreshAuthStatus();
         return { success: true, session: result.session };
