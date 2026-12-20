@@ -72,6 +72,10 @@
   --ne-indigo: rgb(99 102 241);
   --ne-indigo-2: rgb(129 140 248);
   --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(99 102 241 / 0.055) 0%, rgb(139 92 246 / 0.025) 42%, transparent 74%);
+  /* Neural Control settings watermark tokens (Classic Light) */
+  --nct-steel: rgb(71 118 158);
+  --nct-steel-2: rgb(100 148 184);
+  --nct-atmosphere: radial-gradient(circle at 72% 48%, rgb(71 118 158 / 0.055) 0%, rgb(100 148 184 / 0.025) 42%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Light) */
   --nb-page-opacity: 0.135;
   --nb-page-opacity-mobile: 0.095;
@@ -138,6 +142,10 @@
   --ne-indigo: rgb(129 140 248);
   --ne-indigo-2: rgb(165 180 252);
   --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(129 140 248 / 0.09) 0%, rgb(139 92 246 / 0.038) 44%, transparent 74%);
+  /* Neural Control settings watermark tokens (Classic Dark) */
+  --nct-steel: rgb(125 170 206);
+  --nct-steel-2: rgb(156 198 224);
+  --nct-atmosphere: radial-gradient(circle at 72% 48%, rgb(125 170 206 / 0.088) 0%, rgb(156 198 224 / 0.038) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Dark) */
   --nb-page-opacity: 0.17;
   --nb-page-opacity-mobile: 0.12;
@@ -198,6 +206,10 @@
   --ne-indigo: rgb(79 70 229);
   --ne-indigo-2: rgb(109 122 214);
   --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(79 70 229 / 0.05) 0%, rgb(156 198 224 / 0.035) 44%, transparent 74%);
+  /* Neural Control settings watermark tokens (Arctic Light) */
+  --nct-steel: rgb(62 110 148);
+  --nct-steel-2: rgb(96 146 182);
+  --nct-atmosphere: radial-gradient(circle at 72% 48%, rgb(62 110 148 / 0.052) 0%, rgb(156 198 224 / 0.035) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Light) */
   --nb-page-opacity: 0.14;
   --nb-page-opacity-mobile: 0.10;
@@ -257,6 +269,10 @@
   --ne-indigo: rgb(129 140 248);
   --ne-indigo-2: rgb(165 180 252);
   --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(129 140 248 / 0.085) 0%, rgb(156 198 224 / 0.04) 44%, transparent 74%);
+  /* Neural Control settings watermark tokens (Arctic Dark) */
+  --nct-steel: rgb(142 186 218);
+  --nct-steel-2: rgb(174 210 236);
+  --nct-atmosphere: radial-gradient(circle at 72% 48%, rgb(142 186 218 / 0.088) 0%, rgb(156 198 224 / 0.04) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Dark) */
   --nb-page-opacity: 0.175;
   --nb-page-opacity-mobile: 0.125;

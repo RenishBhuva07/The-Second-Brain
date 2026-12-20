@@ -16,6 +16,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SecuritySettingsSection } from '@/components/settings/SecuritySettingsSection';
 import { DataMigrationSection } from '@/components/settings/DataMigrationSection';
 import { SettingCard } from '@/components/settings/SettingCard';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 import { isPhase5MigrationCompleted } from '@/lib/supabase/personalDataService';
 import {
   CODE_SIZE_OPTIONS,
@@ -176,10 +177,12 @@ export function SettingsPage() {
   };
 
   return (
-    <div
-      className="mx-auto pb-20 transition-all duration-300 ease-out"
-      style={{ maxWidth: 'calc(var(--reading-width, 46rem) + 4rem)' }}
-    >
+    <>
+      <PageWatermarkBackground variant="settings" />
+      <div
+        className="mx-auto pb-20 transition-all duration-300 ease-out"
+        style={{ maxWidth: 'calc(var(--reading-width, 46rem) + 4rem)' }}
+      >
       <PageHeader
         eyebrow="Make it yours"
         title="Settings"
@@ -466,7 +469,8 @@ export function SettingsPage() {
           <SecuritySettingsSection />
         </SettingGroup>
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 
