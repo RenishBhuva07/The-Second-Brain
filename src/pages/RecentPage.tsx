@@ -10,6 +10,7 @@ import type { Topic } from '@/types/content';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function RecentPage() {
   const { getNoteBySlug } = useNotes();
@@ -46,7 +47,9 @@ export function RecentPage() {
   }, [entries, filteredTopics]);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <>
+      <PageWatermarkBackground variant="recent" />
+      <div className="mx-auto max-w-4xl">
       <PageHeader
         eyebrow="Pick up where you left off"
         title="Recently Viewed"
@@ -128,6 +131,7 @@ export function RecentPage() {
           })}
         </ol>
       )}
-    </div>
+      </div>
+    </>
   );
 }

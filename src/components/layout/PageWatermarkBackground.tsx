@@ -6,6 +6,7 @@ import { NeuralLibraryArtwork } from '@/components/notes/NeuralLibraryArtwork';
 import { NeuralMemoryArtwork } from '@/components/bookmarks/NeuralMemoryArtwork';
 import { NeuralHighlightsArtwork } from '@/components/favorites/NeuralHighlightsArtwork';
 import { NeuralHorizonArtwork } from '@/components/neuralGoals/NeuralHorizonArtwork';
+import { NeuralEchoArtwork } from '@/components/recent/NeuralEchoArtwork';
 
 export const PAGE_BACKGROUND_SLOT_ID = 'dashboard-background-slot';
 
@@ -14,7 +15,8 @@ export type PageWatermarkVariant =
   | 'library'
   | 'bookmarks'
   | 'favorites'
-  | 'goals';
+  | 'goals'
+  | 'recent';
 
 interface PageWatermarkBackgroundProps {
   variant: PageWatermarkVariant;
@@ -58,7 +60,9 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
           ? 'neural-memory-background'
           : variant === 'favorites'
             ? 'neural-highlights-background'
-            : 'neural-horizon-background');
+            : variant === 'goals'
+              ? 'neural-horizon-background'
+              : 'neural-echo-background');
 
   const atmosphereBackground =
     variant === 'bookmarks'
@@ -67,7 +71,9 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
         ? 'var(--nh-atmosphere, var(--nc-atmosphere))'
         : variant === 'goals'
           ? 'var(--ng-atmosphere, var(--nc-atmosphere))'
-          : 'var(--nc-atmosphere)';
+          : variant === 'recent'
+            ? 'var(--ne-atmosphere, var(--nc-atmosphere))'
+            : 'var(--nc-atmosphere)';
 
   const layer = (
     <div
@@ -93,8 +99,10 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
           <NeuralMemoryArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         ) : variant === 'favorites' ? (
           <NeuralHighlightsArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
-        ) : (
+        ) : variant === 'goals' ? (
           <NeuralHorizonArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
+        ) : (
+          <NeuralEchoArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         )}
       </div>
     </div>

@@ -68,6 +68,10 @@
   --ng-horizon: rgb(220 38 68);
   --ng-horizon-2: rgb(190 72 92);
   --ng-atmosphere: radial-gradient(circle at 72% 48%, rgb(220 38 68 / 0.05) 0%, rgb(190 72 92 / 0.022) 42%, transparent 74%);
+  /* Neural Echo recent watermark tokens (Classic Light) */
+  --ne-indigo: rgb(99 102 241);
+  --ne-indigo-2: rgb(129 140 248);
+  --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(99 102 241 / 0.055) 0%, rgb(139 92 246 / 0.025) 42%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Light) */
   --nb-page-opacity: 0.135;
   --nb-page-opacity-mobile: 0.095;
@@ -130,6 +134,10 @@
   --ng-horizon: rgb(244 63 94);
   --ng-horizon-2: rgb(225 102 126);
   --ng-atmosphere: radial-gradient(circle at 72% 48%, rgb(244 63 94 / 0.085) 0%, rgb(225 102 126 / 0.036) 44%, transparent 74%);
+  /* Neural Echo recent watermark tokens (Classic Dark) */
+  --ne-indigo: rgb(129 140 248);
+  --ne-indigo-2: rgb(165 180 252);
+  --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(129 140 248 / 0.09) 0%, rgb(139 92 246 / 0.038) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Dark) */
   --nb-page-opacity: 0.17;
   --nb-page-opacity-mobile: 0.12;
@@ -186,6 +194,10 @@
   --ng-horizon: rgb(210 24 56);
   --ng-horizon-2: rgb(172 68 88);
   --ng-atmosphere: radial-gradient(circle at 72% 48%, rgb(210 24 56 / 0.048) 0%, rgb(156 198 224 / 0.032) 44%, transparent 74%);
+  /* Neural Echo recent watermark tokens (Arctic Light) */
+  --ne-indigo: rgb(79 70 229);
+  --ne-indigo-2: rgb(109 122 214);
+  --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(79 70 229 / 0.05) 0%, rgb(156 198 224 / 0.035) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Light) */
   --nb-page-opacity: 0.14;
   --nb-page-opacity-mobile: 0.10;
@@ -241,6 +253,10 @@
   --ng-horizon: rgb(244 63 88);
   --ng-horizon-2: rgb(224 108 130);
   --ng-atmosphere: radial-gradient(circle at 72% 48%, rgb(244 63 88 / 0.082) 0%, rgb(156 198 224 / 0.038) 44%, transparent 74%);
+  /* Neural Echo recent watermark tokens (Arctic Dark) */
+  --ne-indigo: rgb(129 140 248);
+  --ne-indigo-2: rgb(165 180 252);
+  --ne-atmosphere: radial-gradient(circle at 72% 48%, rgb(129 140 248 / 0.085) 0%, rgb(156 198 224 / 0.04) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Dark) */
   --nb-page-opacity: 0.175;
   --nb-page-opacity-mobile: 0.125;
