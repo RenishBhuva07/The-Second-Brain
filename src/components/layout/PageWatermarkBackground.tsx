@@ -8,6 +8,7 @@ import { NeuralHighlightsArtwork } from '@/components/favorites/NeuralHighlights
 import { NeuralHorizonArtwork } from '@/components/neuralGoals/NeuralHorizonArtwork';
 import { NeuralEchoArtwork } from '@/components/recent/NeuralEchoArtwork';
 import { NeuralControlArtwork } from '@/components/settings/NeuralControlArtwork';
+import { NeuralAtlasArtwork } from '@/components/categories/NeuralAtlasArtwork';
 
 export const PAGE_BACKGROUND_SLOT_ID = 'dashboard-background-slot';
 
@@ -18,7 +19,8 @@ export type PageWatermarkVariant =
   | 'favorites'
   | 'goals'
   | 'recent'
-  | 'settings';
+  | 'settings'
+  | 'atlas';
 
 interface PageWatermarkBackgroundProps {
   variant: PageWatermarkVariant;
@@ -66,7 +68,9 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
               ? 'neural-horizon-background'
               : variant === 'recent'
                 ? 'neural-echo-background'
-                : 'neural-control-background');
+                : variant === 'settings'
+                  ? 'neural-control-background'
+                  : 'neural-atlas-background');
 
   const atmosphereBackground =
     variant === 'bookmarks'
@@ -79,7 +83,9 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
             ? 'var(--ne-atmosphere, var(--nc-atmosphere))'
             : variant === 'settings'
               ? 'var(--nct-atmosphere, var(--nc-atmosphere))'
-              : 'var(--nc-atmosphere)';
+              : variant === 'atlas'
+                ? 'var(--na-atmosphere, var(--nc-atmosphere))'
+                : 'var(--nc-atmosphere)';
 
   const layer = (
     <div
@@ -109,8 +115,10 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
           <NeuralHorizonArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         ) : variant === 'recent' ? (
           <NeuralEchoArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
-        ) : (
+        ) : variant === 'settings' ? (
           <NeuralControlArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
+        ) : (
+          <NeuralAtlasArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         )}
       </div>
     </div>

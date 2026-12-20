@@ -8,6 +8,7 @@ import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { countActiveSubcategoriesByCategory } from '@/lib/classification';
 import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function CategoriesPage() {
   const { activeCategories } = useCategories();
@@ -31,7 +32,9 @@ export function CategoriesPage() {
   }, []);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <>
+      <PageWatermarkBackground variant="atlas" />
+      <div className="mx-auto max-w-6xl">
       <PageHeader
         eyebrow="Browse"
         title="Categories"
@@ -169,6 +172,7 @@ export function CategoriesPage() {
           );
         })}
       </div>
-    </div>
+      </div>
+    </>
   );
 }
