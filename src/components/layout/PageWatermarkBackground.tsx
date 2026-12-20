@@ -4,10 +4,11 @@ import { SettingsContext } from '@/context/SettingsContext';
 import { NeuralConsciousnessArtwork } from '@/components/dashboard/NeuralConsciousnessArtwork';
 import { NeuralLibraryArtwork } from '@/components/notes/NeuralLibraryArtwork';
 import { NeuralMemoryArtwork } from '@/components/bookmarks/NeuralMemoryArtwork';
+import { NeuralHighlightsArtwork } from '@/components/favorites/NeuralHighlightsArtwork';
 
 export const PAGE_BACKGROUND_SLOT_ID = 'dashboard-background-slot';
 
-export type PageWatermarkVariant = 'consciousness' | 'library' | 'bookmarks';
+export type PageWatermarkVariant = 'consciousness' | 'library' | 'bookmarks' | 'favorites';
 
 interface PageWatermarkBackgroundProps {
   variant: PageWatermarkVariant;
@@ -47,12 +48,16 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
       ? 'neural-consciousness-background'
       : variant === 'library'
         ? 'neural-library-background'
-        : 'neural-memory-background');
+        : variant === 'bookmarks'
+          ? 'neural-memory-background'
+          : 'neural-highlights-background');
 
   const atmosphereBackground =
     variant === 'bookmarks'
       ? 'var(--nm-atmosphere, var(--nc-atmosphere))'
-      : 'var(--nc-atmosphere)';
+      : variant === 'favorites'
+        ? 'var(--nh-atmosphere, var(--nc-atmosphere))'
+        : 'var(--nc-atmosphere)';
 
   const layer = (
     <div
@@ -74,8 +79,10 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
           <NeuralConsciousnessArtwork className="absolute top-1/2 -translate-y-1/2 right-[-8%] h-auto w-[134%] max-w-none aspect-[948/878] sm:right-[-16px] sm:h-[96%] sm:w-auto lg:right-[-8px] lg:h-[108%]" />
         ) : variant === 'library' ? (
           <NeuralLibraryArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
-        ) : (
+        ) : variant === 'bookmarks' ? (
           <NeuralMemoryArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
+        ) : (
+          <NeuralHighlightsArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         )}
       </div>
     </div>

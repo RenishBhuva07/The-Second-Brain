@@ -9,6 +9,7 @@ import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useNotes } from '@/context/NotesContext';
 import { useEffect, useMemo } from 'react';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function FavoritesPage() {
   const { getNoteBySlug } = useNotes();
@@ -36,7 +37,9 @@ export function FavoritesPage() {
   } = useLearningStatusFilter(savedFavorites);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <>
+      <PageWatermarkBackground variant="favorites" />
+      <div className="mx-auto max-w-6xl">
       <PageHeader
         eyebrow="Quick access"
         title="Favorites"
@@ -103,6 +106,7 @@ export function FavoritesPage() {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

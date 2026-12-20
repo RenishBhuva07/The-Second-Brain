@@ -60,6 +60,10 @@
   --nm-sapphire: rgb(37 99 235);
   --nm-sapphire-2: rgb(2 132 199);
   --nm-atmosphere: radial-gradient(circle at 72% 48%, rgb(37 99 235 / 0.055) 0%, rgb(14 165 233 / 0.025) 42%, transparent 74%);
+  /* Neural Highlights favorites watermark tokens (Classic Light) */
+  --nh-amber: rgb(217 119 6);
+  --nh-amber-2: rgb(180 130 32);
+  --nh-atmosphere: radial-gradient(circle at 72% 48%, rgb(217 119 6 / 0.055) 0%, rgb(245 158 11 / 0.025) 42%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Light) */
   --nb-page-opacity: 0.135;
   --nb-page-opacity-mobile: 0.095;
@@ -114,6 +118,10 @@
   --nm-sapphire: rgb(96 165 250);
   --nm-sapphire-2: rgb(56 189 248);
   --nm-atmosphere: radial-gradient(circle at 72% 48%, rgb(59 130 246 / 0.095) 0%, rgb(56 189 248 / 0.04) 44%, transparent 74%);
+  /* Neural Highlights favorites watermark tokens (Classic Dark) */
+  --nh-amber: rgb(251 191 36);
+  --nh-amber-2: rgb(217 165 65);
+  --nh-atmosphere: radial-gradient(circle at 72% 48%, rgb(245 158 11 / 0.09) 0%, rgb(251 191 36 / 0.038) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Classic Dark) */
   --nb-page-opacity: 0.17;
   --nb-page-opacity-mobile: 0.12;
@@ -162,6 +170,10 @@
   --nm-sapphire: rgb(29 78 216);
   --nm-sapphire-2: rgb(14 116 144);
   --nm-atmosphere: radial-gradient(circle at 72% 48%, rgb(29 78 216 / 0.05) 0%, rgb(14 165 233 / 0.04) 44%, transparent 74%);
+  /* Neural Highlights favorites watermark tokens (Arctic Light) */
+  --nh-amber: rgb(202 112 10);
+  --nh-amber-2: rgb(168 122 36);
+  --nh-atmosphere: radial-gradient(circle at 72% 48%, rgb(202 112 10 / 0.05) 0%, rgb(245 158 11 / 0.025) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Light) */
   --nb-page-opacity: 0.14;
   --nb-page-opacity-mobile: 0.10;
@@ -209,6 +221,10 @@
   --nm-sapphire: rgb(96 165 250);
   --nm-sapphire-2: rgb(125 211 252);
   --nm-atmosphere: radial-gradient(circle at 72% 48%, rgb(59 130 246 / 0.09) 0%, rgb(125 211 252 / 0.05) 44%, transparent 74%);
+  /* Neural Highlights favorites watermark tokens (Arctic Dark) */
+  --nh-amber: rgb(251 191 36);
+  --nh-amber-2: rgb(232 178 78);
+  --nh-atmosphere: radial-gradient(circle at 72% 48%, rgb(245 158 11 / 0.085) 0%, rgb(251 191 36 / 0.04) 44%, transparent 74%);
   /* Neural Blueprint category artwork tokens (Arctic Dark) */
   --nb-page-opacity: 0.175;
   --nb-page-opacity-mobile: 0.125;
