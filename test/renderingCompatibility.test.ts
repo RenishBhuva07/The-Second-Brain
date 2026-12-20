@@ -57,6 +57,7 @@ import { FavoritesPage } from "../src/pages/FavoritesPage.tsx";
 import { AllNotesPage } from "../src/pages/AllNotesPage.tsx";
 import { DashboardPage } from "../src/pages/DashboardPage.tsx";
 import { NeuralConsciousnessBackground } from "../src/components/dashboard/NeuralConsciousnessBackground.tsx";
+import { PageWatermarkBackground } from "../src/components/layout/PageWatermarkBackground.tsx";
 import {
   DEFAULT_SETTINGS,
   SettingsContext,
@@ -1548,6 +1549,114 @@ test("16. Rendering Compatibility: BookmarksPage & FavoritesPage render context-
       allNotesHtml.includes("h-[144px] w-[144px]"),
       false,
       "AllNotesPage must not render Bookmarks or Favorites watermarks",
+    );
+
+    // 5. Page-level watermarks are isolated per route (Neural Highlights exclusive to FavoritesPage)
+    assert.ok(
+      favoritesHtml.includes('data-testid="neural-highlights-background"'),
+      "FavoritesPage must render the Neural Highlights page-level watermark",
+    );
+    assert.ok(
+      favoritesHtml.includes("var(--nh-atmosphere, var(--nc-atmosphere))") &&
+        favoritesHtml.includes("var(--nh-amber"),
+      "Neural Highlights watermark must use Favorites amber theme tokens",
+    );
+    assert.ok(
+      favoritesHtml.includes('aria-hidden="true"') &&
+        favoritesHtml.includes('focusable="false"'),
+      "Neural Highlights watermark must be non-interactive and hidden from assistive tech",
+    );
+    assert.ok(
+      bookmarksHtml.includes('data-testid="neural-memory-background"') &&
+        !bookmarksHtml.includes("neural-highlights-background"),
+      "BookmarksPage must render Neural Memory and never Neural Highlights",
+    );
+    assert.ok(
+      allNotesHtml.includes('data-testid="neural-library-background"') &&
+        !allNotesHtml.includes("neural-highlights-background") &&
+        !allNotesHtml.includes("neural-horizon-background"),
+      "AllNotesPage must render Neural Library and never Neural Highlights or Neural Horizon",
+    );
+    assert.ok(
+      !favoritesHtml.includes("neural-horizon-background") &&
+        !bookmarksHtml.includes("neural-horizon-background"),
+      "FavoritesPage and BookmarksPage must never render Neural Horizon",
+    );
+
+    // 6. Neural Horizon goals variant renders crimson horizon tokens & accessibility attributes
+    const horizonHtml = renderToStaticMarkup(
+      React.createElement(PageWatermarkBackground, { variant: "goals" }),
+    );
+    assert.ok(
+      horizonHtml.includes('data-testid="neural-horizon-background"'),
+      "Goals watermark must render neural-horizon-background test id",
+    );
+    assert.ok(
+      horizonHtml.includes("var(--ng-atmosphere, var(--nc-atmosphere))") &&
+        horizonHtml.includes("var(--ng-horizon"),
+      "Neural Horizon watermark must use Neural Goals crimson horizon theme tokens",
+    );
+    assert.ok(
+      horizonHtml.includes('aria-hidden="true"') &&
+        horizonHtml.includes('focusable="false"') &&
+        horizonHtml.includes("pointer-events-none") &&
+        horizonHtml.includes("select-none"),
+      "Neural Horizon watermark must be non-interactive and hidden from assistive tech",
+    );
+
+    // 7. Neural Echo (recent) and Neural Control (settings) variants render theme tokens & accessibility attributes
+    const echoHtml = renderToStaticMarkup(
+      React.createElement(PageWatermarkBackground, { variant: "recent" }),
+    );
+    assert.ok(
+      echoHtml.includes('data-testid="neural-echo-background"') &&
+        echoHtml.includes("var(--ne-atmosphere, var(--nc-atmosphere))") &&
+        echoHtml.includes("var(--ne-indigo") &&
+        echoHtml.includes('aria-hidden="true"') &&
+        echoHtml.includes('focusable="false"'),
+      "Neural Echo watermark must render recent indigo tokens and non-interactive attributes",
+    );
+
+    const controlHtml = renderToStaticMarkup(
+      React.createElement(PageWatermarkBackground, { variant: "settings" }),
+    );
+    assert.ok(
+      controlHtml.includes('data-testid="neural-control-background"') &&
+        controlHtml.includes("var(--nct-atmosphere, var(--nc-atmosphere))") &&
+        controlHtml.includes("var(--nct-steel") &&
+        controlHtml.includes('aria-hidden="true"') &&
+        controlHtml.includes('focusable="false"'),
+      "Neural Control watermark must render settings steel-blue tokens and non-interactive attributes",
+    );
+    assert.ok(
+      !allNotesHtml.includes("neural-echo-background") &&
+        !allNotesHtml.includes("neural-control-background") &&
+        !bookmarksHtml.includes("neural-echo-background") &&
+        !bookmarksHtml.includes("neural-control-background") &&
+        !favoritesHtml.includes("neural-echo-background") &&
+        !favoritesHtml.includes("neural-control-background"),
+      "Other pages must never render Neural Echo or Neural Control watermarks",
+    );
+
+    // 8. Neural Atlas (categories) variant renders atlas tokens, accessibility attributes, and route isolation
+    const atlasHtml = renderToStaticMarkup(
+      React.createElement(PageWatermarkBackground, { variant: "atlas" }),
+    );
+    assert.ok(
+      atlasHtml.includes('data-testid="neural-atlas-background"') &&
+        atlasHtml.includes("var(--na-atmosphere, var(--nc-atmosphere))") &&
+        atlasHtml.includes("var(--na-primary") &&
+        atlasHtml.includes('aria-hidden="true"') &&
+        atlasHtml.includes('focusable="false"') &&
+        atlasHtml.includes("pointer-events-none") &&
+        atlasHtml.includes("select-none"),
+      "Neural Atlas watermark must render categories atlas tokens and non-interactive attributes",
+    );
+    assert.ok(
+      !allNotesHtml.includes("neural-atlas-background") &&
+        !bookmarksHtml.includes("neural-atlas-background") &&
+        !favoritesHtml.includes("neural-atlas-background"),
+      "Other pages must never render Neural Atlas watermark",
     );
   } finally {
     if (prevWindow === undefined) {
