@@ -37,6 +37,7 @@ import { EmptyState } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { NeuralGoalCard, type NeuralGoalCardProps } from '@/components/neuralGoals/NeuralGoalCard';
 import { NeuralGoalsHeroArtwork } from '@/components/neuralGoals/NeuralGoalsHeroArtwork';
+import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 import { useCategories } from '@/context/CategoryContext';
 import { useNotes } from '@/context/NotesContext';
 import { RoadmapContext } from '@/context/RoadmapContext';
@@ -208,7 +209,9 @@ export function NeuralGoalsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-[calc(8rem+env(safe-area-inset-bottom))]">
+    <>
+      <PageWatermarkBackground variant="goals" />
+      <div className="mx-auto max-w-6xl space-y-8 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-[calc(8rem+env(safe-area-inset-bottom))]">
       {/* Page Hero */}
       <section className="relative overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-8">
         <div
@@ -492,6 +495,7 @@ export function NeuralGoalsPage() {
         loading={actionLoading}
         errorMessage={actionError}
       />
-    </div>
+      </div>
+    </>
   );
 }
