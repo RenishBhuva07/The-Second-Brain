@@ -160,15 +160,12 @@ export function AuthGateScreen() {
   const handleSuccessfulUnlockRedirect = useCallback(() => {
     if (hasNavigatedRef.current) return;
     hasNavigatedRef.current = true;
-    // Brief cinematic awakening resonance
     setIsAwakened(true);
-    setTimeout(() => {
-      // Safe internal redirect only (strip leading slashes / avoid open redirects)
-      const target = destination.startsWith('/') && !destination.startsWith('//') ? destination : '/';
-      // If target is '/unlock', go to '/' to prevent loop
-      const safeTarget = target === '/unlock' ? '/' : target;
-      navigate(safeTarget, { replace: true });
-    }, 700);
+    // Safe internal redirect only (strip leading slashes / avoid open redirects)
+    const target = destination.startsWith('/') && !destination.startsWith('//') ? destination : '/';
+    // If target is '/unlock', go to '/' to prevent loop
+    const safeTarget = target === '/unlock' ? '/' : target;
+    navigate(safeTarget, { replace: true });
   }, [destination, navigate]);
 
   // If already authenticated (e.g. user navigated to /unlock directly while logged in)

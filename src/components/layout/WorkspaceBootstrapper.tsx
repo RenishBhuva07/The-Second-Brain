@@ -7,6 +7,7 @@ import {
   inspectLocalData,
 } from '@/lib/supabase/migrationService';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { NeuralPulseLoader } from '@/components/ui/NeuralPulseLoader';
 
 interface WorkspaceBootstrapperProps {
   children: ReactNode;
@@ -16,15 +17,15 @@ interface WorkspaceBootstrapperProps {
  * Coordinates deterministic application startup:
  * Authentication -> Owner Authorization -> Remote Migration Check -> Auto-Migration -> Remote Hydration -> Ready.
  *
- * Prevents race conditions between migration and active UI mutations.
+ * When remote migration is already verified (the standard case), renders children immediately
+ * without introducing a redundant full-screen loading transition.
  */
 export function WorkspaceBootstrapper({ children }: WorkspaceBootstrapperProps) {
   const { isInitialized, isAuthenticated, user } = useAuth();
   const userId = user?.id;
 
-  const [isReady, setIsReady] = useState(false);
+  const [isReady, setIsReady] = useState(true);
   const [isBootstrapping, setIsBootstrapping] = useState(false);
-  const [progressMessage, setProgressMessage] = useState('Verifying workspace cloud status...');
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -34,15 +35,12 @@ export function WorkspaceBootstrapper({ children }: WorkspaceBootstrapperProps) 
     // Do nothing until authenticated
     const activeUserId = userId;
     if (!isInitialized || !isAuthenticated || !activeUserId) {
-      setIsReady(false);
       setIsBootstrapping(false);
       return;
     }
 
     async function bootstrap() {
-      setIsBootstrapping(true);
       setBootstrapError(null);
-      setProgressMessage('Checking cloud database state...');
 
       try {
         // 1. Check if remote migration is already verified and active
@@ -56,31 +54,23 @@ export function WorkspaceBootstrapper({ children }: WorkspaceBootstrapperProps) 
           return;
         }
 
-        // 2. Migration is pending: inspect local storage to determine what exists
-        setProgressMessage('Inspecting local records for migration...');
-        const inspection = await inspectLocalData();
+        // 2. Migration is pending: block UI and inspect local storage
+        if (isMounted) {
+          setIsReady(false);
+          setIsBootstrapping(true);
+        }
+        await inspectLocalData();
 
         // 3. Execute safe, atomic, idempotent migration
-        setProgressMessage(
-          inspection.recordCounts.total > 0
-            ? `Migrating ${inspection.recordCounts.total} local records to Supabase...`
-            : 'Initializing clean cloud workspace...'
-        );
-
-        await executeMigration(activeUserId!, supabase, {
-          onProgress: (p) => {
-            if (isMounted) {
-              setProgressMessage(p.message);
-            }
-          },
-        });
+        await executeMigration(activeUserId!, supabase);
 
         if (isMounted) {
           setIsReady(true);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('[WorkspaceBootstrapper] Bootstrap failed:', err);
         if (isMounted) {
+          setIsReady(false);
           setBootstrapError(
             err instanceof Error ? err.message : 'Failed to synchronize workspace with Supabase.'
           );
@@ -138,15 +128,9 @@ export function WorkspaceBootstrapper({ children }: WorkspaceBootstrapperProps) 
     );
   }
 
-  // Active bootstrapping in progress
+  // Active migration bootstrapping in progress
   if (!isReady || isBootstrapping) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-6 text-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent mb-4" />
-        <h3 className="text-base font-semibold text-ink">The Second Brain</h3>
-        <p className="mt-2 text-sm text-muted animate-pulse">{progressMessage}</p>
-      </div>
-    );
+    return <NeuralPulseLoader variant="fullscreen" label="Preparing workspace" />;
   }
 
   return <>{children}</>;

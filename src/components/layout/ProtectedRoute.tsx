@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { NeuralPulseLoader } from "@/components/ui/NeuralPulseLoader";
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -8,7 +9,7 @@ interface ProtectedRouteProps {
 
 /**
  * Route guard that protects all private application routes.
- * 1. While auth state is initializing: renders a minimal spinner, preventing dashboard flashing.
+ * 1. While auth state is initializing: renders the full-screen Neural Pulse loader, preventing dashboard flashing.
  * 2. When unauthenticated or device is locked: redirects seamlessly to dedicated `/unlock` route,
  *    preserving the requested destination in location.state.from so the user returns exactly
  *    where they intended after unlocking.
@@ -20,11 +21,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   // Prevent dashboard or route flashing during session hydration
   if (!isInitialized) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas">
-        <div className="h-7 w-7 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-      </div>
-    );
+    return <NeuralPulseLoader variant="fullscreen" label="Verifying session" />;
   }
 
   // Gated: Redirect to dedicated /unlock route while preserving intended destination
