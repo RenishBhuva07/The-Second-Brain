@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Bookmark, Brain, Flame, Library, Sparkles, TrendingUp } from 'lucide-react';
+import { Brain, Flame, Library, Sparkles, TrendingUp } from 'lucide-react';
 import { MetricWatermark } from '@/components/ui/CardWatermark';
 import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
 import type { LibraryReadingStats } from '@/lib/readingProgress';
@@ -52,9 +52,11 @@ export function MasteryHud({
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div
               className={`h-full rounded-full bg-accent transition-all duration-500 ease-out ${
-                isProgressLoading ? 'animate-pulse opacity-40' : ''
+                isProgressLoading ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''
               }`}
-              style={{ width: `${isProgressLoading || showUnavailableError ? 0 : overallPercent}%` }}
+              style={{
+                width: isProgressLoading ? '35%' : showUnavailableError ? '0%' : `${overallPercent}%`,
+              }}
             />
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
@@ -94,8 +96,12 @@ export function MasteryHud({
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out"
-              style={{ width: `${isBusy || showUnavailableError ? 0 : globalEval.learningPercent}%` }}
+              className={`h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out ${
+                isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''
+              }`}
+              style={{
+                width: isBusy ? '35%' : showUnavailableError ? '0%' : `${globalEval.learningPercent}%`,
+              }}
             />
           </div>
           <p className="mt-2 text-xs text-muted tabular-nums">

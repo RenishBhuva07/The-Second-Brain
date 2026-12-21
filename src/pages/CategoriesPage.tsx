@@ -119,9 +119,9 @@ export function CategoriesPage() {
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className={`h-full rounded-full transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse opacity-40' : ''}`}
+                        className={`h-full rounded-full transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
                         style={{
-                          width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${readingPercent}%`,
+                          width: isBusy ? '35%' : showUnavailableError || isEmptyCategory ? '0px' : `${readingPercent}%`,
                           backgroundColor: category.accent,
                         }}
                       />
@@ -138,8 +138,10 @@ export function CategoriesPage() {
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
-                        style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${learningPercent}%` }}
+                        className={`h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                        style={{
+                          width: isBusy ? '35%' : showUnavailableError || isEmptyCategory ? '0px' : `${learningPercent}%`,
+                        }}
                       />
                     </div>
                   </div>
@@ -161,8 +163,10 @@ export function CategoriesPage() {
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className="h-full rounded-full bg-purple-500 transition-[width] duration-500 ease-out"
-                        style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${revisionPercent}%` }}
+                        className={`h-full rounded-full bg-purple-500 transition-[width] duration-500 ease-out ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                        style={{
+                          width: isBusy ? '35%' : showUnavailableError || isEmptyCategory ? '0px' : `${revisionPercent}%`,
+                        }}
                       />
                     </div>
                   </div>

@@ -1,11 +1,6 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   DndContext,
   DragOverlay,
@@ -1035,10 +1030,11 @@ export function NeuralRoadmapView({
   // Loading state before first cache/remote response
   if (isLoading) {
     return (
-      <div className="space-y-4 pb-24 sm:pb-16" aria-busy="true" aria-label="Loading Neural Roadmap">
-        <div className="h-28 animate-pulse rounded-2xl border border-line bg-surface/70" />
-        <div className="h-20 animate-pulse rounded-2xl border border-line bg-surface/70" />
-        <div className="h-44 animate-pulse rounded-2xl border border-line bg-surface/70" />
+      <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading Neural Roadmap" className="space-y-4 pb-24 sm:pb-16">
+        <span className="sr-only">Loading Neural Roadmap</span>
+        <Skeleton className="h-28 rounded-2xl border border-line bg-surface/70" />
+        <Skeleton className="h-20 rounded-2xl border border-line bg-surface/70" />
+        <Skeleton className="h-44 rounded-2xl border border-line bg-surface/70" />
       </div>
     );
   }

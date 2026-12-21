@@ -22,6 +22,7 @@ import type {
 } from '@/lib/learningActivity';
 import { LearningActivityHeatmap } from './LearningActivityHeatmap';
 import { NeuralFlameWatermark } from './NeuralFlameWatermark';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 const SHORT_DATE_FORMAT: Intl.DateTimeFormatOptions = {
   month: 'short',
@@ -173,7 +174,10 @@ export function LearningActivity() {
       {/* Heatmap Body */}
       <div className="mt-5">
         {loading && calendar.totalActivities === 0 ? (
-          <div className="h-32 animate-pulse rounded-2xl bg-surface-2/60" aria-busy="true" />
+          <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading learning activity">
+            <span className="sr-only">Loading learning activity</span>
+            <Skeleton className="h-32 rounded-2xl bg-surface-2/60" />
+          </div>
         ) : (
           <LearningActivityHeatmap
             calendar={calendar}

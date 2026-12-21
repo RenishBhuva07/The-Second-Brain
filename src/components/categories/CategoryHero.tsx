@@ -231,10 +231,15 @@ export function CategoryHero({
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{
-                      width: `${isProgressLoading || isEvaluationLoading || showUnavailableError ? 0 : progressPercent}%`,
+                      width:
+                        isProgressLoading || isEvaluationLoading
+                          ? '35%'
+                          : showUnavailableError
+                            ? '0%'
+                            : `${progressPercent}%`,
                     }}
                     transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                    className={`h-full rounded-full ${isProgressLoading || isEvaluationLoading ? 'animate-pulse opacity-40' : ''}`}
+                    className={`h-full rounded-full ${isProgressLoading || isEvaluationLoading ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
                     style={{ backgroundColor: category.accent }}
                   />
                 </div>
@@ -255,8 +260,8 @@ export function CategoryHero({
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                        style={{ width: `${isEvaluationLoading ? 0 : learningPercent}%` }}
+                        className={`h-full rounded-full bg-emerald-500 transition-all duration-500 ${isEvaluationLoading ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                        style={{ width: isEvaluationLoading ? '35%' : `${learningPercent}%` }}
                       />
                     </div>
                     <p className="mt-1 text-[10px] text-muted tabular-nums">
@@ -278,8 +283,8 @@ export function CategoryHero({
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className="h-full rounded-full bg-purple-500 transition-all duration-500"
-                        style={{ width: `${isEvaluationLoading ? 0 : revisionCoveragePercent}%` }}
+                        className={`h-full rounded-full bg-purple-500 transition-all duration-500 ${isEvaluationLoading ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                        style={{ width: isEvaluationLoading ? '35%' : `${revisionCoveragePercent}%` }}
                       />
                     </div>
                     <p className="mt-1 text-[10px] text-muted tabular-nums">

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Brain, Check, CheckCircle2, History, MessageSquarePlus, X } from 'lucide-react';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { NeuralModal } from '@/components/ui/NeuralModal';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 interface NoteRevisionActionsProps {
   topicSlug: string;
@@ -74,9 +75,8 @@ export function NoteRevisionActions({
 
   if (!isLearningHydrated) {
     return (
-      <div
+      <Skeleton
         className="note-hero-revision-group flex h-9 w-36 animate-pulse items-center rounded-[10px] bg-surface-2"
-        aria-hidden="true"
       />
     );
   }

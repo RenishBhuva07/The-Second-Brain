@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { getCategory } from '@/data/categories';
 import { useTodaysFocus } from '@/hooks/useTodaysFocus';
 import type { TodaysFocusItem } from '@/lib/todaysFocus';
@@ -120,11 +121,12 @@ export function TodaysFocus() {
 
       {/* Loading State */}
       {loading && (
-        <div className="mt-4 grid gap-2.5 sm:grid-cols-2" aria-busy="true">
+        <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading today's focus" className="mt-4 grid gap-2.5 sm:grid-cols-2">
+          <span className="sr-only">Loading today&apos;s focus</span>
           {[0, 1].map((idx) => (
-            <div
+            <Skeleton
               key={idx}
-              className="h-16 animate-pulse rounded-2xl border border-line/70 bg-surface-2/60"
+              className="h-16 rounded-2xl border border-line/70 bg-surface-2/60"
             />
           ))}
         </div>

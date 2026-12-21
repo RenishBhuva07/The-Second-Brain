@@ -110,9 +110,9 @@ export function CategoryMasteryList({
                   <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Read</span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
-                      className={`h-full rounded-full transition-[width] duration-500 ${isBusy ? 'animate-pulse opacity-40' : ''}`}
+                      className={`h-full rounded-full transition-[width] duration-500 ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
                       style={{
-                        width: isBusy || showUnavailableError ? '0px' : `${readingPct}%`,
+                        width: isBusy ? '35%' : showUnavailableError ? '0px' : `${readingPct}%`,
                         backgroundColor: item.accent,
                       }}
                     />
@@ -126,8 +126,10 @@ export function CategoryMasteryList({
                   <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Learn</span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
-                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
-                      style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${learningPct}%` }}
+                      className={`h-full rounded-full bg-emerald-500 transition-[width] duration-500 ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                      style={{
+                        width: isBusy ? '35%' : showUnavailableError || isEmptyCategory ? '0px' : `${learningPct}%`,
+                      }}
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -139,8 +141,10 @@ export function CategoryMasteryList({
                   <span className="w-12 shrink-0 text-[10px] font-medium text-muted">Revise</span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                     <div
-                      className="h-full rounded-full bg-purple-500 transition-[width] duration-500"
-                      style={{ width: isBusy || showUnavailableError || isEmptyCategory ? '0px' : `${revisionPct}%` }}
+                      className={`h-full rounded-full bg-purple-500 transition-[width] duration-500 ${isBusy ? 'animate-pulse motion-reduce:animate-none opacity-40' : ''}`}
+                      style={{
+                        width: isBusy ? '35%' : showUnavailableError || isEmptyCategory ? '0px' : `${revisionPct}%`,
+                      }}
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-purple-600 dark:text-purple-400">

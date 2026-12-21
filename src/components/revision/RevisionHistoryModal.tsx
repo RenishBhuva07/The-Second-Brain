@@ -16,6 +16,7 @@ import { LearningStatusBadge } from '@/components/ui/LearningStatusBadge';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { NeuralModal } from '@/components/ui/NeuralModal';
 import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 interface RevisionHistoryModalProps {
   isOpen: boolean;
@@ -148,9 +149,10 @@ export function RevisionHistoryModal({
         {/* Scrollable Timeline Body */}
         <div className="neural-scroll flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {!isLearningHydrated ? (
-            <div className="space-y-3" aria-busy="true" aria-label="Loading learning history">
-              <div className="h-20 animate-pulse rounded-2xl bg-surface-2" />
-              <div className="h-20 animate-pulse rounded-2xl bg-surface-2" />
+            <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading learning history" className="space-y-3">
+              <span className="sr-only">Loading learning history</span>
+              <Skeleton className="h-20 rounded-2xl bg-surface-2" />
+              <Skeleton className="h-20 rounded-2xl bg-surface-2" />
             </div>
           ) : timeline.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line py-10 text-center">

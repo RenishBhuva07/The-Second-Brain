@@ -6,6 +6,7 @@ import type { NeuralGraphCanvasHandle } from './NeuralGraphCanvas';
 import { NeuralGraphControls } from './NeuralGraphControls';
 import { NeuralGraphNodeDetails } from './NeuralGraphNodeDetails';
 import { NeuralGraphStats } from './NeuralGraphStats';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 const LazyNeuralGraphCanvas = lazy(() =>
   import('./NeuralGraphCanvas').then((m) => ({ default: m.NeuralGraphCanvas }))
@@ -130,8 +131,9 @@ export function NeuralKnowledgeGraph() {
           style={{ height: 340 }}
         >
           {loading && filtered.nodes.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs text-muted">
-              Loading knowledge graph...
+            <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading knowledge graph" className="flex h-full w-full items-center justify-center p-4">
+              <span className="sr-only">Loading knowledge graph</span>
+              <Skeleton className="h-full w-full rounded-xl bg-surface-2/60" />
             </div>
           ) : filtered.nodes.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center p-6 text-center">
@@ -188,8 +190,9 @@ export function NeuralKnowledgeGraph() {
           ) : (
             <Suspense
               fallback={
-                <div className="flex h-full items-center justify-center text-xs text-muted">
-                  Loading graph engine...
+                <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading graph engine" className="flex h-full w-full items-center justify-center p-4">
+                  <span className="sr-only">Loading graph engine</span>
+                  <Skeleton className="h-full w-full rounded-xl bg-surface-2/60" />
                 </div>
               }
             >
