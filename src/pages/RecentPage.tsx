@@ -11,10 +11,11 @@ import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
 import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
+import { RecentViewSkeleton } from '@/components/skeletons/RecentViewSkeleton';
 
 export function RecentPage() {
-  const { getNoteBySlug } = useNotes();
-  const { recent, readingProgress } = useUserData();
+  const { getNoteBySlug, loading: notesLoading, hasAuthoritativeLoad } = useNotes();
+  const { recent, readingProgress, isHydrated: isUserDataHydrated } = useUserData();
 
   useEffect(() => {
     document.title = 'Recently Viewed · The Second Brain';
@@ -46,6 +47,10 @@ export function RecentPage() {
     return entries.filter((e) => allowedSlugs.has(e.topic.meta.slug));
   }, [entries, filteredTopics]);
 
+  const isInitialLoading =
+    (!isUserDataHydrated && entries.length === 0) ||
+    (recent.length > 0 && entries.length === 0 && (notesLoading || !hasAuthoritativeLoad));
+
   return (
     <>
       <PageWatermarkBackground variant="recent" />
@@ -65,7 +70,12 @@ export function RecentPage() {
         }
       />
 
-      {entries.length === 0 ? (
+      {isInitialLoading ? (
+        <RecentViewSkeleton
+          count={recent.length > 0 ? Math.min(recent.length, 4) : 4}
+          label="Loading recently viewed notes"
+        />
+      ) : entries.length === 0 ? (
         <EmptyState
           icon={History}
           title="Nothing read yet"

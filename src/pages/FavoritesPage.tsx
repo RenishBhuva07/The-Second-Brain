@@ -2,6 +2,7 @@ import { Star, Library } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
+import { NoteCardSkeleton } from '@/components/skeletons/NoteCardSkeleton';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
@@ -12,9 +13,15 @@ import { useEffect, useMemo } from 'react';
 import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function FavoritesPage() {
-  const { getNoteBySlug } = useNotes();
+  const { getNoteBySlug, loading: notesLoading, hasAuthoritativeLoad } = useNotes();
   const { isBookmarked, toggleBookmark } = useUserData();
-  const { favorites, isFavorited, toggleFavorite } = useFavorites();
+  const {
+    favorites,
+    isFavorited,
+    toggleFavorite,
+    isHydrated: isFavoritesHydrated,
+    isSyncing: isFavoritesSyncing,
+  } = useFavorites();
 
   useEffect(() => {
     document.title = 'Favorites · The Second Brain';
@@ -27,6 +34,12 @@ export function FavoritesPage() {
         .filter((topic): topic is NonNullable<typeof topic> => topic !== undefined),
     [favorites, getNoteBySlug],
   );
+
+  const isInitialLoading =
+    ((!isFavoritesHydrated || Boolean(isFavoritesSyncing)) &&
+      savedFavorites.length === 0 &&
+      favorites.length === 0) ||
+    (favorites.length > 0 && savedFavorites.length === 0 && (notesLoading || !hasAuthoritativeLoad));
 
   const {
     filterValue: learningStatus,
@@ -55,7 +68,12 @@ export function FavoritesPage() {
         }
       />
 
-      {savedFavorites.length === 0 ? (
+      {isInitialLoading ? (
+        <NoteCardSkeleton
+          count={favorites.length > 0 ? Math.min(favorites.length, 3) : 3}
+          label="Loading favorites"
+        />
+      ) : savedFavorites.length === 0 ? (
         <EmptyState
           icon={Star}
           title="No favorites yet"

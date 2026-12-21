@@ -36,6 +36,7 @@ import { NeuralDropdown, type NeuralDropdownOption } from '@/components/ui/Neura
 import { EmptyState } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { NeuralGoalCard, type NeuralGoalCardProps } from '@/components/neuralGoals/NeuralGoalCard';
+import { NeuralGoalCardSkeleton } from '@/components/skeletons/NeuralGoalCardSkeleton';
 import { NeuralGoalsHeroArtwork } from '@/components/neuralGoals/NeuralGoalsHeroArtwork';
 import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 import { useCategories } from '@/context/CategoryContext';
@@ -94,6 +95,7 @@ export function NeuralGoalsPage() {
     activatedGoals,
     archivedGoals,
     isLoading,
+    isHydrated,
     syncError,
     hasPendingOps,
     deactivateGoal,
@@ -361,7 +363,9 @@ export function NeuralGoalsPage() {
       </section>
 
       {/* Goal Collection */}
-      {filteredList.length === 0 ? (
+      {isLoading && !isHydrated && filteredList.length === 0 ? (
+        <NeuralGoalCardSkeleton count={3} label="Loading Neural Goals" />
+      ) : filteredList.length === 0 ? (
         <EmptyState
           icon={activeTab === 'archived' ? Archive : Target}
           title={

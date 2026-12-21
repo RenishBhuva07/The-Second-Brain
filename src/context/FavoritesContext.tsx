@@ -11,7 +11,6 @@ import {
 import {
   FAVORITES_STORAGE_KEY,
   loadStoredFavorites,
-  saveStoredFavorites,
   toggleFavoriteSlug,
   addFavoriteSlug,
   removeFavoriteSlug,
@@ -21,8 +20,6 @@ import {
   clearAllRemoteFavorites,
   deleteRemoteFavorite,
   fetchRemoteFavorites,
-  isPersonalDataSyncEnabled,
-  isPhase5MigrationCompleted,
   upsertRemoteFavorite,
 } from '@/lib/supabase/personalDataService';
 
@@ -33,20 +30,24 @@ export interface FavoritesContextValue {
   addFavorite: (slug: string, noteId?: string | null) => void;
   removeFavorite: (slug: string) => void;
   clearFavorites: () => void;
+  isHydrated: boolean;
   isSyncing?: boolean;
 }
 
 const FavoritesContext = createContext<FavoritesContextValue | null>(null);
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
-  const [favorites, setFavorites] = useState<string[]>(loadStoredFavorites);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const hasHydratedRef = useRef(false);
-  const deletedSlugsRef = useRef<Set<string>>(new Set());
-
   const auth = useContext(AuthContext);
+  const hasAuthProvider = auth !== null;
   const isAuthenticated = auth?.isAuthenticated ?? false;
-  const userId = auth?.user?.id;
+  const userId = auth?.user?.id ?? null;
+
+  const [favorites, setFavorites] = useState<string[]>(loadStoredFavorites);
+  const [isHydrated, setIsHydrated] = useState<boolean>(() => !hasAuthProvider);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const hydratedSessionKeyRef = useRef<string | null>(null);
+  const activeRequestIdRef = useRef(0);
+  const deletedSlugsRef = useRef<Set<string>>(new Set());
 
   // Synchronize across browser tabs
   useEffect(() => {
@@ -80,36 +81,51 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
 
   // Hydrate from Supabase when workspace authentication is established
   useEffect(() => {
-    if (!isAuthenticated || !userId) {
-      if (!isAuthenticated) {
-        hasHydratedRef.current = false;
-      }
+    if (!hasAuthProvider) {
+      setIsHydrated(true);
+      setIsSyncing(false);
       return;
     }
 
-    if (hasHydratedRef.current) return;
-    hasHydratedRef.current = true;
+    if (!isAuthenticated || !userId) {
+      hydratedSessionKeyRef.current = null;
+      activeRequestIdRef.current += 1;
+      setIsHydrated(false);
+      setIsSyncing(false);
+      return;
+    }
+
+    if (hydratedSessionKeyRef.current === userId) return;
+    hydratedSessionKeyRef.current = userId;
+    const requestId = ++activeRequestIdRef.current;
 
     let isMounted = true;
+    setIsHydrated(false);
     setIsSyncing(true);
 
     fetchRemoteFavorites(userId)
       .then((remoteSlugs) => {
-        if (!isMounted) return;
+        if (!isMounted || activeRequestIdRef.current !== requestId) return;
         // Authoritative source: Supabase is the single source of truth
         setFavorites(remoteSlugs);
+        setIsHydrated(true);
       })
       .catch((err) => {
         console.warn('[FavoritesContext] Notice: Remote favorites hydration skipped:', err);
+        if (isMounted && activeRequestIdRef.current === requestId) {
+          setIsHydrated(true);
+        }
       })
       .finally(() => {
-        if (isMounted) setIsSyncing(false);
+        if (isMounted && activeRequestIdRef.current === requestId) {
+          setIsSyncing(false);
+        }
       });
 
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, userId]);
+  }, [hasAuthProvider, isAuthenticated, userId]);
 
   const isFavorited = useCallback(
     (slug: string) => favorites.includes(slug),
@@ -212,9 +228,10 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       addFavorite,
       removeFavorite,
       clearFavorites,
+      isHydrated,
       isSyncing,
     }),
-    [favorites, isFavorited, toggleFavorite, addFavorite, removeFavorite, clearFavorites, isSyncing]
+    [favorites, isFavorited, toggleFavorite, addFavorite, removeFavorite, clearFavorites, isHydrated, isSyncing]
   );
 
   return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>;

@@ -2,6 +2,7 @@ import { Bookmark, Library } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { TopicCard } from '@/components/notes/TopicCard';
+import { NoteCardSkeleton } from '@/components/skeletons/NoteCardSkeleton';
 import { LearningStatusFilter } from '@/components/notes/LearningStatusFilter';
 import { useLearningStatusFilter } from '@/hooks/useLearningStatusFilter';
 import { getLearningStatusEmptyState } from '@/lib/learningStatus';
@@ -12,8 +13,8 @@ import { useEffect, useMemo } from 'react';
 import { PageWatermarkBackground } from '@/components/layout/PageWatermarkBackground';
 
 export function BookmarksPage() {
-  const { getNoteBySlug } = useNotes();
-  const { bookmarks, isBookmarked, toggleBookmark } = useUserData();
+  const { getNoteBySlug, loading: notesLoading, hasAuthoritativeLoad } = useNotes();
+  const { bookmarks, isBookmarked, toggleBookmark, isHydrated: isUserDataHydrated } = useUserData();
   const { isFavorited, toggleFavorite } = useFavorites();
 
   useEffect(() => {
@@ -24,6 +25,10 @@ export function BookmarksPage() {
     () => bookmarks.map((slug) => getNoteBySlug(slug)).filter((topic) => topic !== undefined),
     [bookmarks, getNoteBySlug],
   );
+
+  const isInitialLoading =
+    (!isUserDataHydrated && saved.length === 0) ||
+    (bookmarks.length > 0 && saved.length === 0 && (notesLoading || !hasAuthoritativeLoad));
 
   const {
     filterValue: learningStatus,
@@ -52,7 +57,12 @@ export function BookmarksPage() {
         }
       />
 
-      {saved.length === 0 ? (
+      {isInitialLoading ? (
+        <NoteCardSkeleton
+          count={bookmarks.length > 0 ? Math.min(bookmarks.length, 3) : 3}
+          label="Loading bookmarks"
+        />
+      ) : saved.length === 0 ? (
         <EmptyState
           icon={Bookmark}
           title="No bookmarks yet"
