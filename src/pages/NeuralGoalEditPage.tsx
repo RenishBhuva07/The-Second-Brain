@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Breadcrumbs, EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NeuralPulseLoader } from '@/components/ui/NeuralPulseLoader';
 import { NeuralGoalForm } from '@/components/neuralGoals/NeuralGoalForm';
 import { useCategories } from '@/context/CategoryContext';
 
@@ -20,11 +21,7 @@ export function NeuralGoalEditPage() {
   }, [goal]);
 
   if (isLoading && !goal) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-      </div>
-    );
+    return <NeuralPulseLoader variant="overlay" label="Loading neural goal" />;
   }
 
   if (!goal || goal.isBuiltin) {
