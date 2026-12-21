@@ -914,3 +914,119 @@
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Neural Pulse Unified Loader Animations (2.6s seamless cycle)
+   ========================================================================== */
+@keyframes neural-pulse-breathe {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes neural-pulse-aura {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes neural-pulse-trace {
+  0% {
+    stroke-dashoffset: 220;
+    opacity: 0.68;
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.68;
+  }
+}
+
+@keyframes neural-pulse-node {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+.neural-pulse-aura {
+  animation: neural-pulse-aura 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.neural-pulse-organic,
+.neural-pulse-breathe {
+  transform-origin: 60px 60px;
+  animation: neural-pulse-breathe 2.6s ease-in-out infinite;
+}
+
+.neural-pulse-trace {
+  stroke-dasharray: 56 164;
+  animation: neural-pulse-trace 2.6s linear infinite;
+}
+
+.neural-pulse-circuit-1,
+.neural-pulse-circuit-2,
+.neural-pulse-circuit-3 {
+  stroke-dasharray: 18 28;
+  animation: neural-pulse-trace 2.6s ease-in-out infinite;
+}
+
+.neural-pulse-circuit-2 {
+  animation-delay: 0.35s;
+}
+
+.neural-pulse-circuit-3 {
+  animation-delay: 0.7s;
+}
+
+.neural-pulse-node-1,
+.neural-pulse-node-2,
+.neural-pulse-node-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: neural-pulse-node 2.6s ease-in-out infinite;
+}
+
+.neural-pulse-node-2 {
+  animation-delay: 0.45s;
+}
+
+.neural-pulse-node-3 {
+  animation-delay: 0.9s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neural-pulse-aura,
+  .neural-pulse-organic,
+  .neural-pulse-breathe,
+  .neural-pulse-trace,
+  .neural-pulse-circuit-1,
+  .neural-pulse-circuit-2,
+  .neural-pulse-circuit-3,
+  .neural-pulse-node-1,
+  .neural-pulse-node-2,
+  .neural-pulse-node-3 {
+    animation: none !important;
+    transform: none !important;
+    opacity: 0.9 !important;
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}

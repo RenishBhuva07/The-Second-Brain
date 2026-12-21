@@ -17,9 +17,129 @@
       rel="stylesheet"
     />
     <title>The Second Brain | Your Knowledge. Your Rules. Your Way.</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('second-brain.settings');
+          var parsed = raw ? JSON.parse(raw) : {};
+          var theme = parsed && parsed.theme;
+          var scheme = parsed && parsed.colorScheme === 'arctic' ? 'arctic' : 'classic';
+          var isDark =
+            theme === 'dark' ||
+            (theme === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (isDark) root.classList.add('dark');
+          root.setAttribute('data-scheme', scheme);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: rgb(248 248 252);
+      }
+      html.dark,
+      html.dark body {
+        background: rgb(16 16 22);
+      }
+      html[data-scheme="arctic"],
+      html[data-scheme="arctic"] body {
+        background: rgb(241 243 244);
+      }
+      html[data-scheme="arctic"].dark,
+      html[data-scheme="arctic"].dark body {
+        background: rgb(14 19 26);
+      }
+      #np-boot {
+        min-height: 100vh;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        --np-ink: rgb(23 23 37 / 0.82);
+        --np-muted: rgb(107 107 124 / 0.82);
+        --np-accent: rgb(128 103 245);
+        --np-accent-2: rgb(184 168 255);
+      }
+      .dark #np-boot {
+        --np-ink: rgb(245 244 250 / 0.82);
+        --np-muted: rgb(163 161 179 / 0.82);
+        --np-accent: rgb(161 138 255);
+        --np-accent-2: rgb(124 104 230);
+      }
+      [data-scheme="arctic"] #np-boot {
+        --np-ink: rgb(28 35 44 / 0.82);
+        --np-muted: rgb(96 110 124 / 0.82);
+        --np-accent: rgb(228 0 43);
+        --np-accent-2: rgb(156 198 224);
+      }
+      [data-scheme="arctic"].dark #np-boot {
+        --np-ink: rgb(237 241 244 / 0.82);
+        --np-muted: rgb(155 172 187 / 0.82);
+        --np-accent: rgb(244 63 88);
+        --np-accent-2: rgb(156 198 224);
+      }
+      #np-boot svg {
+        width: 96px;
+        height: 96px;
+        overflow: visible;
+      }
+      @media (min-width: 640px) {
+        #np-boot svg {
+          width: 124px;
+          height: 124px;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="np-boot" role="status" aria-label="Loading">
+        <svg viewBox="0 0 120 120" fill="none" aria-hidden="true" focusable="false">
+          <defs>
+            <radialGradient id="np-boot-aura" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--np-accent)" stop-opacity="0.22" />
+              <stop offset="65%" stop-color="var(--np-accent-2)" stop-opacity="0.08" />
+              <stop offset="100%" stop-color="var(--np-accent)" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="np-boot-axis" x1="60" y1="20" x2="60" y2="100" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="var(--np-accent)" stop-opacity="0.32" />
+              <stop offset="50%" stop-color="var(--np-accent)" stop-opacity="1" />
+              <stop offset="100%" stop-color="var(--np-accent)" stop-opacity="0.32" />
+            </linearGradient>
+          </defs>
+          <circle cx="60" cy="60" r="48" fill="url(#np-boot-aura)" />
+          <line x1="60" y1="22" x2="60" y2="98" stroke="url(#np-boot-axis)" stroke-width="1.7" stroke-linecap="round" />
+          <circle cx="60" cy="24" r="1.9" fill="var(--np-accent)" />
+          <circle cx="60" cy="60" r="2.3" fill="var(--np-accent)" />
+          <circle cx="60" cy="96" r="1.9" fill="var(--np-accent)" />
+          <g>
+            <path d="M56 24 C47 22, 36 25, 29 33 C23 40, 20 50, 22 60 C19 67, 21 76, 27 83 C32 90, 41 96, 51 96 C54 96, 56 94, 56 91 Z" stroke="var(--np-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M52 33 C43 32, 35 37, 32 45 C37 47, 43 46, 48 42" stroke="var(--np-muted)" stroke-width="1.65" stroke-linecap="round" />
+            <path d="M27 56 C33 53, 41 55, 47 60 C50 62, 53 62, 55 60" stroke="var(--np-muted)" stroke-width="1.65" stroke-linecap="round" />
+            <path d="M28 73 C34 70, 42 72, 46 78 C48 82, 44 87, 37 86" stroke="var(--np-muted)" stroke-width="1.6" stroke-linecap="round" />
+            <path d="M42 46 C40 53, 42 62, 47 68" stroke="var(--np-muted)" stroke-opacity="0.85" stroke-width="1.45" stroke-linecap="round" />
+          </g>
+          <g>
+            <path d="M64 24 C73 22, 84 25, 91 33 C97 40, 100 50, 98 60 C101 67, 99 76, 93 83 C88 90, 79 96, 69 96 C66 96, 64 94, 64 91 Z" stroke="var(--np-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M64 38 H75 L82 32" stroke="var(--np-accent-2)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M64 56 H78 L86 48 H94" stroke="var(--np-accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M64 72 H74 L81 79 H90" stroke="var(--np-accent-2)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M78 56 V68 L72 74" stroke="var(--np-accent)" stroke-opacity="0.8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="82" cy="32" r="2.35" fill="var(--np-accent)" />
+            <circle cx="78" cy="56" r="2.45" fill="var(--np-accent-2)" />
+            <circle cx="94" cy="48" r="2.15" fill="var(--np-accent)" />
+            <circle cx="90" cy="79" r="2.25" fill="var(--np-accent)" />
+            <circle cx="72" cy="74" r="1.95" fill="var(--np-accent-2)" />
+          </g>
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
