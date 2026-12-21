@@ -6,7 +6,7 @@ import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { TopicCard } from '@/components/notes/TopicCard';
 import { useCategories } from '@/context/CategoryContext';
-import { NeuralPulseLoader } from '@/components/ui/NeuralPulseLoader';
+import { CategoryDetailSkeleton } from '@/components/skeletons/CategoryDetailSkeleton';
 import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
@@ -149,7 +149,7 @@ export function CategoryDetailPage() {
   );
 
   if (!category && !categoryRecord && (isCategoriesLoading || !isCategoriesHydrated)) {
-    return <NeuralPulseLoader variant="overlay" label="Loading category" />;
+    return <CategoryDetailSkeleton />;
   }
 
   if (categoryRecord && categoryRecord.status !== 'active') {

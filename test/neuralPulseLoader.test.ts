@@ -74,16 +74,27 @@ test('NeuralPulseLoader fullscreen variant uses safe canvas only for pre-auth co
   assert.match(fullscreenHtml, /bg-canvas/);
 });
 
-test('App uses TransitionRoutes with useTransition to preserve old route content and show transparent overlay', () => {
+test('App commits routes directly with destination-specific Suspense fallbacks and reserves NeuralPulseLoader for auth/bootstrap/error routes', () => {
   const appTsx = readSrc('App.tsx');
-  assert.match(appTsx, /useTransition/);
-  assert.match(appTsx, /<Routes location=\{displayLocation\}>/);
+  assert.doesNotMatch(appTsx, /useTransition/);
+  assert.doesNotMatch(appTsx, /displayLocation/);
+  assert.match(appTsx, /<Routes>/);
+  assert.match(appTsx, /fallback=\{<DashboardRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<AllNotesRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<NoteDetailSkeleton \/>\}/);
+  assert.match(appTsx, /fallback=\{<CategoriesRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<CategoryDetailSkeleton \/>\}/);
+  assert.match(appTsx, /fallback=\{<NeuralGoalsRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<NeuralGoalDetailSkeleton \/>\}/);
+  assert.match(appTsx, /fallback=\{<BookmarksRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<FavoritesRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<RecentRouteFallback \/>\}/);
+  assert.match(appTsx, /fallback=\{<SettingsRouteFallback \/>\}/);
   assert.match(appTsx, /<NeuralPulseLoader variant="overlay"/);
-  assert.match(appTsx, /location\.pathname === "\/unlock" \|\| displayLocation\.pathname === "\/unlock"/);
   assert.doesNotMatch(appTsx, /animate-spin/);
 });
 
-test('ProtectedRoute, WorkspaceBootstrapper, and detail pages use expected NeuralPulseLoader variants', () => {
+test('ProtectedRoute and WorkspaceBootstrapper use fullscreen NeuralPulseLoader while detail pages use destination skeletons', () => {
   const protectedRoute = readSrc('components/layout/ProtectedRoute.tsx');
   assert.match(protectedRoute, /<NeuralPulseLoader variant="fullscreen"/);
   assert.doesNotMatch(protectedRoute, /animate-spin/);
@@ -93,13 +104,16 @@ test('ProtectedRoute, WorkspaceBootstrapper, and detail pages use expected Neura
   assert.match(bootstrapper, /<NeuralPulseLoader variant="fullscreen"/);
   assert.doesNotMatch(bootstrapper, /The Second Brain/);
 
-  for (const page of [
-    'pages/CategoryDetailPage.tsx',
-    'pages/NeuralGoalDetailPage.tsx',
-    'pages/NeuralGoalEditPage.tsx',
-  ]) {
+  const expectedDetailSkeletons: Array<[string, RegExp]> = [
+    ['pages/CategoryDetailPage.tsx', /<CategoryDetailSkeleton/],
+    ['pages/NeuralGoalDetailPage.tsx', /<NeuralGoalDetailSkeleton/],
+    ['pages/NeuralGoalEditPage.tsx', /<NeuralGoalFormSkeleton/],
+    ['pages/TopicPage.tsx', /<NoteDetailSkeleton/],
+  ];
+
+  for (const [page, pattern] of expectedDetailSkeletons) {
     const content = readSrc(page);
-    assert.match(content, /<NeuralPulseLoader variant="overlay"/, `${page} should use transparent overlay variant`);
+    assert.match(content, pattern, `${page} should use its destination skeleton`);
     assert.doesNotMatch(content, /animate-spin/, `${page} should not retain generic animate-spin`);
   }
 });

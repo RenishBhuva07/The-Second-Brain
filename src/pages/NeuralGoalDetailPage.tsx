@@ -15,7 +15,7 @@ import {
 import { CategoryWatermark } from '@/components/categories/CategoryWatermark';
 import { NeuralReferencesEditor } from '@/components/neuralGoals/NeuralReferencesEditor';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
-import { NeuralPulseLoader } from '@/components/ui/NeuralPulseLoader';
+import { NeuralGoalDetailSkeleton } from '@/components/skeletons/NeuralGoalDetailSkeleton';
 import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
 import { Breadcrumbs, EmptyState } from '@/components/ui/PageHeader';
 import { useCategories } from '@/context/CategoryContext';
@@ -116,7 +116,7 @@ export function NeuralGoalDetailPage() {
   }, [goal]);
 
   if (isLoading && !goal) {
-    return <NeuralPulseLoader variant="overlay" label="Loading neural goal" />;
+    return <NeuralGoalDetailSkeleton />;
   }
 
   if (!goal) {

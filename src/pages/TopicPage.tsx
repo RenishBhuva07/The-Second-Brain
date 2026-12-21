@@ -5,6 +5,8 @@ import { NoteBody } from '@/components/content/NoteBody';
 import { NoteEditorModal } from '@/components/notes/NoteEditorModal';
 import { DeleteNoteModal } from '@/components/notes/DeleteNoteModal';
 import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
+import { NoteDetailSkeleton } from '@/components/skeletons/NoteDetailSkeleton';
+import { EmptyState } from '@/components/ui/PageHeader';
 import { LinkedFromSection } from '@/components/notes/LinkedFromSection';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
 import {
@@ -28,10 +30,46 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export function TopicPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { getNoteBySlug } = useNotes();
+  const { getNoteBySlug, loading: notesLoading, hasAuthoritativeLoad, loadError, refreshNotes } = useNotes();
   const topic = slug ? getNoteBySlug(slug) : undefined;
 
-  if (!topic) return <Navigate to="/404" replace />;
+  if (!topic) {
+    if (notesLoading && !hasAuthoritativeLoad) {
+      return <NoteDetailSkeleton />;
+    }
+
+    if (loadError && !hasAuthoritativeLoad) {
+      return (
+        <div className="mx-auto max-w-3xl py-8">
+          <EmptyState
+            icon={RotateCcw}
+            title="Unable to load this note"
+            description={loadError}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void refreshNotes()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-canvas transition hover:opacity-90"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  Retry
+                </button>
+                <Link
+                  to="/notes"
+                  className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:bg-surface-2"
+                >
+                  Browse All Notes
+                </Link>
+              </div>
+            }
+          />
+        </div>
+      );
+    }
+
+    return <Navigate to="/404" replace />;
+  }
 
   return <TopicView key={topic.meta.slug} slug={topic.meta.slug} />;
 }

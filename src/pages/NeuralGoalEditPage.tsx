@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Breadcrumbs, EmptyState, PageHeader } from '@/components/ui/PageHeader';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
-import { NeuralPulseLoader } from '@/components/ui/NeuralPulseLoader';
+import { NeuralGoalFormSkeleton } from '@/components/skeletons/NeuralGoalFormSkeleton';
 import { NeuralGoalForm } from '@/components/neuralGoals/NeuralGoalForm';
 import { useCategories } from '@/context/CategoryContext';
 
@@ -21,7 +21,7 @@ export function NeuralGoalEditPage() {
   }, [goal]);
 
   if (isLoading && !goal) {
-    return <NeuralPulseLoader variant="overlay" label="Loading neural goal" />;
+    return <NeuralGoalFormSkeleton label="Loading goal editor" />;
   }
 
   if (!goal || goal.isBuiltin) {
