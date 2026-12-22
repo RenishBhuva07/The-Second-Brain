@@ -1,6 +1,6 @@
 import { formatShortcutKeys, isMacPlatform, type ShortcutToken } from '@/lib/keyboardShortcuts';
 
-export type KeyboardShortcutVariant = 'default' | 'elevated' | 'onAccent';
+export type KeyboardShortcutVariant = 'default' | 'elevated' | 'onAccent' | 'onPanel';
 
 export interface KeyboardShortcutProps {
   keys: readonly ShortcutToken[];
@@ -14,6 +14,7 @@ const VARIANT_CLASSES: Record<KeyboardShortcutVariant, string> = {
   default: 'border-line bg-surface-2/85 text-muted',
   elevated: 'border-line bg-surface text-muted',
   onAccent: 'border-white/25 bg-black/15 text-white/90 group-hover:bg-black/25',
+  onPanel: 'border-white/15 bg-white/[0.07] text-white/70 group-hover:border-white/25 group-hover:text-white/90',
 };
 
 /**

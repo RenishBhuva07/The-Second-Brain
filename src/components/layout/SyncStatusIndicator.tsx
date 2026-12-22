@@ -17,6 +17,7 @@ interface VisualPalette {
   label: string;
   dotClass: string;
   badgeClass: string;
+  triggerClass: string;
   gradTop: string;
   gradBottom: string;
   stroke: string;
@@ -28,6 +29,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Synced',
     dotClass: 'bg-emerald-500',
     badgeClass: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+    triggerClass: 'border-emerald-500/30 bg-emerald-500/10 hover:border-emerald-500/50',
     gradTop: 'rgba(16, 185, 129, 0.34)',
     gradBottom: 'rgba(5, 150, 105, 0.14)',
     stroke: '#10b981',
@@ -37,6 +39,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Syncing',
     dotClass: 'bg-sky-500 animate-pulse',
     badgeClass: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+    triggerClass: 'border-sky-500/35 bg-sky-500/12 hover:border-sky-500/55',
     gradTop: 'rgba(56, 189, 248, 0.36)',
     gradBottom: 'rgba(2, 132, 199, 0.14)',
     stroke: '#0ea5e9',
@@ -46,6 +49,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Pending changes',
     dotClass: 'bg-amber-500',
     badgeClass: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
+    triggerClass: 'border-amber-500/35 bg-amber-500/12 hover:border-amber-500/55',
     gradTop: 'rgba(245, 158, 11, 0.34)',
     gradBottom: 'rgba(217, 119, 6, 0.14)',
     stroke: '#f59e0b',
@@ -55,6 +59,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Offline',
     dotClass: 'bg-slate-400 dark:bg-slate-500',
     badgeClass: 'bg-surface-2 text-muted',
+    triggerClass: 'border-line bg-surface/85 hover:border-accent/40',
     gradTop: 'rgba(148, 163, 184, 0.28)',
     gradBottom: 'rgba(100, 116, 139, 0.12)',
     stroke: '#94a3b8',
@@ -64,6 +69,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Awaiting sync',
     dotClass: 'bg-slate-400 dark:bg-slate-500',
     badgeClass: 'bg-surface-2 text-muted',
+    triggerClass: 'border-line bg-surface/85 hover:border-accent/40',
     gradTop: 'rgba(148, 163, 184, 0.26)',
     gradBottom: 'rgba(100, 116, 139, 0.10)',
     stroke: '#94a3b8',
@@ -73,6 +79,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Sync error',
     dotClass: 'bg-rose-500',
     badgeClass: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
+    triggerClass: 'border-rose-500/35 bg-rose-500/12 hover:border-rose-500/55',
     gradTop: 'rgba(244, 63, 94, 0.34)',
     gradBottom: 'rgba(225, 29, 72, 0.14)',
     stroke: '#f43f5e',
@@ -82,6 +89,7 @@ const PALETTES: Record<VisualSyncState, VisualPalette> = {
     label: 'Session ended',
     dotClass: 'bg-rose-500',
     badgeClass: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
+    triggerClass: 'border-rose-500/35 bg-rose-500/12 hover:border-rose-500/55',
     gradTop: 'rgba(244, 63, 94, 0.34)',
     gradBottom: 'rgba(225, 29, 72, 0.14)',
     stroke: '#f43f5e',
@@ -406,7 +414,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onClick={() => setOpen((prev) => !prev)}
-        className={`group relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-canvas/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-colors hover:border-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${className}`}
+        className={`group relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${palette.triggerClass} ${className}`}
       >
         <GlassCloudIcon visualState={visualState} />
       </button>

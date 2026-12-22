@@ -106,6 +106,26 @@
   --scrollbar-thumb: rgb(var(--color-muted) / 0.28);
   --scrollbar-thumb-hover: rgb(var(--color-accent) / 0.65);
   --scrollbar-thumb-active: rgb(var(--color-accent) / 0.88);
+  /* Neural Command Dock (Classic Light) */
+  --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(118 94 214 / 0.28) 0%, transparent 55%), linear-gradient(155deg, rgb(76 62 142) 0%, rgb(52 42 102) 100%);
+  --ncd-panel-rim: linear-gradient(145deg, rgb(214 203 255 / 0.42), rgb(146 122 248 / 0.18) 55%, rgb(214 203 255 / 0.30));
+  --ncd-panel-shadow: 0 10px 26px -14px rgb(34 27 72 / 0.38), inset 0 1px 0 rgb(255 255 255 / 0.16);
+  --ncd-panel-label: rgb(224 216 255 / 0.76);
+  --ncd-panel-item: rgb(238 235 254 / 0.86);
+  --ncd-panel-item-hover-bg: rgb(255 255 255 / 0.10);
+  --ncd-panel-item-hover-ink: rgb(255 255 255);
+  --ncd-energy-bg: linear-gradient(135deg, rgb(138 114 252) 0%, rgb(104 80 224) 100%);
+  --ncd-energy-border: rgb(224 214 255 / 0.42);
+  --ncd-energy-shadow: 0 6px 16px -6px rgb(92 68 214 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.30);
+  --ncd-energy-ink: rgb(255 255 255);
+  --ncd-nexus-primary: rgb(222 214 255);
+  --ncd-nexus-secondary: rgb(184 168 255);
+  --ncd-nexus-opacity: 0.15;
+  /* Neural Identity Panel (Classic Light) */
+  --ncd-identity-bg: linear-gradient(155deg, rgb(255 255 255) 0%, rgb(245 242 255) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(184 168 255 / 0.55), rgb(218 210 245 / 0.70) 55%, rgb(128 103 245 / 0.35));
+  --ncd-identity-shadow: 0 4px 14px -8px rgb(52 42 102 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --ncd-identity-arc: rgb(128 103 245);
   color-scheme: light;
 }
 
@@ -174,6 +194,26 @@
   --nd-deleted-word-bg: 239 68 68 / 0.32;
   --nd-deleted-gutter: 248 113 113;
   --nd-deleted-text: 252 165 165;
+  /* Neural Command Dock (Classic Dark) */
+  --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(138 114 248 / 0.16) 0%, transparent 55%), linear-gradient(155deg, rgb(42 36 72) 0%, rgb(28 24 50) 100%);
+  --ncd-panel-rim: linear-gradient(145deg, rgb(184 168 255 / 0.34), rgb(124 104 230 / 0.12) 55%, rgb(184 168 255 / 0.22));
+  --ncd-panel-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.52), inset 0 1px 0 rgb(255 255 255 / 0.10);
+  --ncd-panel-label: rgb(196 186 238 / 0.74);
+  --ncd-panel-item: rgb(224 220 245 / 0.84);
+  --ncd-panel-item-hover-bg: rgb(161 138 255 / 0.12);
+  --ncd-panel-item-hover-ink: rgb(255 255 255);
+  --ncd-energy-bg: linear-gradient(135deg, rgb(148 124 255) 0%, rgb(108 82 224) 100%);
+  --ncd-energy-border: rgb(214 203 255 / 0.38);
+  --ncd-energy-shadow: 0 6px 18px -6px rgb(120 96 245 / 0.52), inset 0 1px 0 rgb(255 255 255 / 0.26);
+  --ncd-energy-ink: rgb(255 255 255);
+  --ncd-nexus-primary: rgb(196 181 255);
+  --ncd-nexus-secondary: rgb(161 138 255);
+  --ncd-nexus-opacity: 0.14;
+  /* Neural Identity Panel (Classic Dark) */
+  --ncd-identity-bg: linear-gradient(155deg, rgb(35 32 54) 0%, rgb(25 23 40) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(161 138 255 / 0.36), rgb(62 56 92 / 0.55) 55%, rgb(161 138 255 / 0.24));
+  --ncd-identity-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --ncd-identity-arc: rgb(161 138 255);
   color-scheme: dark;
 }
 
@@ -243,6 +283,26 @@
   --nd-deleted-word-bg: 220 38 38 / 0.24;
   --nd-deleted-gutter: 220 38 38;
   --nd-deleted-text: 185 28 28;
+  /* Neural Command Dock (Arctic Light) */
+  --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.12) 0%, transparent 55%), linear-gradient(155deg, rgb(39 48 61) 0%, rgb(25 32 42) 100%);
+  --ncd-panel-rim: linear-gradient(145deg, rgb(186 218 238 / 0.34), rgb(104 128 152 / 0.14) 55%, rgb(228 0 43 / 0.24));
+  --ncd-panel-shadow: 0 10px 26px -14px rgb(18 25 34 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.11);
+  --ncd-panel-label: rgb(186 208 224 / 0.76);
+  --ncd-panel-item: rgb(232 238 244 / 0.86);
+  --ncd-panel-item-hover-bg: rgb(255 255 255 / 0.09);
+  --ncd-panel-item-hover-ink: rgb(255 255 255);
+  --ncd-energy-bg: linear-gradient(135deg, rgb(238 20 60) 0%, rgb(192 8 42) 100%);
+  --ncd-energy-border: rgb(255 186 198 / 0.38);
+  --ncd-energy-shadow: 0 6px 16px -6px rgb(228 0 43 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --ncd-energy-ink: rgb(255 255 255);
+  --ncd-nexus-primary: rgb(176 210 232);
+  --ncd-nexus-secondary: rgb(244 63 88);
+  --ncd-nexus-opacity: 0.14;
+  /* Neural Identity Panel (Arctic Light) */
+  --ncd-identity-bg: linear-gradient(155deg, rgb(255 255 255) 0%, rgb(240 245 249) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(156 198 224 / 0.65), rgb(214 222 229 / 0.85) 55%, rgb(228 0 43 / 0.25));
+  --ncd-identity-shadow: 0 4px 14px -8px rgb(28 35 44 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.92);
+  --ncd-identity-arc: rgb(228 0 43);
   color-scheme: light;
 }
 
@@ -311,6 +371,26 @@
   --nd-deleted-word-bg: 239 68 68 / 0.34;
   --nd-deleted-gutter: 248 113 113;
   --nd-deleted-text: 252 165 165;
+  /* Neural Command Dock (Arctic Dark) */
+  --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.10) 0%, transparent 55%), linear-gradient(155deg, rgb(32 42 56) 0%, rgb(20 27 37) 100%);
+  --ncd-panel-rim: linear-gradient(145deg, rgb(156 198 224 / 0.30), rgb(84 106 128 / 0.12) 55%, rgb(244 63 88 / 0.24));
+  --ncd-panel-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.56), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --ncd-panel-label: rgb(166 198 220 / 0.74);
+  --ncd-panel-item: rgb(218 228 238 / 0.82);
+  --ncd-panel-item-hover-bg: rgb(156 198 224 / 0.10);
+  --ncd-panel-item-hover-ink: rgb(255 255 255);
+  --ncd-energy-bg: linear-gradient(135deg, rgb(244 63 88) 0%, rgb(198 26 58) 100%);
+  --ncd-energy-border: rgb(255 186 198 / 0.34);
+  --ncd-energy-shadow: 0 6px 18px -6px rgb(244 63 88 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.26);
+  --ncd-energy-ink: rgb(255 255 255);
+  --ncd-nexus-primary: rgb(166 204 228);
+  --ncd-nexus-secondary: rgb(244 63 88);
+  --ncd-nexus-opacity: 0.13;
+  /* Neural Identity Panel (Arctic Dark) */
+  --ncd-identity-bg: linear-gradient(155deg, rgb(30 40 52) 0%, rgb(21 28 38) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(156 198 224 / 0.34), rgb(54 70 88 / 0.55) 55%, rgb(244 63 88 / 0.28));
+  --ncd-identity-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --ncd-identity-arc: rgb(244 63 88);
   color-scheme: dark;
 }
 
@@ -1028,5 +1108,138 @@
     opacity: 0.9 !important;
     stroke-dasharray: none !important;
     stroke-dashoffset: 0 !important;
+  }
+}
+
+
+/* ==========================================================================
+   Neural Command Dock — Width-Aware Component Layout & Progressive Reveal
+   ========================================================================== */
+.ncd-sidebar-container {
+  container-type: inline-size;
+  container-name: sidebar;
+}
+
+@keyframes ncd-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ncd-identity-text,
+.ncd-search-text,
+.ncd-search-kbd,
+.ncd-nav-text,
+.ncd-nav-kbd,
+.ncd-section-label {
+  animation: ncd-fade-in 150ms ease-out both;
+}
+
+/* 1. Neural Identity Panel: requires 256px (82px chrome + 173.6px ReagaVintage 20px) */
+.ncd-identity-link {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+@container sidebar (max-width: 255px) {
+  .ncd-identity-link {
+    justify-content: center;
+    gap: 0;
+  }
+
+  .ncd-identity-text,
+  .ncd-identity-artwork {
+    display: none;
+  }
+}
+
+/* 2. Neural Command Bar: requires 216px for horizontal Search + Cloud Sync */
+.ncd-command-bar-inner {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.ncd-search-btn {
+  flex: 1 1 0%;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 0.625rem;
+}
+
+@container sidebar (max-width: 215px) {
+  .ncd-command-bar-inner {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .ncd-search-btn {
+    flex: 0 0 auto;
+    width: 100%;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .ncd-search-text,
+  .ncd-search-kbd {
+    display: none;
+  }
+}
+
+/* 3. Navigation items & section headers: require 196px */
+@container sidebar (max-width: 195px) {
+  .ncd-nav-item {
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-inline: auto;
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+  }
+
+  .ncd-nav-text,
+  .ncd-nav-kbd,
+  .ncd-section-label,
+  .ncd-category-meta,
+  .ncd-cluster-children {
+    display: none;
+  }
+
+  .ncd-category-row {
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-inline: auto;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .ncd-category-main {
+    flex: 0 0 auto;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .ncd-knowledge-box,
+  .ncd-utility-box,
+  .ncd-library-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ncd-identity-text,
+  .ncd-search-text,
+  .ncd-search-kbd,
+  .ncd-nav-text,
+  .ncd-nav-kbd,
+  .ncd-section-label {
+    animation: none;
   }
 }
