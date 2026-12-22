@@ -1,6 +1,6 @@
-import { useEffect, useState, useMemo, useCallback, useRef, memo } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef, memo, type CSSProperties } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   Bookmark,
   ChevronRight,
@@ -10,17 +10,17 @@ import {
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Settings,
   Star,
   Telescope,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { useCategories } from "@/context/CategoryContext";
-import { BrandLogo } from "@/components/ui/BrandLogo";
 import { KeyboardShortcut } from "@/components/ui/KeyboardShortcut";
-import { SyncStatusIndicator } from "@/components/layout/SyncStatusIndicator";
+import { NeuralIdentityPanel } from "@/components/layout/sidebar/NeuralIdentityPanel";
+import { NeuralCommandBar } from "@/components/layout/sidebar/NeuralCommandBar";
+import { NeuralLibraryPanel } from "@/components/layout/sidebar/NeuralLibraryPanel";
+import { NeuralEnergyArtwork } from "@/components/layout/sidebar/NeuralEnergyArtwork";
 import {
   getSingleKeyNavShortcutForPath,
   type ShortcutToken,
@@ -33,6 +33,19 @@ import { readStorage, writeStorage } from "@/lib/storage";
 
 const STORAGE_EXPANDED_CATEGORIES_KEY =
   "second-brain.sidebar-expanded-categories";
+
+/**
+ * Derives an accessible Neural Energy gradient and shadow from a category's
+ * configured accent hex without mutating stored category metadata.
+ */
+function getCategoryEnergyStyle(accent: string): CSSProperties {
+  return {
+    background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 80%, #111827) 0%, color-mix(in srgb, ${accent} 64%, #090d16) 100%)`,
+    border: `1px solid color-mix(in srgb, ${accent} 45%, rgba(255, 255, 255, 0.35))`,
+    boxShadow: `0 5px 14px -6px color-mix(in srgb, ${accent} 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24)`,
+    color: "#ffffff",
+  };
+}
 
 interface SidebarProps {
   drawerOpen: boolean;
@@ -78,7 +91,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
     <>
       <aside
         aria-label="Primary"
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-line bg-surface transition-[width] duration-300 ease-out lg:flex ${
+        className={`ncd-sidebar-container fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-line bg-surface transition-[width] duration-300 ease-out lg:flex ${
           collapsed ? "w-[76px]" : "w-[264px]"
         }`}
       >
@@ -109,7 +122,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
               exit={{ x: "-100%" }}
               transition={{ type: "spring", stiffness: 320, damping: 34 }}
               aria-label="Navigation"
-              className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-line bg-surface shadow-lift lg:hidden"
+              className="ncd-sidebar-container fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-line bg-surface shadow-lift lg:hidden"
             >
               <SidebarContent
                 collapsed={false}
@@ -241,80 +254,33 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col">
-      {/* Brand Header */}
-      <div
-        className={`flex h-16 shrink-0 items-center border-b border-line px-4 ${collapsed ? "justify-center" : "justify-between"}`}
-      >
-        <Link
-          to="/"
-          onClick={onNavigate}
-          aria-label="The Second Brain home"
-          className="group relative flex items-center gap-3 rounded-xl"
-        >
-          <BrandLogo className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-soft transition-transform duration-200 group-hover:scale-105" />
-          {!collapsed && (
-            <span className="flex flex-col leading-none">
-              <span className="font-brand text-xl font-semibold tracking-wide text-ink">
-                The Second Brain
-              </span>
-              <span className="mt-1 text-[11px] text-muted">
-                Your Knowledge. Your Rules.
-              </span>
-            </span>
-          )}
-          {collapsed && <SidebarTooltip label="The Second Brain" />}
-        </Link>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close navigation"
-            className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        )}
-      </div>
+      <NeuralIdentityPanel
+        collapsed={collapsed}
+        onNavigate={onNavigate}
+        onClose={onClose}
+        collapsedTooltip={<SidebarTooltip label="The Second Brain" />}
+      />
 
-      {/* Search action button + Database sync status */}
-      <div
-        className={`flex items-center gap-2 px-3 pt-3 pb-2 ${
-          collapsed ? "flex-col" : ""
-        }`}
-      >
-        <button
-          type="button"
-          onClick={openSearch}
-          aria-label="Search notes"
-          className={`group relative flex items-center gap-2.5 rounded-xl border border-line bg-canvas text-sm text-muted transition hover:border-accent/40 hover:text-ink ${
-            collapsed ? "h-9 w-full justify-center px-0" : "h-9 min-w-0 flex-1 px-3"
-          }`}
-        >
-          <Search className="h-4 w-4 shrink-0 transition-colors group-hover:text-ink" aria-hidden="true" />
-          {!collapsed && (
-            <>
-              <span className="flex-1 truncate text-left text-[13px]">Search notes</span>
-              <KeyboardShortcut keys={["mod", "F"]} variant="elevated" />
-            </>
-          )}
-          {collapsed && (
-            <SidebarTooltip label="Search notes" shortcutKeys={["mod", "F"]} />
-          )}
-        </button>
-        <SyncStatusIndicator />
-      </div>
+      <NeuralCommandBar
+        collapsed={collapsed}
+        onOpenSearch={openSearch}
+        collapsedSearchTooltip={
+          <SidebarTooltip label="Search notes" shortcutKeys={["mod", "F"]} />
+        }
+      />
 
       {/* Main navigation list */}
       <nav
         aria-label="Main"
-        className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-3 pt-1 pb-4"
+        className="scrollbar-thin flex-1 space-y-2.5 overflow-y-auto px-2.5 pt-1 pb-2.5"
       >
-        <NavSection label="Library" collapsed={collapsed}>
+        <NeuralLibraryPanel collapsed={collapsed}>
           <NavItem
             to="/"
             end
             icon={LayoutDashboard}
             label="Dashboard"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -324,6 +290,7 @@ function SidebarContent({
             end
             icon={Library}
             label="All Notes"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/notes")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -332,6 +299,7 @@ function SidebarContent({
             to="/bookmarks"
             icon={Bookmark}
             label="Bookmarks"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/bookmarks")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -340,6 +308,7 @@ function SidebarContent({
             to="/favorites"
             icon={Star}
             label="Favorites"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/favorites")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -348,13 +317,14 @@ function SidebarContent({
             to="/recent"
             icon={History}
             label="Recently Viewed"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/recent")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
-        </NavSection>
+        </NeuralLibraryPanel>
 
-        <NavSection label="Knowledge" collapsed={collapsed}>
+        <KnowledgeSection collapsed={collapsed}>
           <NavItem
             to="/neural-goals"
             icon={Telescope}
@@ -385,73 +355,92 @@ function SidebarContent({
               onNavigate={onNavigate}
             />
           ))}
-        </NavSection>
+        </KnowledgeSection>
       </nav>
 
-      {/* Footer */}
-      <div className="space-y-1.5 border-t border-line p-3">
-        <NavItem
-          to="/settings"
-          icon={Settings}
-          label="Settings"
-          shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/settings")?.key : undefined}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
-        {onToggleCollapsed && (
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink ${
-              collapsed ? "justify-center" : ""
-            }`}
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-[18px] w-[18px]" />
-            ) : (
-              <PanelLeftClose className="h-[18px] w-[18px]" />
-            )}
-            {!collapsed && (
-              <>
-                <span className="flex-1 text-left">Collapse sidebar</span>
-                <KeyboardShortcut keys={["mod", "B"]} variant="elevated" />
-              </>
-            )}
-            {collapsed && (
-              <SidebarTooltip
-                label="Expand sidebar"
-                shortcutKeys={["mod", "B"]}
-              />
-            )}
-          </button>
-        )}
+      {/* Compact Sidebar Utility Dock */}
+      <div
+        data-testid="sidebar-utility-panel"
+        className="shrink-0 px-2.5 pb-2.5 pt-1"
+      >
+        <div
+          className={`rounded-[14px] border border-line/75 bg-surface-2/45 p-1 ${
+            collapsed ? "flex flex-col items-center gap-1" : "ncd-utility-box space-y-0.5"
+          }`}
+        >
+          <NavItem
+            to="/settings"
+            icon={Settings}
+            label="Settings"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/settings")?.key : undefined}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className={`group relative flex items-center gap-2.5 rounded-[10px] text-sm font-medium text-muted transition-colors duration-150 hover:bg-surface/80 hover:text-ink active:scale-[0.99] ${
+                collapsed ? "h-10 w-10 justify-center px-0" : "ncd-nav-item min-h-[36px] w-full px-2.5 py-1"
+              }`}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              )}
+              {!collapsed && (
+                <>
+                  <span className="ncd-nav-text flex-1 truncate whitespace-nowrap text-left">
+                    Collapse sidebar
+                  </span>
+                  <KeyboardShortcut
+                    keys={["mod", "B"]}
+                    variant="elevated"
+                    className="ncd-nav-kbd shrink-0"
+                  />
+                </>
+              )}
+              {collapsed && (
+                <SidebarTooltip
+                  label="Expand sidebar"
+                  shortcutKeys={["mod", "B"]}
+                />
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function NavSection({
-  label,
+function KnowledgeSection({
   collapsed,
   children,
 }: {
-  label: string;
   collapsed: boolean;
   children: React.ReactNode;
 }) {
+  if (collapsed) {
+    return (
+      <div className="flex flex-col items-center">
+        <div className="mx-2 mb-2 h-px w-8 bg-line" aria-hidden="true" />
+        <div className="flex flex-col items-center gap-1">{children}</div>
+      </div>
+    );
+  }
+
   return (
-    <div>
-      {collapsed ? (
-        label !== "Library" ? (
-          <div className="mx-2 mb-2 h-px bg-line" aria-hidden="true" />
-        ) : null
-      ) : (
-        <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted/80">
-          {label}
-        </p>
-      )}
-      <div className="space-y-1">{children}</div>
+    <div
+      data-testid="neural-knowledge-section"
+      className="rounded-[18px] border border-line/70 bg-surface-2/30 p-1.5"
+    >
+      <p className="ncd-section-label mb-1 px-2 pt-0.5 text-[10.5px] font-semibold uppercase tracking-[0.15em] text-muted/80 whitespace-nowrap">
+        Knowledge
+      </p>
+      <div className="ncd-knowledge-box space-y-0.5">{children}</div>
     </div>
   );
 }
@@ -462,6 +451,7 @@ interface NavItemProps {
   icon: LucideIcon;
   iconColor?: string;
   shortcut?: string;
+  surface?: "panel" | "default";
   collapsed: boolean;
   end?: boolean;
   onNavigate?: () => void;
@@ -473,43 +463,80 @@ function NavItem({
   icon: Icon,
   iconColor,
   shortcut,
+  surface = "default",
   collapsed,
   end,
   onNavigate,
 }: NavItemProps) {
+  const isPanel = surface === "panel";
+
   return (
     <NavLink
       to={to}
       end={end}
       onClick={onNavigate}
-      className={({ isActive }) =>
-        `group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
-          isActive ? "text-accent" : "text-muted hover:text-ink"
-        } ${collapsed ? "justify-center" : ""}`
-      }
+      style={({ isActive }) => {
+        if (isActive) {
+          return { color: "var(--ncd-energy-ink)" };
+        }
+        if (isPanel) {
+          return { color: "var(--ncd-panel-item)" };
+        }
+        return undefined;
+      }}
+      className={({ isActive }) => {
+        const sizeClasses = collapsed
+          ? "h-10 w-10 justify-center px-0"
+          : "ncd-nav-item min-h-[44px] lg:min-h-[36px] px-2.5 py-1";
+
+        if (isPanel) {
+          return `group relative flex items-center gap-2.5 rounded-[11px] text-sm font-medium transition-colors duration-150 active:scale-[0.99] ${sizeClasses} ${
+            isActive
+              ? "font-semibold"
+              : "hover:bg-[color:var(--ncd-panel-item-hover-bg)] hover:text-[color:var(--ncd-panel-item-hover-ink)]"
+          }`;
+        }
+
+        return `group relative flex items-center gap-2.5 rounded-[11px] text-sm font-medium transition-colors duration-150 active:scale-[0.99] ${sizeClasses} ${
+          isActive
+            ? "font-semibold"
+            : "text-muted hover:bg-surface/75 hover:text-ink"
+        }`;
+      }}
     >
       {({ isActive }) => (
         <>
           {isActive && (
-            <motion.span
-              layoutId="sidebar-active-indicator"
-              className="absolute inset-0 rounded-xl bg-accent/10"
-              transition={{ type: "spring", stiffness: 400, damping: 35 }}
-            />
+            <span
+              data-testid="neural-energy-active"
+              className="pointer-events-none absolute inset-0 overflow-hidden rounded-[11px]"
+              style={{
+                background: "var(--ncd-energy-bg)",
+                border: "1px solid var(--ncd-energy-border)",
+                boxShadow: "var(--ncd-energy-shadow)",
+              }}
+            >
+              {!collapsed && <NeuralEnergyArtwork />}
+            </span>
           )}
+
           <Icon
-            className="relative h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110"
-            style={iconColor ? { color: iconColor } : undefined}
+            className="relative h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105"
+            style={!isActive && iconColor ? { color: iconColor } : undefined}
             aria-hidden="true"
           />
+
           {!collapsed && (
             <>
-              <span className="relative flex-1 truncate">{label}</span>
+              <span className="ncd-nav-text relative min-w-0 flex-1 truncate whitespace-nowrap">
+                {label}
+              </span>
               {shortcut && (
                 <KeyboardShortcut
                   keys={[shortcut]}
                   fixedWidth
-                  className="relative ml-auto"
+                  variant={isActive ? "onAccent" : isPanel ? "onPanel" : "default"}
+                  className="ncd-nav-kbd relative ml-auto shrink-0"
                 />
               )}
             </>
@@ -556,15 +583,21 @@ const CategoryNavItem = memo(function CategoryNavItem({
       <NavLink
         to={`/categories/${category.slug}`}
         onClick={onNavigate}
-        className={`group relative flex items-center justify-center rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
-          isCategoryActive ? "text-accent" : "text-muted hover:text-ink"
+        className={`group relative flex h-10 w-10 items-center justify-center rounded-xl text-sm font-medium transition-colors duration-150 ${
+          isCategoryActive ? "text-accent" : "text-muted hover:bg-surface/75 hover:text-ink"
         }`}
       >
         {isCategoryActive && (
-          <span className="absolute inset-0 rounded-xl bg-accent/10" />
+          <span
+            className="pointer-events-none absolute inset-0 rounded-xl"
+            style={{
+              backgroundColor: `${category.accent}1a`,
+              border: `1px solid ${category.accent}45`,
+            }}
+          />
         )}
         <Icon
-          className="relative h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110"
+          className="relative h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105"
           style={{ color: category.accent }}
           aria-hidden="true"
         />
@@ -581,14 +614,14 @@ const CategoryNavItem = memo(function CategoryNavItem({
     <div
       className={`transition-all duration-200 ${
         isExpanded
-          ? "rounded-2xl border p-1 shadow-xs my-1 bg-surface-2/50"
-          : "rounded-xl"
+          ? "my-0.5 rounded-[14px] border p-1"
+          : "rounded-[10px]"
       }`}
       style={
         isExpanded
           ? {
-              borderColor: `${category.accent}45`,
-              backgroundColor: `color-mix(in srgb, ${category.accent} 7%, rgb(var(--color-surface-2)))`,
+              borderColor: `${category.accent}2e`,
+              backgroundColor: `color-mix(in srgb, ${category.accent} 4.5%, rgb(var(--color-surface-2)))`,
             }
           : undefined
       }
@@ -605,50 +638,71 @@ const CategoryNavItem = memo(function CategoryNavItem({
             handleToggle();
           }
         }}
-        className={`group relative flex w-full cursor-pointer select-none items-center justify-between rounded-xl transition-colors ${
-          isExpanded
-            ? "px-2.5 py-2 hover:bg-surface/50"
-            : "px-3 py-2 hover:bg-surface-2/60"
+        title={category.title}
+        className={`ncd-category-row group relative flex min-h-[35px] w-full cursor-pointer select-none items-center justify-between rounded-[10px] px-2 py-1 transition-colors duration-150 active:scale-[0.99] ${
+          isExpanded ? "hover:bg-surface/55" : "hover:bg-surface/75"
         } ${
-          isCategoryActive
-            ? "text-accent font-semibold"
+          isCategoryActive && !activeTopicSlug
+            ? "font-semibold"
             : isExpanded
-              ? "text-ink font-semibold"
+              ? "text-ink font-medium"
               : "text-muted hover:text-ink"
         }`}
+        style={
+          isCategoryActive && !activeTopicSlug
+            ? { color: category.accent }
+            : undefined
+        }
       >
         {isCategoryActive && !isExpanded && (
-          <span className="absolute inset-0 rounded-xl bg-accent/10" />
+          <span
+            className="pointer-events-none absolute inset-0 rounded-[10px]"
+            style={{
+              backgroundColor: `${category.accent}14`,
+              border: `1px solid ${category.accent}30`,
+            }}
+          />
         )}
 
-        {/* Category Icon + Title */}
-        <div className="relative flex flex-1 items-center gap-2.5 truncate">
-          <Icon
-            className="h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110"
-            style={{ color: category.accent }}
-            aria-hidden="true"
-          />
-          <span className="truncate">{category.title}</span>
+        {/* Category Icon Container + Title */}
+        <div className="ncd-category-main relative flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] transition-transform duration-150 group-hover:scale-105"
+            style={{
+              backgroundColor: `${category.accent}16`,
+              border: `1px solid ${category.accent}26`,
+            }}
+          >
+            <Icon
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: category.accent }}
+              aria-hidden="true"
+            />
+          </span>
+          <span className="ncd-nav-text min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px]">
+            {category.title}
+          </span>
         </div>
 
         {/* Note count pill & subtle expand/collapse chevron */}
-        <div className="relative ml-2 flex items-center gap-1.5">
+        <div className="ncd-category-meta relative ml-1.5 flex shrink-0 items-center gap-1">
           {hasTopics && isExpanded && (
             <span
-              className="rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
               style={{
-                backgroundColor: `${category.accent}1f`,
+                backgroundColor: `${category.accent}1c`,
                 color: category.accent,
               }}
             >
               {topics.length}
             </span>
           )}
-          <span className="rounded-md p-0.5 text-muted/60 transition group-hover:text-ink">
+          <span className="rounded-md p-0.5 text-muted/65 transition group-hover:text-ink">
             <ChevronRight
-              className={`h-4 w-4 transition-transform duration-150 ${
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${
                 isExpanded ? "rotate-90 text-ink" : ""
               }`}
+              aria-hidden="true"
             />
           </span>
         </div>
@@ -666,24 +720,45 @@ const CategoryNavItem = memo(function CategoryNavItem({
           >
             {/* Guide rail container */}
             <div
-              className="ml-4 pl-3 my-1 border-l-2 space-y-0.5 pb-0.5"
-              style={{ borderColor: `${category.accent}45` }}
+              className="ncd-cluster-children my-0.5 ml-[14px] space-y-0.5 border-l-[1.5px] pl-2.5 pb-0.5"
+              style={{ borderColor: `${category.accent}38` }}
             >
               {/* Overview link for category hub */}
               <NavLink
                 to={`/categories/${category.slug}`}
                 end
                 onClick={onNavigate}
+                style={({ isActive }) =>
+                  isActive
+                    ? {
+                        backgroundColor: `${category.accent}1a`,
+                        border: `1px solid ${category.accent}38`,
+                        color: category.accent,
+                      }
+                    : undefined
+                }
                 className={({ isActive }) =>
-                  `group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                  `group relative flex min-h-[30px] items-center gap-2 rounded-[9px] px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${
                     isActive
-                      ? "bg-accent/15 text-accent font-semibold"
+                      ? "font-semibold"
                       : "text-muted hover:bg-surface/80 hover:text-ink"
                   }`
                 }
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-muted/40 group-hover:bg-muted" />
-                <span className="truncate">Overview</span>
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
+                        isActive ? "" : "bg-muted/40 group-hover:bg-muted"
+                      }`}
+                      style={{
+                        backgroundColor: isActive ? category.accent : undefined,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 truncate">Overview</span>
+                  </>
+                )}
               </NavLink>
 
               {/* Subcategories / Topics */}
@@ -693,21 +768,39 @@ const CategoryNavItem = memo(function CategoryNavItem({
                   <NavLink
                     key={topic.meta.slug}
                     to={`/notes/${topic.meta.slug}`}
+                    title={topic.meta.title}
                     onClick={onNavigate}
-                    className={`group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    style={
                       isTopicActive
-                        ? "bg-accent/15 text-accent font-semibold shadow-xs"
+                        ? getCategoryEnergyStyle(category.accent)
+                        : undefined
+                    }
+                    className={`group relative flex min-h-[30px] items-center gap-2 rounded-[9px] px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${
+                      isTopicActive
+                        ? "font-semibold"
                         : "text-muted hover:bg-surface/80 hover:text-ink"
                     }`}
                   >
+                    {isTopicActive && (
+                      <span
+                        data-testid="category-neural-energy-active"
+                        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[9px]"
+                        aria-hidden="true"
+                      >
+                        <NeuralEnergyArtwork />
+                      </span>
+                    )}
                     <span
-                      className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                      className={`relative h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
                         isTopicActive
-                          ? "bg-accent"
+                          ? "bg-white/95"
                           : "bg-muted/40 group-hover:bg-muted"
                       }`}
+                      aria-hidden="true"
                     />
-                    <span className="truncate">{topic.meta.title}</span>
+                    <span className="relative min-w-0 flex-1 truncate">
+                      {topic.meta.title}
+                    </span>
                   </NavLink>
                 );
               })}

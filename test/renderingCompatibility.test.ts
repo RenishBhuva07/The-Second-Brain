@@ -12,6 +12,8 @@ import {
 } from "../src/lib/mdxConverter.ts";
 import { ComparisonTable } from "../src/components/content/ComparisonTable.tsx";
 import { NoteBody } from "../src/components/content/NoteBody.tsx";
+import { NeuralIdentityPanel } from "../src/components/layout/sidebar/NeuralIdentityPanel.tsx";
+import { NeuralCommandBar } from "../src/components/layout/sidebar/NeuralCommandBar.tsx";
 import { StructuredContentRenderer } from "../src/components/content/StructuredContentRenderer.tsx";
 import { DynamicMarkdown } from "../src/lib/dynamicMarkdown.tsx";
 import {
@@ -4394,4 +4396,54 @@ test("Regression: NoteBody renders persisted comparison_table blocks with first 
   assert.ok(editorPreviewHtml.includes("Before"));
   assert.ok(editorPreviewHtml.includes("After"));
   assert.ok(editorPreviewHtml.includes("Latency"));
+});
+
+test("NeuralIdentityPanel and NeuralCommandBar render expected expanded and collapsed DOM", () => {
+  const renderPanel = (collapsed: boolean) =>
+    renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          SettingsContext.Provider,
+          {
+            value: {
+              settings: { ...DEFAULT_SETTINGS, sidebarCollapsed: collapsed },
+              resolvedTheme: "light",
+              updateSettings: () => {},
+              isSyncing: false,
+            },
+          },
+          React.createElement(
+            "div",
+            null,
+            React.createElement(NeuralIdentityPanel, { collapsed }),
+            React.createElement(NeuralCommandBar, {
+              collapsed,
+              onOpenSearch: () => {},
+            }),
+          ),
+        ),
+      ),
+    );
+
+  const expandedHtml = renderPanel(false);
+  assert.ok(expandedHtml.includes('data-testid="neural-identity-panel"'));
+  assert.ok(expandedHtml.includes("The Second Brain"));
+  assert.ok(expandedHtml.includes("Your Knowledge. Your Rules."));
+  assert.ok(expandedHtml.includes("h-9 w-9"));
+  assert.ok(expandedHtml.includes("ncd-identity-link"));
+  assert.ok(expandedHtml.includes("ncd-identity-text"));
+  assert.ok(expandedHtml.includes('data-testid="neural-command-bar"'));
+  assert.ok(expandedHtml.includes("ncd-command-bar-inner"));
+  assert.ok(expandedHtml.includes('aria-label="Search notes"'));
+  assert.ok(expandedHtml.includes("Search notes"));
+  assert.ok(expandedHtml.includes("Supabase sync status:"));
+
+  const collapsedHtml = renderPanel(true);
+  assert.ok(collapsedHtml.includes("h-9 w-9"));
+  assert.ok(!collapsedHtml.includes("Your Knowledge. Your Rules."));
+  assert.ok(!collapsedHtml.includes(">Search notes<"));
+  assert.ok(collapsedHtml.includes('aria-label="Search notes"'));
+  assert.ok(collapsedHtml.includes("Supabase sync status:"));
 });
