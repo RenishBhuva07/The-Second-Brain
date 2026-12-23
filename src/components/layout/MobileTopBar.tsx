@@ -10,7 +10,7 @@ interface MobileTopBarProps {
 export function MobileTopBar({ onOpenMenu }: MobileTopBarProps) {
   const { openSearch } = useSearch();
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-canvas/95 px-4 lg:hidden">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-canvas px-4 lg:hidden">
       <button
         type="button"
         onClick={onOpenMenu}

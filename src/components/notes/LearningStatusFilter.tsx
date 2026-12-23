@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown, Filter } from 'lucide-react';
 import {
   getLearningStatusLabel,
@@ -21,12 +21,26 @@ export function LearningStatusFilter({
 }: LearningStatusFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const [menuAlign, setMenuAlign] = useState<'left' | 'right'>('left');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
+  const updateMenuAlignment = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger || typeof window === 'undefined') return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = Math.min(256, window.innerWidth - 32);
+    if (rect.left + menuWidth > window.innerWidth - 16 && rect.right - menuWidth >= 16) {
+      setMenuAlign('right');
+    } else {
+      setMenuAlign('left');
+    }
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
+    updateMenuAlignment();
     const handlePointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
@@ -38,13 +52,15 @@ export function LearningStatusFilter({
         triggerRef.current?.focus();
       }
     };
+    window.addEventListener('resize', updateMenuAlignment);
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.removeEventListener('resize', updateMenuAlignment);
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, updateMenuAlignment]);
 
   useEffect(() => {
     if (isOpen && focusedIndex >= 0) {
@@ -57,6 +73,7 @@ export function LearningStatusFilter({
   const displayCount = activeOption?.count;
 
   const openMenu = (initialIndex?: number) => {
+    updateMenuAlignment();
     const selectedIdx = options.findIndex((opt) => opt.value === value);
     setFocusedIndex(initialIndex ?? (selectedIdx >= 0 ? selectedIdx : 0));
     setIsOpen(true);
@@ -124,7 +141,9 @@ export function LearningStatusFilter({
           role="listbox"
           aria-label="Learning Status options"
           onKeyDown={handleListKeyDown}
-          className="absolute right-0 z-40 mt-1.5 max-h-80 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lg"
+          className={`absolute z-40 mt-1.5 max-h-80 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lg ${
+            menuAlign === 'right' ? 'right-0' : 'left-0'
+          }`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;

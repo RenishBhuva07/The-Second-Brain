@@ -156,6 +156,12 @@ export function DashboardPage() {
           ? Sunset
           : Moon;
 
+  const lastSpaceIdx = greetingFlow.greeting.lastIndexOf(' ');
+  const greetingPrefix =
+    lastSpaceIdx >= 0 ? greetingFlow.greeting.slice(0, lastSpaceIdx + 1) : '';
+  const greetingTail =
+    lastSpaceIdx >= 0 ? greetingFlow.greeting.slice(lastSpaceIdx + 1) : greetingFlow.greeting;
+
   // Memoized reading analytics across the library
   const readingStats = useMemo(() => {
     return calculateLibraryReadingStats(notes, readingProgress);
@@ -266,14 +272,16 @@ export function DashboardPage() {
         }
         title={
           <span className="inline text-[1.625rem] leading-[1.2] sm:text-4xl">
-            {greetingFlow.greeting}
-            {'\u00A0'}
-            <span
-              className="inline-block animate-wave select-none align-baseline text-[0.85em] sm:text-3xl"
-              role="img"
-              aria-label="Waving hand"
-            >
-              👋
+            {greetingPrefix}
+            <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap sm:gap-2">
+              <span>{greetingTail}</span>
+              <span
+                className="inline-block animate-wave select-none align-baseline text-[0.85em] sm:text-3xl"
+                role="img"
+                aria-label="Waving hand"
+              >
+                👋
+              </span>
             </span>
           </span>
         }
