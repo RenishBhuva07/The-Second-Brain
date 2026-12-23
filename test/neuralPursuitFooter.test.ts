@@ -158,11 +158,14 @@ test('NeuralPursuitFooter and NeuralAscensionArtwork enforce editorial minimalis
   assert.match(footer, /<footer\b/);
   assert.match(footer, /aria-label="Daily inspiration"/);
   assert.match(footer, /data-testid="neural-pursuit-footer"/);
+  assert.match(footer, /neural-pursuit-footer/);
   assert.match(footer, /<blockquote\b/);
   assert.match(footer, /neural-pursuit-quote/);
+  assert.match(footer, /data-testid="neural-pursuit-artwork"/);
+  assert.match(footer, /neural-pursuit-artwork/);
   assert.match(footer, /Your Knowledge\. Your Rules\./);
-  assert.match(footer, /clamp\(/);
   assert.match(footer, /text-balance/);
+  assert.doesNotMatch(footer, /max-w-4xl/);
 
   // No card containers, interactive buttons, or unwanted chrome
   assert.doesNotMatch(footer, /<button\b/);
@@ -243,5 +246,30 @@ test('All four themes define scoped Neural Pursuit tokens in index.css', () => {
   assert.match(
     css,
     /@media\s+print\s*\{[\s\S]*?\.neural-pursuit-quote\s*\{[\s\S]*?background-image:\s*none;[\s\S]*?text-shadow:\s*none;[\s\S]*?filter:\s*none;/
+  );
+});
+
+test('NeuralPursuitFooter uses container-aware fluid typography and hides artwork on narrow containers', () => {
+  const css = readSrc('index.css');
+
+  assert.match(
+    css,
+    /\.neural-pursuit-footer\s*\{[\s\S]*?container-type:\s*inline-size;[\s\S]*?container-name:\s*neural-pursuit-footer;/
+  );
+  assert.match(
+    css,
+    /\.neural-pursuit-quote\s*\{[\s\S]*?font-size:\s*clamp\([\s\S]*?cqi[\s\S]*?overflow-wrap:\s*break-word;/
+  );
+  assert.match(
+    css,
+    /@container\s+neural-pursuit-footer\s+\(min-width:\s*560px\)\s*\{[\s\S]*?\.neural-pursuit-quote\s*\{[\s\S]*?font-size:\s*clamp\(/
+  );
+  assert.match(
+    css,
+    /\.neural-pursuit-artwork\s*\{[\s\S]*?display:\s*none;/
+  );
+  assert.match(
+    css,
+    /@container\s+neural-pursuit-footer\s+\(min-width:\s*820px\)\s*\{[\s\S]*?\.neural-pursuit-artwork\s*\{[\s\S]*?display:\s*flex;/
   );
 });

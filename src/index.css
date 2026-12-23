@@ -1284,12 +1284,49 @@
   }
 }
 
-/* Neural Pursuit — scoped letterpress engraving treatment */
+/* Neural Pursuit — container-aware monumental typography, artwork allocation & engraving */
+.neural-pursuit-footer {
+  container-type: inline-size;
+  container-name: neural-pursuit-footer;
+}
+
 .neural-pursuit-quote {
+  font-size: clamp(2.5rem, 13vw, 3.75rem);
+  font-size: clamp(2.5rem, 0.125rem + 13.5cqi, 3.75rem);
+  overflow-wrap: break-word;
   color: var(--np-quote-ink);
   text-shadow:
     0 -0.75px 0 var(--np-quote-recess),
     0 1px 0.5px var(--np-quote-highlight);
+}
+
+@container neural-pursuit-footer (min-width: 560px) {
+  .neural-pursuit-quote {
+    font-size: clamp(3.75rem, 2.45rem + 3vw, 5.75rem);
+  }
+}
+
+.neural-pursuit-artwork {
+  display: none;
+}
+
+@container neural-pursuit-footer (min-width: 820px) {
+  .neural-pursuit-artwork {
+    display: flex;
+    width: 180px;
+  }
+}
+
+@container neural-pursuit-footer (min-width: 960px) {
+  .neural-pursuit-artwork {
+    width: 210px;
+  }
+}
+
+@container neural-pursuit-footer (min-width: 1120px) {
+  .neural-pursuit-artwork {
+    width: 240px;
+  }
 }
 
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
