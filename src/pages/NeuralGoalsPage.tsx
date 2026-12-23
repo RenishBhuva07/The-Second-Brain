@@ -321,6 +321,7 @@ export function NeuralGoalsPage() {
           label="Neural Goals Lifecycle Filter"
           value={activeTab}
           onChange={setActiveTab}
+          fullWidthOnMobile
           options={[
             { value: 'planned', label: `Upcoming (${plannedGoals.length})` },
             { value: 'activated', label: `Activated (${activatedGoals.length})` },
