@@ -13,7 +13,6 @@ import {
   SunMedium,
   Sunset,
 } from 'lucide-react';
-import { PageHeader } from '@/components/ui/PageHeader';
 import { KeyboardShortcut } from '@/components/ui/KeyboardShortcut';
 import { CategoryBadge } from '@/components/ui/CategoryBadge';
 import { TopicCard } from '@/components/notes/TopicCard';
@@ -156,11 +155,11 @@ export function DashboardPage() {
           ? Sunset
           : Moon;
 
-  const lastSpaceIdx = greetingFlow.greeting.lastIndexOf(' ');
-  const greetingPrefix =
-    lastSpaceIdx >= 0 ? greetingFlow.greeting.slice(0, lastSpaceIdx + 1) : '';
-  const greetingTail =
-    lastSpaceIdx >= 0 ? greetingFlow.greeting.slice(lastSpaceIdx + 1) : greetingFlow.greeting;
+  const commaIdx = greetingFlow.greeting.indexOf(',');
+  const greetingSalutation =
+    commaIdx >= 0 ? greetingFlow.greeting.slice(0, commaIdx + 1) : greetingFlow.greeting;
+  const greetingName =
+    commaIdx >= 0 ? greetingFlow.greeting.slice(commaIdx + 1).trim() : '';
 
   // Memoized reading analytics across the library
   const readingStats = useMemo(() => {
@@ -259,43 +258,77 @@ export function DashboardPage() {
       <NeuralConsciousnessBackground />
       <div className="relative z-10 mx-auto max-w-7xl pb-16">
       {/* Page Header */}
-      <PageHeader
-        eyebrow={
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tracking-[0.12em] sm:inline-flex sm:text-xs sm:tracking-[0.16em]">
-            <span className="whitespace-nowrap">{todayLabel()}</span>
-            <span className="hidden h-1 w-1 rounded-full bg-accent/60 sm:inline-block" aria-hidden="true" />
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold uppercase text-accent">
-              <PeriodIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-              <span>{greetingFlow.period} flow</span>
-            </span>
-          </span>
-        }
-        title={
-          <span className="inline text-[1.625rem] leading-[1.2] sm:text-4xl">
-            {greetingPrefix}
-            <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap sm:gap-2">
-              <span>{greetingTail}</span>
-              <span
-                className="inline-block animate-wave select-none align-baseline text-[0.85em] sm:text-3xl"
-                role="img"
-                aria-label="Waving hand"
-              >
-                👋
+      <header className="mb-7 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 sm:[container-type:inline-size]">
+          <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tracking-[0.12em] sm:inline-flex sm:text-xs sm:tracking-[0.16em]">
+              <span className="whitespace-nowrap">{todayLabel()}</span>
+              <span className="hidden h-1 w-1 rounded-full bg-accent/60 sm:inline-block" aria-hidden="true" />
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold uppercase text-accent">
+                <PeriodIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                <span>{greetingFlow.period} flow</span>
               </span>
             </span>
-          </span>
-        }
-        description={
-          <span className="block space-y-1 text-sm leading-relaxed sm:space-y-0.5 sm:text-base">
-            <span className="block font-medium text-ink">
-              Your knowledge, beautifully organized.
+          </div>
+
+          <h1 className="font-bold tracking-tight text-ink">
+            {/* Mobile: preserved Option 4 Accent Signature two-line greeting */}
+            <span className="flex flex-col gap-0.5 sm:hidden">
+              <span className="font-sans text-[clamp(1.875rem,10.9vw_-_0.306rem,2.625rem)] font-bold leading-[1.1] tracking-tight text-ink">
+                {greetingSalutation}
+              </span>
+              {greetingName && (
+                <span className="break-words font-brand text-[clamp(2.375rem,12.73vw_-_0.171rem,3.25rem)] font-normal leading-[1.1] tracking-normal text-accent">
+                  {greetingName}
+                  {'\u2060'}
+                  <span
+                    className="ml-1.5 inline-block animate-wave select-none align-baseline font-sans text-[0.75em]"
+                    role="img"
+                    aria-label="Waving hand"
+                  >
+                    👋
+                  </span>
+                </span>
+              )}
             </span>
-            <span className="block text-muted">
-              {greetingFlow.prompt}
+
+            {/* Tablet, Laptop & Desktop: Cross-device Neural Accent Signature */}
+            <span className="hidden sm:block sm:leading-[1.12]">
+              <span className="font-sans text-[clamp(2.25rem,1.72rem_+_0.85vw_+_0.6cqi,3.25rem)] font-bold tracking-tight text-ink">
+                {greetingSalutation}
+              </span>
+              {greetingName && (
+                <>
+                  {' '}
+                  <span className="break-words font-brand text-[clamp(2.75rem,2.22rem_+_0.85vw_+_0.6cqi,3.75rem)] font-normal tracking-normal text-accent">
+                    {greetingName}
+                    {'\u2060'}
+                    <span
+                      className="ml-2 inline-block animate-wave select-none align-baseline font-sans text-[0.75em]"
+                      role="img"
+                      aria-label="Waving hand"
+                    >
+                      👋
+                    </span>
+                  </span>
+                </>
+              )}
             </span>
-          </span>
-        }
-        actions={
+          </h1>
+
+          <div className="mt-2.5 max-w-2xl text-base leading-relaxed text-muted">
+            <span className="block space-y-1 text-sm leading-relaxed sm:space-y-0.5 sm:text-base">
+              <span className="block font-medium text-ink">
+                Your knowledge, beautifully organized.
+              </span>
+              <span className="block text-muted">
+                {greetingFlow.prompt}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -325,8 +358,8 @@ export function DashboardPage() {
               <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Link>
           </div>
-        }
-      />
+        </div>
+      </header>
 
       {/* Unified HUD Metrics */}
       <MasteryHud
