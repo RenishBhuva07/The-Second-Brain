@@ -255,20 +255,21 @@ export function DashboardPage() {
       {/* Page Header */}
       <PageHeader
         eyebrow={
-          <span className="inline-flex items-center gap-2">
-            <span>{todayLabel()}</span>
-            <span className="inline-block h-1 w-1 rounded-full bg-accent/60" aria-hidden="true" />
-            <span className="inline-flex items-center gap-1.5 uppercase font-semibold text-accent">
-              <PeriodIcon className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tracking-[0.12em] sm:inline-flex sm:text-xs sm:tracking-[0.16em]">
+            <span className="whitespace-nowrap">{todayLabel()}</span>
+            <span className="hidden h-1 w-1 rounded-full bg-accent/60 sm:inline-block" aria-hidden="true" />
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold uppercase text-accent">
+              <PeriodIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
               <span>{greetingFlow.period} flow</span>
             </span>
           </span>
         }
         title={
-          <span className="inline-flex flex-wrap items-center gap-2.5">
-            <span>{greetingFlow.greeting}</span>
+          <span className="inline text-[1.625rem] leading-[1.2] sm:text-4xl">
+            {greetingFlow.greeting}
+            {'\u00A0'}
             <span
-              className="inline-block animate-wave select-none text-2xl sm:text-3xl"
+              className="inline-block animate-wave select-none align-baseline text-[0.85em] sm:text-3xl"
               role="img"
               aria-label="Waving hand"
             >
@@ -277,7 +278,7 @@ export function DashboardPage() {
           </span>
         }
         description={
-          <span className="block space-y-0.5">
+          <span className="block space-y-1 text-sm leading-relaxed sm:space-y-0.5 sm:text-base">
             <span className="block font-medium text-ink">
               Your knowledge, beautifully organized.
             </span>

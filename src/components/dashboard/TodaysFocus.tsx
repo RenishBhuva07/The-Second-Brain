@@ -61,7 +61,7 @@ export function TodaysFocus() {
   return (
     <section
       aria-labelledby="todays-focus-heading"
-      className="mt-8 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6"
+      className="mt-8 rounded-3xl border border-line bg-surface p-4 shadow-soft sm:p-6"
     >
       {/* Header Row */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -170,7 +170,7 @@ export function TodaysFocus() {
 
       {/* Active Focus Items */}
       {!loading && !error && items.length > 0 && (
-        <ul className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        <ul className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {items.map((item) => {
             const category = getCategory(item.note.meta.category);
             const badge = getTierBadge(item);
@@ -182,34 +182,34 @@ export function TodaysFocus() {
             return (
               <li
                 key={item.noteId}
-                className="group flex items-center justify-between gap-3 rounded-2xl border border-line bg-canvas/50 px-3.5 py-3 transition hover:border-accent/40 hover:bg-surface"
+                className="group flex min-w-0 w-full flex-col gap-2.5 rounded-2xl border border-line bg-canvas/50 p-3.5 transition hover:border-accent/40 hover:bg-surface sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-3"
               >
                 <Link
                   to={`/notes/${item.note.meta.slug}`}
                   className="min-w-0 flex-1 focus:outline-none"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
                     >
                       <BadgeIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span>{badge.label}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted truncate">
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-[11px] font-medium text-muted">
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: category?.accent ?? 'rgb(var(--color-accent))' }}
                         aria-hidden="true"
                       />
-                      <span className="truncate">{category?.title ?? item.note.meta.category}</span>
+                      <span className="break-words sm:truncate">{category?.title ?? item.note.meta.category}</span>
                     </span>
                   </div>
 
-                  <p className="mt-1.5 truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent">
+                  <p className="mt-1.5 break-words text-sm font-semibold leading-snug text-ink transition-colors group-hover:text-accent sm:truncate">
                     {item.note.meta.title}
                   </p>
 
-                  <p className="mt-0.5 truncate text-[11px] text-muted">
+                  <p className="mt-0.5 break-words text-[11px] text-muted sm:truncate">
                     {isRevision && item.readingState === 'in_progress'
                       ? `${Math.round(item.readingProgress * 100)}% read · ${item.note.meta.readingTime} min`
                       : item.tier === 'connected_unread' || item.tier === 'library_unread'
@@ -218,7 +218,7 @@ export function TodaysFocus() {
                   </p>
                 </Link>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-1.5">
                   {isRevision && (
                     <NeuralActionButton
                       variant="revise"

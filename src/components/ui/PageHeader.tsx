@@ -11,7 +11,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ eyebrow, title, description, actions }: PageHeaderProps) {
   return (
-    <header className="mb-10 flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+    <header className="mb-7 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="max-w-2xl">
         {eyebrow && <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">{eyebrow}</div>}
         <h1 className="text-balance text-3xl font-bold tracking-tight text-ink sm:text-4xl">{title}</h1>
