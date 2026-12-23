@@ -1,7 +1,15 @@
 {
+  "id": "/",
   "name": "The Second Brain",
   "short_name": "Second Brain",
   "description": "Your Knowledge. Your Rules. Your Way. A personal developer knowledge library.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "en",
+  "theme_color": "#E4002B",
+  "background_color": "#0E131A",
   "icons": [
     {
       "src": "/favicon-16x16.png",
@@ -17,10 +25,24 @@
       "src": "/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png"
+    },
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ],
-  "theme_color": "#E4002B",
-  "background_color": "#0E131A",
-  "display": "standalone"
+  ]
 }
-
