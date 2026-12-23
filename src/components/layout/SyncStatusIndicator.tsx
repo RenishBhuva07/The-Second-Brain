@@ -322,11 +322,18 @@ function GlassCloudIcon({ visualState }: { visualState: VisualSyncState }) {
   );
 }
 
+type CardPlacement = 'right' | 'bottom' | 'top';
+
 interface TooltipPosition {
   top: number;
   left: number;
+  arrowOffset: number;
+  placement: CardPlacement;
   ready: boolean;
 }
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /**
  * Glass-style Supabase synchronization status indicator with hover/focus telemetry tooltip.
@@ -338,7 +345,15 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
     getSyncStatusDetailsSnapshot()
   );
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<TooltipPosition>({ top: 0, left: 0, ready: false });
+  const [mounted, setMounted] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [pos, setPos] = useState<TooltipPosition>({
+    top: 0,
+    left: 0,
+    arrowOffset: 0,
+    placement: 'right',
+    ready: false,
+  });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
@@ -352,6 +367,8 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
   const updatePosition = useCallback(() => {
     if (!triggerRef.current || !tooltipRef.current || typeof window === 'undefined') return;
     const anchor = triggerRef.current.getBoundingClientRect();
+    const sidebarEl = triggerRef.current.closest('aside');
+    const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : anchor.right;
     const tw = tooltipRef.current.offsetWidth;
     const th = tooltipRef.current.offsetHeight;
     const vw = window.innerWidth;
@@ -359,45 +376,93 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
     const margin = 10;
     const gap = 8;
 
-    let left = anchor.right + gap;
+    let placement: CardPlacement = 'right';
+    let left = sidebarRight + gap;
     let top = anchor.top + anchor.height / 2 - th / 2;
+    let arrowOffset = th / 2;
 
-    if (left + tw > vw - margin) {
-      left = Math.min(Math.max(margin, anchor.left), Math.max(margin, vw - tw - margin));
-      top = anchor.bottom + gap;
+    if (left + tw <= vw - margin) {
+      const iconCenterY = anchor.top + anchor.height / 2;
+      top = Math.max(margin, Math.min(iconCenterY - th / 2, vh - th - margin));
+      const arrowMin = Math.min(14, th / 2);
+      const arrowMax = Math.max(arrowMin, th - 14);
+      arrowOffset = Math.max(arrowMin, Math.min(iconCenterY - top, arrowMax));
+    } else {
+      const iconCenterX = anchor.left + anchor.width / 2;
+      left = Math.max(margin, Math.min(iconCenterX - tw / 2, vw - tw - margin));
+      const arrowMin = Math.min(14, tw / 2);
+      const arrowMax = Math.max(arrowMin, tw - 14);
+      arrowOffset = Math.max(arrowMin, Math.min(iconCenterX - left, arrowMax));
+
+      if (anchor.bottom + gap + th <= vh - margin || anchor.top - gap - th < margin) {
+        placement = 'bottom';
+        top = Math.min(anchor.bottom + gap, vh - th - margin);
+      } else {
+        placement = 'top';
+        top = Math.max(margin, anchor.top - th - gap);
+      }
     }
 
-    if (top + th > vh - margin) {
-      top = Math.max(margin, anchor.top - th - gap);
-    }
-    top = Math.max(margin, Math.min(top, vh - th - margin));
-
-    setPos({ top, left, ready: true });
+    setPos({ top, left, arrowOffset, placement, ready: true });
   }, []);
 
-  useLayoutEffect(() => {
-    if (!open) {
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    setVisible(false);
+    if (!mounted) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      setMounted(false);
       setPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
       return;
     }
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!mounted) return;
     updatePosition();
-  }, [open, details, updatePosition]);
+  }, [mounted, details, updatePosition]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !pos.ready) return;
+    const raf = window.requestAnimationFrame(() => setVisible(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, pos.ready]);
+
+  useEffect(() => {
+    if (!mounted) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    const onScrollOrResize = () => setOpen(false);
+    const onScrollOrResize = () => updatePosition();
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true });
     window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    const sidebarEl = triggerRef.current?.closest('aside');
+    let resizeObserver: ResizeObserver | undefined;
+    if (sidebarEl && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => updatePosition());
+      resizeObserver.observe(sidebarEl);
+    }
+
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
+      resizeObserver?.disconnect();
     };
-  }, [open]);
+  }, [mounted, updatePosition]);
 
   const { visualState, description } = resolveVisualState(details);
   const palette = PALETTES[visualState];
@@ -419,7 +484,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
         <GlassCloudIcon visualState={visualState} />
       </button>
 
-      {open &&
+      {mounted &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
@@ -430,51 +495,78 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
               position: 'fixed',
               top: pos.top,
               left: pos.left,
-              opacity: pos.ready ? 1 : 0,
+              opacity: visible ? 1 : 0,
               visibility: pos.ready ? 'visible' : 'hidden',
+              transform: visible
+                ? 'translate3d(0, 0, 0)'
+                : pos.placement === 'bottom'
+                  ? 'translate3d(0, -4px, 0)'
+                  : pos.placement === 'top'
+                    ? 'translate3d(0, 4px, 0)'
+                    : 'translate3d(-4px, 0, 0)',
             }}
-            className="pointer-events-none z-[120] w-64 rounded-2xl border border-line bg-surface/95 p-3 text-xs text-ink shadow-lift backdrop-blur-md transition-opacity duration-150 motion-reduce:transition-none"
+            className="pointer-events-none z-[120] w-[256px] transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-ink">Cloud Sync</span>
+            <div className="relative rounded-[10px] border border-line bg-surface px-3.5 py-2.5 text-xs text-ink shadow-lift">
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${palette.badgeClass}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${palette.dotClass}`} aria-hidden="true" />
-                {palette.label}
-              </span>
-            </div>
+                aria-hidden="true"
+                style={
+                  pos.placement === 'right'
+                    ? { top: pos.arrowOffset }
+                    : { left: pos.arrowOffset }
+                }
+                className={
+                  pos.placement === 'right'
+                    ? 'pointer-events-none absolute -left-[5px] h-2 w-2 -translate-y-1/2 rotate-45 border-b border-l border-line bg-surface'
+                    : pos.placement === 'bottom'
+                      ? 'pointer-events-none absolute -top-[5px] h-2 w-2 -translate-x-1/2 rotate-45 border-l border-t border-line bg-surface'
+                      : 'pointer-events-none absolute -bottom-[5px] h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-line bg-surface'
+                }
+              />
 
-            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{description}</p>
-
-            <dl className="mt-2.5 space-y-1 border-t border-line/70 pt-2 text-[11px]">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted">Last synced</dt>
-                <dd className="font-medium text-ink">
-                  {details.lastSyncedAt !== null
-                    ? formatSyncTimestamp(details.lastSyncedAt)
-                    : 'Not yet synced'}
-                </dd>
+                <span className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
+                  Cloud Sync
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${palette.badgeClass}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${palette.dotClass}`} aria-hidden="true" />
+                  {palette.label}
+                </span>
               </div>
 
-              {details.pendingCount > 0 && (
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted">Pending changes</dt>
-                  <dd className="font-semibold text-amber-600 dark:text-amber-400">
-                    {details.pendingCount} {details.pendingCount === 1 ? 'item' : 'items'}
-                  </dd>
-                </div>
-              )}
+              <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">{description}</p>
 
-              {details.errorMessage && (
-                <div className="pt-1">
-                  <dt className="text-muted">Last error</dt>
-                  <dd className="mt-0.5 break-words rounded-lg bg-rose-500/10 px-2 py-1 text-[10.5px] text-rose-600 dark:text-rose-400">
-                    {details.errorMessage}
+              <dl className="mt-2 space-y-1 border-t border-line/70 pt-2 text-[11.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted">Last synced</dt>
+                  <dd className="font-medium text-ink">
+                    {details.lastSyncedAt !== null
+                      ? formatSyncTimestamp(details.lastSyncedAt)
+                      : 'Not yet synced'}
                   </dd>
                 </div>
-              )}
-            </dl>
+
+                {details.pendingCount > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted">Pending changes</dt>
+                    <dd className="font-semibold text-amber-600 dark:text-amber-400">
+                      {details.pendingCount} {details.pendingCount === 1 ? 'item' : 'items'}
+                    </dd>
+                  </div>
+                )}
+
+                {details.errorMessage && (
+                  <div className="pt-1">
+                    <dt className="text-muted">Last error</dt>
+                    <dd className="mt-0.5 break-words rounded-lg bg-rose-500/10 px-2 py-1 text-[10.5px] text-rose-600 dark:text-rose-400">
+                      {details.errorMessage}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
           </div>,
           document.body
         )}

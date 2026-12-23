@@ -1,4 +1,15 @@
-import { useEffect, useState, useMemo, useCallback, useRef, memo, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+  useId,
+  memo,
+  type CSSProperties,
+} from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { NavLink, useLocation } from "react-router-dom";
 import {
@@ -812,6 +823,16 @@ const CategoryNavItem = memo(function CategoryNavItem({
   );
 });
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+interface SidebarTooltipPosition {
+  top: number;
+  left: number;
+  arrowTop: number;
+  ready: boolean;
+}
+
 function SidebarTooltip({
   label,
   shortcutKeys,
@@ -819,15 +840,187 @@ function SidebarTooltip({
   label: string;
   shortcutKeys?: readonly ShortcutToken[];
 }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<SidebarTooltipPosition>({
+    top: 0,
+    left: 0,
+    arrowTop: 0,
+    ready: false,
+  });
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+  const { pathname } = useLocation();
+
+  // Dismiss tooltip on route navigation
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  // Attach hover and keyboard focus listeners to the parent trigger element
+  useEffect(() => {
+    const trigger = anchorRef.current?.parentElement;
+    if (!trigger) return;
+
+    const handleOpen = () => setOpen(true);
+    const handleClose = () => setOpen(false);
+
+    trigger.addEventListener("mouseenter", handleOpen);
+    trigger.addEventListener("mouseleave", handleClose);
+    trigger.addEventListener("focus", handleOpen);
+    trigger.addEventListener("blur", handleClose);
+
+    return () => {
+      trigger.removeEventListener("mouseenter", handleOpen);
+      trigger.removeEventListener("mouseleave", handleClose);
+      trigger.removeEventListener("focus", handleOpen);
+      trigger.removeEventListener("blur", handleClose);
+    };
+  }, []);
+
+  // Keep aria-describedby synchronized while tooltip is open
+  useEffect(() => {
+    const trigger = anchorRef.current?.parentElement;
+    if (!trigger) return;
+
+    if (open) {
+      trigger.setAttribute("aria-describedby", tooltipId);
+    } else if (trigger.getAttribute("aria-describedby") === tooltipId) {
+      trigger.removeAttribute("aria-describedby");
+    }
+
+    return () => {
+      if (trigger.getAttribute("aria-describedby") === tooltipId) {
+        trigger.removeAttribute("aria-describedby");
+      }
+    };
+  }, [open, tooltipId]);
+
+  const updatePosition = useCallback(() => {
+    const trigger = anchorRef.current?.parentElement;
+    const tooltip = tooltipRef.current;
+    if (!trigger || !tooltip || typeof window === "undefined") return;
+
+    const anchorRect = trigger.getBoundingClientRect();
+    if (anchorRect.width === 0 && anchorRect.height === 0) {
+      setOpen(false);
+      return;
+    }
+
+    const scrollParent = trigger.closest("nav");
+    if (scrollParent) {
+      const navRect = scrollParent.getBoundingClientRect();
+      if (anchorRect.bottom <= navRect.top || anchorRect.top >= navRect.bottom) {
+        setOpen(false);
+        return;
+      }
+    }
+
+    const sidebarEl = trigger.closest("aside");
+    const sidebarRight = sidebarEl
+      ? sidebarEl.getBoundingClientRect().right
+      : anchorRect.right;
+
+    const tw = tooltip.offsetWidth;
+    const th = tooltip.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 10;
+    const gap = 8;
+
+    let left = sidebarRight + gap;
+    if (left + tw > vw - margin) {
+      left = Math.max(margin + 6, vw - tw - margin);
+    }
+
+    const iconCenterY = anchorRect.top + anchorRect.height / 2;
+    const rawTop = iconCenterY - th / 2;
+    const top = Math.max(margin, Math.min(rawTop, vh - th - margin));
+
+    const arrowMin = Math.min(12, th / 2);
+    const arrowMax = Math.max(arrowMin, th - 12);
+    const arrowTop = Math.max(arrowMin, Math.min(iconCenterY - top, arrowMax));
+
+    setPos({ top, left, arrowTop, ready: true });
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!open) {
+      setPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    updatePosition();
+  }, [open, label, shortcutKeys, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onScrollOrResize = () => updatePosition();
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScrollOrResize, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", onScrollOrResize, { passive: true });
+
+    const sidebarEl = anchorRef.current?.parentElement?.closest("aside");
+    let resizeObserver: ResizeObserver | undefined;
+    if (sidebarEl && typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => updatePosition());
+      resizeObserver.observe(sidebarEl);
+    }
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+      resizeObserver?.disconnect();
+    };
+  }, [open, updatePosition]);
+
   return (
-    <span
-      role="tooltip"
-      className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink shadow-lift group-hover:flex"
-    >
-      <span>{label}</span>
-      {shortcutKeys && shortcutKeys.length > 0 && (
-        <KeyboardShortcut keys={shortcutKeys} variant="elevated" />
-      )}
-    </span>
+    <>
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        className="pointer-events-none hidden"
+      />
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              opacity: pos.ready ? 1 : 0,
+              visibility: pos.ready ? "visible" : "hidden",
+            }}
+            className={`pointer-events-none z-[120] ${
+              pos.ready ? "ncd-tooltip-enter" : ""
+            }`}
+          >
+            <div className="relative flex items-center gap-2 whitespace-nowrap rounded-[8px] border border-line bg-surface px-[10px] py-[6px] text-xs font-medium text-ink shadow-lift">
+              <span
+                aria-hidden="true"
+                style={{ top: pos.arrowTop }}
+                className="pointer-events-none absolute -left-[5px] h-2 w-2 -translate-y-1/2 rotate-45 border-b border-l border-line bg-surface"
+              />
+              <span>{label}</span>
+              {shortcutKeys && shortcutKeys.length > 0 && (
+                <KeyboardShortcut keys={shortcutKeys} variant="elevated" />
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
