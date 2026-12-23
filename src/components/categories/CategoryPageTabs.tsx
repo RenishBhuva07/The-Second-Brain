@@ -84,12 +84,12 @@ export function CategoryPageTabs({
   return (
     <nav
       aria-label="Category views"
-      className="-mt-6 mb-7 border-b border-line"
+      className="-mt-6 mb-4 w-full min-w-0 max-w-full border-b border-line sm:mb-7 sm:w-auto"
     >
       <div
         role="tablist"
         aria-label="Category sections"
-        className="scrollbar-thin -mb-px flex items-center gap-7 overflow-x-auto"
+        className="scrollbar-thin -mb-px flex items-center gap-5 overflow-x-auto sm:gap-7"
       >
         {TABS.map(({ id, label, Icon }, idx) => {
           const isActive = activeTab === id;

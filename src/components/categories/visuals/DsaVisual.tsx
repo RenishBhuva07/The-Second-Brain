@@ -29,16 +29,16 @@ export function DsaVisual({ accent = '#8067F5' }: { accent?: string }) {
   };
 
   return (
-    <div className="relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface/80 p-5 backdrop-blur-sm">
+    <div className="relative flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface/80 p-4 backdrop-blur-sm sm:p-5">
       {/* Top Bar: Metaphor Badge & Mode Toggle */}
-      <div className="flex items-center justify-between border-b border-line pb-3">
-        <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full animate-pulse" style={{ backgroundColor: accent }} />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-2 w-2 shrink-0 rounded-full animate-pulse" style={{ backgroundColor: accent }} />
           <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
             Algorithm Step Trace
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <span className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
             Target: <span style={{ color: accent }}>{TARGET}</span>
           </span>
@@ -49,64 +49,66 @@ export function DsaVisual({ accent = '#8067F5' }: { accent?: string }) {
       </div>
 
       {/* Visual Array Grid */}
-      <div className="my-auto py-3">
-        <div className="grid grid-cols-8 gap-1.5">
-          {INITIAL_ARRAY.map((num, idx) => {
-            const isMid = idx === current.mid;
-            const inRange = idx >= current.low && idx <= current.high;
-            const isTarget = current.found && idx === current.mid;
+      <div className="my-auto min-w-0 py-3">
+        <div className="scrollbar-thin overflow-x-auto pb-1">
+          <div className="grid min-w-[260px] grid-cols-8 gap-1.5 sm:min-w-0">
+            {INITIAL_ARRAY.map((num, idx) => {
+              const isMid = idx === current.mid;
+              const inRange = idx >= current.low && idx <= current.high;
+              const isTarget = current.found && idx === current.mid;
 
-            return (
-              <div key={idx} className="flex flex-col items-center gap-1.5">
-                <span className="font-mono text-[10px] text-muted">{idx}</span>
-                <motion.div
-                  layout
-                  animate={{
-                    scale: isMid ? 1.08 : 1,
-                    borderColor: isTarget ? '#10B981' : isMid ? accent : 'var(--color-line)',
-                  }}
-                  className={`flex h-11 w-full items-center justify-center rounded-lg border font-mono text-xs font-bold transition-colors ${
-                    isTarget
-                      ? 'bg-emerald-500/15 text-emerald-500 font-extrabold shadow-sm'
-                      : isMid
-                        ? 'bg-surface-2 shadow-sm font-extrabold'
-                        : inRange
-                          ? 'bg-surface text-ink'
-                          : 'bg-surface-2/40 text-muted opacity-40'
-                  }`}
-                  style={{
-                    color: isTarget ? '#10B981' : isMid ? accent : undefined,
-                  }}
-                >
-                  {num}
-                </motion.div>
-                <div className="h-4 flex items-center justify-center">
-                  {idx === current.low && idx === current.high ? (
-                    <span className="font-mono text-[10px] font-bold" style={{ color: accent }}>L,R</span>
-                  ) : idx === current.low ? (
-                    <span className="font-mono text-[10px] font-bold text-muted">L</span>
-                  ) : idx === current.high ? (
-                    <span className="font-mono text-[10px] font-bold text-muted">R</span>
-                  ) : idx === current.mid ? (
-                    <span className="font-mono text-[10px] font-bold" style={{ color: accent }}>M</span>
-                  ) : null}
+              return (
+                <div key={idx} className="flex flex-col items-center gap-1.5">
+                  <span className="font-mono text-[10px] text-muted">{idx}</span>
+                  <motion.div
+                    layout
+                    animate={{
+                      scale: isMid ? 1.08 : 1,
+                      borderColor: isTarget ? '#10B981' : isMid ? accent : 'var(--color-line)',
+                    }}
+                    className={`flex h-11 w-full items-center justify-center rounded-lg border font-mono text-xs font-bold transition-colors ${
+                      isTarget
+                        ? 'bg-emerald-500/15 text-emerald-500 font-extrabold shadow-sm'
+                        : isMid
+                          ? 'bg-surface-2 shadow-sm font-extrabold'
+                          : inRange
+                            ? 'bg-surface text-ink'
+                            : 'bg-surface-2/40 text-muted opacity-40'
+                    }`}
+                    style={{
+                      color: isTarget ? '#10B981' : isMid ? accent : undefined,
+                    }}
+                  >
+                    {num}
+                  </motion.div>
+                  <div className="h-4 flex items-center justify-center">
+                    {idx === current.low && idx === current.high ? (
+                      <span className="font-mono text-[10px] font-bold" style={{ color: accent }}>L,R</span>
+                    ) : idx === current.low ? (
+                      <span className="font-mono text-[10px] font-bold text-muted">L</span>
+                    ) : idx === current.high ? (
+                      <span className="font-mono text-[10px] font-bold text-muted">R</span>
+                    ) : idx === current.mid ? (
+                      <span className="font-mono text-[10px] font-bold" style={{ color: accent }}>M</span>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
 
         {/* Step telemetry readout */}
         <div className="mt-3 rounded-lg border border-line bg-surface-2/60 px-3 py-2">
-          <p className="font-mono text-xs text-ink flex items-center gap-2">
-            <Activity className="h-3.5 w-3.5 shrink-0" style={{ color: accent }} />
-            <span className="truncate">{current.label}</span>
+          <p className="flex items-start gap-2 font-mono text-xs leading-relaxed text-ink">
+            <Activity className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: accent }} />
+            <span className="min-w-0 break-words">{current.label}</span>
           </p>
         </div>
       </div>
 
       {/* Footer Controls */}
-      <div className="flex items-center justify-between border-t border-line pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <span className="font-mono text-[11px] text-muted">
           Step {step + 1} of {searchSteps.length}
         </span>

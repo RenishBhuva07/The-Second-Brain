@@ -125,7 +125,7 @@ export function CategoryHero({
 
       <div className="relative z-10 grid gap-8 lg:grid-cols-12 lg:items-stretch">
         {/* Left Column: Editorial & Telemetry (7 columns) */}
-        <div className="flex flex-col justify-between lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between lg:col-span-7">
           <div>
             {/* Top Identity Badge */}
             <div className="flex items-center gap-3">
@@ -427,7 +427,7 @@ export function CategoryHero({
               <button
                 type="button"
                 onClick={() => onSelectSubcategory('all')}
-                className={`rounded-lg px-3 py-1 font-mono text-xs font-medium transition ${
+                className={`max-w-full rounded-lg px-3 py-1 text-left font-mono text-xs font-medium break-words transition ${
                   selectedSubcategory === 'all'
                     ? 'bg-ink text-canvas shadow-xs font-semibold'
                     : 'border border-line bg-surface hover:bg-surface-2 text-muted hover:text-ink'
@@ -442,7 +442,7 @@ export function CategoryHero({
                     key={area.key}
                     type="button"
                     onClick={() => onSelectSubcategory(area.key)}
-                    className={`rounded-lg px-3 py-1 font-mono text-xs font-medium transition ${
+                    className={`max-w-full rounded-lg px-3 py-1 text-left font-mono text-xs font-medium break-words transition ${
                       isSelected
                         ? 'text-white shadow-xs font-semibold'
                         : 'border border-line bg-surface hover:bg-surface-2 text-muted hover:text-ink'
@@ -490,7 +490,7 @@ export function CategoryHero({
         </div>
 
         {/* Right Column: Bespoke Visual Canvas (5 columns) */}
-        <div className="mt-6 min-h-[280px] lg:mt-0 lg:col-span-5 flex flex-col">
+        <div className="mt-6 flex min-h-[280px] min-w-0 flex-col lg:col-span-5 lg:mt-0">
           <CategoryVisualDispatcher slug={category.slug} accent={category.accent} />
         </div>
       </div>

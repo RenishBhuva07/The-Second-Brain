@@ -33,31 +33,31 @@ export function LinkedFromSection({ backlinks, showDivider = false }: LinkedFrom
         </span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         {backlinks.map((sourceNote) => {
           const category = getCategory(sourceNote.meta.category);
           return (
             <Link
               key={sourceNote.id}
               to={`/notes/${sourceNote.meta.slug}`}
-              className="group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-lift"
+              className="group flex min-w-0 w-full items-start justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-lift"
             >
               <div className="min-w-0 flex-1">
                 {category && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
+                  <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
                     <span
-                      className="h-1.5 w-1.5 rounded-full"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
                       style={{ backgroundColor: category.accent }}
                       aria-hidden="true"
                     />
-                    {category.title}
+                    <span className="break-words">{category.title}</span>
                   </span>
                 )}
-                <p className="mt-0.5 truncate text-sm font-semibold text-ink transition-colors group-hover:text-accent">
+                <p className="mt-0.5 break-words text-sm font-semibold leading-snug text-ink transition-colors group-hover:text-accent sm:truncate">
                   {sourceNote.meta.title}
                 </p>
                 {sourceNote.meta.description && (
-                  <p className="mt-0.5 truncate text-xs text-muted">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-muted sm:truncate">
                     {sourceNote.meta.description}
                   </p>
                 )}
