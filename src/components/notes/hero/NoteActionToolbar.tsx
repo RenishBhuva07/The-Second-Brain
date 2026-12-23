@@ -8,6 +8,7 @@ interface NoteActionToolbarProps {
   bookmarked: boolean;
   onToggleFavorite: () => void;
   onToggleBookmark: () => void;
+  onCopyMarkdown?: () => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
   onRestorePreviousVersion?: () => void;
@@ -26,6 +27,7 @@ export function NoteActionToolbar({
   bookmarked,
   onToggleFavorite,
   onToggleBookmark,
+  onCopyMarkdown,
   onEdit,
   onDelete,
   onRestorePreviousVersion,
@@ -43,6 +45,7 @@ export function NoteActionToolbar({
         bookmarked={bookmarked}
         onToggleFavorite={onToggleFavorite}
         onToggleBookmark={onToggleBookmark}
+        onCopyMarkdown={onCopyMarkdown}
         onEdit={onEdit}
         onDelete={onDelete}
         onRestorePreviousVersion={onRestorePreviousVersion}

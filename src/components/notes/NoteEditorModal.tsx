@@ -50,8 +50,14 @@ import {
   normalizeSubcategory,
   resolveSubcategoryLabel,
 } from '@/lib/classification';
-import { estimateReadingTime, generateSlug, stripMdxMeta, toPlainText, countCodeExamples, extractHeadings } from '@/lib/noteUtils';
-import { structuredBlocksToMarkdown } from '@/lib/mdxConverter';
+import {
+  estimateReadingTime,
+  generateSlug,
+  resolveNoteMarkdownContent,
+  toPlainText,
+  countCodeExamples,
+  extractHeadings,
+} from '@/lib/noteUtils';
 import {
   areNeuralIQEqual,
   getDraftNeuralIQ,
@@ -265,20 +271,7 @@ function getInitialEditableContent(noteToEdit?: Note | null): string {
   if (!noteToEdit) {
     return '## Introduction\n\nWrite your note content here using Markdown.\n\n<Callout type="tip" title="Tip">\nYou can insert rich custom components using the toolbar above.\n</Callout>\n';
   }
-  if (
-    noteToEdit.contentBlocks &&
-    noteToEdit.contentBlocks.length > 0 &&
-    (!noteToEdit.content || noteToEdit.content === noteToEdit.plainText)
-  ) {
-    return structuredBlocksToMarkdown(noteToEdit.contentBlocks);
-  }
-  if (noteToEdit.content) {
-    return stripMdxMeta(noteToEdit.content);
-  }
-  if (noteToEdit.contentBlocks && noteToEdit.contentBlocks.length > 0) {
-    return structuredBlocksToMarkdown(noteToEdit.contentBlocks);
-  }
-  return '';
+  return resolveNoteMarkdownContent(noteToEdit);
 }
 
 function toInitialChallengeDrafts(noteToEdit?: Note | null): NeuralChallengeDraft[] {

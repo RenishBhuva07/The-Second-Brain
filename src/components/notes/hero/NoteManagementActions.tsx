@@ -1,4 +1,5 @@
 import { BookmarkActionButton, FavoriteActionButton } from '@/components/ui/NeuralActionButton';
+import { CopyMarkdownButton } from './CopyMarkdownButton';
 import { NoteMoreActions } from './NoteMoreActions';
 
 interface NoteManagementActionsProps {
@@ -6,6 +7,7 @@ interface NoteManagementActionsProps {
   bookmarked: boolean;
   onToggleFavorite: () => void;
   onToggleBookmark: () => void;
+  onCopyMarkdown?: () => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
   onRestorePreviousVersion?: () => void;
@@ -17,6 +19,7 @@ export function NoteManagementActions({
   bookmarked,
   onToggleFavorite,
   onToggleBookmark,
+  onCopyMarkdown,
   onEdit,
   onDelete,
   onRestorePreviousVersion,
@@ -39,6 +42,8 @@ export function NoteManagementActions({
         aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
         title={bookmarked ? 'Remove bookmark' : 'Bookmark this note'}
       />
+
+      {onCopyMarkdown && <CopyMarkdownButton onCopyMarkdown={onCopyMarkdown} />}
 
       <NoteMoreActions
         onEdit={onEdit}

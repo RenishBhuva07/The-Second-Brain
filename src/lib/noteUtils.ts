@@ -1,5 +1,6 @@
-import type { TocHeading } from '../types/content.ts';
+import type { Note, TocHeading } from '../types/content.ts';
 import { createHeadingIdGenerator, slugify } from './text.ts';
+import { structuredBlocksToMarkdown } from './mdxConverter.ts';
 
 export function toPlainText(source: string): string {
   return source
@@ -58,4 +59,29 @@ export function generateSlug(title: string): string {
 
 export function stripMdxMeta(source: string): string {
   return source.replace(/^export\s+const\s+meta[\s\S]*?^\};?\s*/m, '').trim();
+}
+
+/**
+ * Resolves the complete editable/copyable raw Markdown/MDX content for a note,
+ * supporting canonical notes, personal notes, and user overrides identically to
+ * the Markdown editor.
+ */
+export function resolveNoteMarkdownContent(
+  note?: Pick<Note, 'content' | 'contentBlocks' | 'plainText'> | null
+): string {
+  if (!note) return '';
+  if (
+    note.contentBlocks &&
+    note.contentBlocks.length > 0 &&
+    (!note.content || note.content === note.plainText)
+  ) {
+    return structuredBlocksToMarkdown(note.contentBlocks);
+  }
+  if (note.content) {
+    return stripMdxMeta(note.content);
+  }
+  if (note.contentBlocks && note.contentBlocks.length > 0) {
+    return structuredBlocksToMarkdown(note.contentBlocks);
+  }
+  return '';
 }

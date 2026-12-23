@@ -26,6 +26,8 @@ import { useRevision } from '@/context/RevisionContext';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { FloatingEditNoteButton } from '@/components/notes/FloatingEditNoteButton';
 import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
+import { copyTextToClipboard } from '@/lib/clipboard';
+import { resolveNoteMarkdownContent } from '@/lib/noteUtils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export function TopicPage() {
@@ -105,7 +107,10 @@ function TopicView({ slug }: { slug: string }) {
     isLearningHydrated,
     markAsLearned,
   } = useRevision();
-  const [learnedToastVisible, setLearnedToastVisible] = useState(false);
+  const [toast, setToast] = useState<{
+    message: string;
+    variant: 'status' | 'error';
+  } | null>(null);
   const [previousVersionInfo, setPreviousVersionInfo] = useState<{
     version: number;
     title: string;
@@ -116,10 +121,10 @@ function TopicView({ slug }: { slug: string }) {
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!learnedToastVisible) return;
-    const timer = window.setTimeout(() => setLearnedToastVisible(false), 3500);
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(timer);
-  }, [learnedToastVisible]);
+  }, [toast]);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,6 +177,19 @@ function TopicView({ slug }: { slug: string }) {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const handleOpenEdit = useCallback(() => setEditModalOpen(true), []);
+  const handleCopyMarkdown = useCallback(async (): Promise<boolean> => {
+    const markdown = resolveNoteMarkdownContent(topic);
+    try {
+      await copyTextToClipboard(markdown);
+      return true;
+    } catch {
+      setToast({
+        message: 'Failed to copy Markdown to clipboard.',
+        variant: 'error',
+      });
+      return false;
+    }
+  }, [topic]);
 
   const [activeTabsByGroup, setActiveTabsByGroup] = useState<Record<number, string>>({});
 
@@ -358,6 +376,7 @@ function TopicView({ slug }: { slug: string }) {
             deleteTitle={topic.meta.source === 'builtin' ? 'Hide built-in note' : 'Delete note'}
             onToggleFavorite={() => toggleFavorite(slug, topic.id)}
             onToggleBookmark={() => toggleBookmark(slug, topic.id)}
+            onCopyMarkdown={handleCopyMarkdown}
             onEdit={handleOpenEdit}
             onDelete={() => setDeleteModalOpen(true)}
             onRestorePreviousVersion={
@@ -380,22 +399,26 @@ function TopicView({ slug }: { slug: string }) {
                 noteTitle: topic.meta.title,
                 contentVersion: topic.meta.version ?? null,
               });
-              setLearnedToastVisible(true);
+              setToast({ message: 'Marked as learned', variant: 'status' });
             }}
             onOpenRevisionHistory={() => setHistoryModalOpen(true)}
           />
 
-          {learnedToastVisible && (
+          {toast && (
             <div
-              role="status"
-              aria-live="polite"
-              className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink shadow-lg"
+              role={toast.variant === 'error' ? 'alert' : 'status'}
+              aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
+              className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border bg-surface px-4 py-2.5 text-sm shadow-lg ${
+                toast.variant === 'error'
+                  ? 'border-danger/40 text-danger'
+                  : 'border-line text-ink'
+              }`}
             >
-              <span>Marked as learned</span>
+              <span>{toast.message}</span>
               <button
                 type="button"
                 aria-label="Dismiss notification"
-                onClick={() => setLearnedToastVisible(false)}
+                onClick={() => setToast(null)}
                 className="text-muted hover:text-ink focus:outline-none"
               >
                 ×

@@ -24,6 +24,7 @@ export interface NoteHeroProps {
   deleteTitle?: string;
   onToggleFavorite: () => void;
   onToggleBookmark: () => void;
+  onCopyMarkdown?: () => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
   onRestorePreviousVersion?: () => void;
@@ -52,6 +53,7 @@ export function NoteHero({
   deleteTitle,
   onToggleFavorite,
   onToggleBookmark,
+  onCopyMarkdown,
   onEdit,
   onDelete,
   onRestorePreviousVersion,
@@ -102,6 +104,7 @@ export function NoteHero({
           bookmarked={bookmarked}
           onToggleFavorite={onToggleFavorite}
           onToggleBookmark={onToggleBookmark}
+          onCopyMarkdown={onCopyMarkdown}
           onEdit={onEdit}
           onDelete={onDelete}
           onRestorePreviousVersion={onRestorePreviousVersion}
