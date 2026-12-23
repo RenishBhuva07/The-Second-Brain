@@ -31,6 +31,7 @@ import {
   DASHBOARD_GRID_CLASSES,
 } from '@/components/dashboard/DashboardCardPrimitives';
 import { formatRelativeTime } from '@/lib/format';
+import { toLocalDateKey } from '@/lib/dateUtils';
 import { calculateLibraryReadingStats } from '@/lib/readingProgress';
 import { useCategoryReadingProgress } from '@/hooks/useCategoryReadingProgress';
 import type { Topic } from '@/types/content';
@@ -43,6 +44,7 @@ import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
 import { CategoryMasteryList } from '@/components/dashboard/CategoryMasteryList';
 import { NeuralGoalsDashboardCard } from '@/components/dashboard/NeuralGoalsDashboardCard';
 import { NeuralConsciousnessBackground } from '@/components/dashboard/NeuralConsciousnessBackground';
+import { NeuralPursuitFooter } from '@/components/dashboard/NeuralPursuitFooter';
 
 interface GreetingFlowInfo {
   greeting: string;
@@ -128,14 +130,19 @@ export function DashboardPage() {
   const { openSearch } = useSearch();
 
   const [greetingFlow, setGreetingFlow] = useState<GreetingFlowInfo>(() => getGreetingFlow());
+  const [localDateKey, setLocalDateKey] = useState(() => toLocalDateKey(Date.now()));
 
   useEffect(() => {
     document.title = 'The Second Brain · Personal Knowledge Library';
   }, []);
 
   useEffect(() => {
-    // Keep greeting flow updated across time boundaries
-    const checkGreeting = () => setGreetingFlow(getGreetingFlow());
+    // Keep greeting flow and daily quote key updated across time/day boundaries
+    const checkGreeting = () => {
+      setGreetingFlow(getGreetingFlow());
+      const nextDateKey = toLocalDateKey(Date.now());
+      setLocalDateKey((prev) => (prev === nextDateKey ? prev : nextDateKey));
+    };
     const interval = setInterval(checkGreeting, 60_000);
     return () => clearInterval(interval);
   }, []);
@@ -554,6 +561,9 @@ export function DashboardPage() {
 
       {/* Phase 3: Neural Knowledge Graph Preview */}
       <NeuralKnowledgeGraph />
+
+      {/* Editorial motivational conclusion */}
+      <NeuralPursuitFooter dateKey={localDateKey} />
       </div>
     </>
   );

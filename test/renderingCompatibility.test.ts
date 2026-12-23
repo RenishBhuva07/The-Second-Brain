@@ -1851,6 +1851,20 @@ test("14. Neural Consciousness Background: dashboard-only fixed background, side
       dashboardHtml.includes("h-[90px] w-[90px]"),
     "Existing MasteryHud cards and watermarks remain intact",
   );
+  assert.ok(
+    dashboardHtml.includes('data-testid="neural-pursuit-footer"'),
+    "DashboardPage must render NeuralPursuitFooter",
+  );
+  assert.ok(
+    dashboardHtml.includes('data-testid="neural-pursuit-quote"') &&
+      dashboardHtml.includes("Your Knowledge. Your Rules."),
+    "NeuralPursuitFooter must render daily quote and static brand signature",
+  );
+  assert.ok(
+    dashboardHtml.indexOf("Neural Knowledge Graph") <
+      dashboardHtml.indexOf('data-testid="neural-pursuit-footer"'),
+    "NeuralPursuitFooter must render after Neural Knowledge Graph",
+  );
 
   for (const nonDashboardPage of [
     React.createElement(AllNotesPage),
@@ -1863,6 +1877,11 @@ test("14. Neural Consciousness Background: dashboard-only fixed background, side
       pageHtml.includes('data-testid="neural-consciousness-background"'),
       false,
       "Non-dashboard routes must not mount NeuralConsciousnessBackground",
+    );
+    assert.equal(
+      pageHtml.includes('data-testid="neural-pursuit-footer"'),
+      false,
+      "Non-dashboard routes must not mount NeuralPursuitFooter",
     );
   }
 });
