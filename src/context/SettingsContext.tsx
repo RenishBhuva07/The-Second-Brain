@@ -45,7 +45,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'light',
-  colorScheme: 'classic',
+  colorScheme: 'arctic',
   fontSize: 'medium',
   readingWidth: 'comfortable',
   codeSize: 'medium',
@@ -174,8 +174,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
         setSettings((previous) => {
           const next: Settings = {
-            theme: remoteData.settings.theme ?? DEFAULT_SETTINGS.theme,
-            colorScheme: remoteData.settings.colorScheme ?? DEFAULT_SETTINGS.colorScheme,
+            theme: pickOption(remoteData.settings.theme, THEME_OPTIONS, DEFAULT_SETTINGS.theme),
+            colorScheme: pickOption(remoteData.settings.colorScheme, COLOR_SCHEME_OPTIONS, DEFAULT_SETTINGS.colorScheme),
             fontSize: remoteData.settings.fontSize ?? DEFAULT_SETTINGS.fontSize,
             readingWidth: remoteData.settings.readingWidth ?? DEFAULT_SETTINGS.readingWidth,
             codeSize: remoteData.settings.codeSize ?? DEFAULT_SETTINGS.codeSize,

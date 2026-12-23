@@ -243,18 +243,84 @@ export async function ensureReadingTrackingStartDate(
     const initialDate = localStored ?? todayKey;
     saveLocalReadingTrackingStartDate(userId, initialDate);
 
-    // Persist to existing user_settings row (or upsert if user_settings doesn't exist yet)
-    const { error: upsertErr } = await client.from('user_settings').upsert(
-      {
-        user_id: userId,
-        reading_tracking_started_at: initialDate,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    );
+    const nowIso = new Date().toISOString();
+    let persistErr: { code?: string; message: string } | null = null;
+    let persistedDate: string | null | undefined = null;
+    let needsFallbackRead = false;
 
-    if (upsertErr && !isMissingSchemaObjectError(upsertErr)) {
-      console.warn('[LearningActivity] Failed to persist tracking start date:', upsertErr.message);
+    if (data !== null) {
+      // Row already exists without a valid tracking start date: update only if
+      // still null so neither existing color_scheme nor a concurrent device's
+      // initialization of reading_tracking_started_at is overwritten.
+      const { data: updatedRow, error: updateErr } = await client
+        .from('user_settings')
+        .update({
+          reading_tracking_started_at: initialDate,
+          updated_at: nowIso,
+        })
+        .eq('user_id', userId)
+        .is('reading_tracking_started_at', null)
+        .select('reading_tracking_started_at')
+        .maybeSingle();
+      persistErr = updateErr;
+      persistedDate = updatedRow?.reading_tracking_started_at;
+      needsFallbackRead = !updateErr && !updatedRow;
+    } else {
+      // No row existed at read time: insert with Arctic Rebel default only if still
+      // absent (ignoreDuplicates prevents overwriting a concurrent settings write).
+      const { data: insertedRow, error: insertErr } = await client
+        .from('user_settings')
+        .upsert(
+          {
+            user_id: userId,
+            reading_tracking_started_at: initialDate,
+            color_scheme: 'arctic',
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id', ignoreDuplicates: true }
+        )
+        .select('reading_tracking_started_at')
+        .maybeSingle();
+      persistErr = insertErr;
+      persistedDate = insertedRow?.reading_tracking_started_at;
+
+      if (!insertErr && !insertedRow) {
+        // Concurrent insert won the race: backfill reading_tracking_started_at
+        // only if still null, without touching color_scheme.
+        const { data: backfillRow, error: backfillErr } = await client
+          .from('user_settings')
+          .update({
+            reading_tracking_started_at: initialDate,
+            updated_at: nowIso,
+          })
+          .eq('user_id', userId)
+          .is('reading_tracking_started_at', null)
+          .select('reading_tracking_started_at')
+          .maybeSingle();
+        persistErr = backfillErr;
+        persistedDate = backfillRow?.reading_tracking_started_at;
+        needsFallbackRead = !backfillErr && !backfillRow;
+      }
+    }
+
+    if (needsFallbackRead) {
+      const { data: latestRow } = await client
+        .from('user_settings')
+        .select('reading_tracking_started_at')
+        .eq('user_id', userId)
+        .maybeSingle();
+      persistedDate = latestRow?.reading_tracking_started_at;
+    }
+
+    if (persistErr && !isMissingSchemaObjectError(persistErr)) {
+      console.warn('[LearningActivity] Failed to persist tracking start date:', persistErr.message);
+    }
+
+    if (persistedDate && /^\d{4}-\d{2}-\d{2}$/.test(persistedDate)) {
+      const earliest =
+        localStored && localStored < persistedDate ? localStored : persistedDate;
+      saveLocalReadingTrackingStartDate(userId, earliest);
+      return earliest;
     }
 
     return initialDate;

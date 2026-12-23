@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#8067F5" />
+    <meta name="theme-color" content="#E4002B" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="The Second Brain - Your Knowledge. Your Rules. Your Way. A personal developer knowledge library." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,20 +19,23 @@
     <title>The Second Brain | Your Knowledge. Your Rules. Your Way.</title>
     <script>
       (function () {
+        var root = document.documentElement;
+        var scheme = 'arctic';
         try {
           var raw = localStorage.getItem('second-brain.settings');
           var parsed = raw ? JSON.parse(raw) : {};
           var theme = parsed && parsed.theme;
-          var scheme = parsed && parsed.colorScheme === 'arctic' ? 'arctic' : 'classic';
+          if (parsed && parsed.colorScheme === 'classic') {
+            scheme = 'classic';
+          }
           var isDark =
             theme === 'dark' ||
             (theme === 'system' &&
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var root = document.documentElement;
           if (isDark) root.classList.add('dark');
-          root.setAttribute('data-scheme', scheme);
         } catch (e) {}
+        root.setAttribute('data-scheme', scheme);
       })();
     </script>
     <style>

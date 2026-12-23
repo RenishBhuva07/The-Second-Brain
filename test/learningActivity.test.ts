@@ -269,6 +269,212 @@ test('User-scoped local caches, offline queue isolation, and idempotent retry wo
   assert.equal(startDate, '2026-11-28');
 });
 
+test('ensureReadingTrackingStartDate initializes new users with Arctic Rebel and preserves existing/concurrent settings', async () => {
+  const freshStorage = new Map<string, string>();
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: {
+      getItem: (k: string) => freshStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => freshStorage.set(k, String(v)),
+      removeItem: (k: string) => freshStorage.delete(k),
+    },
+  };
+
+  try {
+    // 1. Brand-new user (no user_settings row): inserts with color_scheme: 'arctic' and ignoreDuplicates: true
+    let row: Record<string, unknown> | null = null;
+    const upsertCalls: Array<{ payload: Record<string, unknown>; options: unknown }> = [];
+    const updateCalls: Array<{ payload: Record<string, unknown>; isNullCheck: string | null }> = [];
+
+    const makeClient = (onBeforeUpsert?: () => void) =>
+      ({
+        from() {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    maybeSingle() {
+                      return Promise.resolve({ data: row, error: null });
+                    },
+                  };
+                },
+              };
+            },
+            upsert(payload: Record<string, unknown>, options: { ignoreDuplicates?: boolean }) {
+              if (onBeforeUpsert) onBeforeUpsert();
+              upsertCalls.push({ payload, options });
+              let inserted: Record<string, unknown> | null = null;
+              if (!row) {
+                row = { ...payload };
+                inserted = { ...row };
+              } else if (!options?.ignoreDuplicates) {
+                row = { ...row, ...payload };
+                inserted = { ...row };
+              }
+              return {
+                select() {
+                  return {
+                    maybeSingle() {
+                      return Promise.resolve({ data: inserted, error: null });
+                    },
+                  };
+                },
+              };
+            },
+            update(payload: Record<string, unknown>) {
+              return {
+                eq() {
+                  return {
+                    is(col: string) {
+                      updateCalls.push({ payload, isNullCheck: col });
+                      let updated: Record<string, unknown> | null = null;
+                      if (row && row[col] == null) {
+                        row = { ...row, ...payload };
+                        updated = { ...row };
+                      }
+                      return {
+                        select() {
+                          return {
+                            maybeSingle() {
+                              return Promise.resolve({ data: updated, error: null });
+                            },
+                          };
+                        },
+                      };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        },
+      }) as unknown as SupabaseClient<Database>;
+
+    const d1 = await ensureReadingTrackingStartDate('new-user', makeClient(), NOW);
+    assert.equal(d1, '2026-12-01');
+    assert.equal(row?.color_scheme, 'arctic');
+    assert.equal(row?.reading_tracking_started_at, '2026-12-01');
+    assert.deepEqual(upsertCalls[0].options, { onConflict: 'user_id', ignoreDuplicates: true });
+
+    // 2. Existing user with saved Classic preference and null reading_tracking_started_at
+    freshStorage.clear();
+    upsertCalls.length = 0;
+    updateCalls.length = 0;
+    row = { user_id: 'classic-user', color_scheme: 'classic', reading_tracking_started_at: null };
+
+    const d2 = await ensureReadingTrackingStartDate('classic-user', makeClient(), NOW);
+    assert.equal(d2, '2026-12-01');
+    assert.equal(upsertCalls.length, 0);
+    assert.equal(updateCalls.length, 1);
+    assert.equal('color_scheme' in updateCalls[0].payload, false);
+    assert.equal(updateCalls[0].isNullCheck, 'reading_tracking_started_at');
+    assert.equal(row.color_scheme, 'classic');
+    assert.equal(row.reading_tracking_started_at, '2026-12-01');
+
+    // 3. Concurrent update race: existing row has null on select, another device sets date before update
+    freshStorage.clear();
+    upsertCalls.length = 0;
+    updateCalls.length = 0;
+    row = { user_id: 'concurrent-update-user', color_scheme: 'classic', reading_tracking_started_at: null };
+
+    let selectCount = 0;
+    const concurrentUpdateClient = {
+      from() {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  maybeSingle() {
+                    selectCount += 1;
+                    const snapshot = row ? { ...row } : null;
+                    // Simulate another device initializing reading_tracking_started_at right after initial SELECT
+                    if (selectCount === 1 && row) {
+                      row.reading_tracking_started_at = '2026-11-15';
+                    }
+                    return Promise.resolve({ data: snapshot, error: null });
+                  },
+                };
+              },
+            };
+          },
+          update(payload: Record<string, unknown>) {
+            return {
+              eq() {
+                return {
+                  is(col: string) {
+                    updateCalls.push({ payload, isNullCheck: col });
+                    let updated: Record<string, unknown> | null = null;
+                    if (row && row[col] == null) {
+                      row = { ...row, ...payload };
+                      updated = { ...row };
+                    }
+                    return {
+                      select() {
+                        return {
+                          maybeSingle() {
+                            return Promise.resolve({ data: updated, error: null });
+                          },
+                        };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as SupabaseClient<Database>;
+
+    const dConcurrent = await ensureReadingTrackingStartDate('concurrent-update-user', concurrentUpdateClient, NOW);
+    assert.equal(dConcurrent, '2026-11-15');
+    assert.equal(selectCount, 2);
+    assert.equal(updateCalls.length, 1);
+    assert.equal(updateCalls[0].isNullCheck, 'reading_tracking_started_at');
+    assert.equal('color_scheme' in updateCalls[0].payload, false);
+    assert.equal(row.color_scheme, 'classic');
+    assert.equal(row.reading_tracking_started_at, '2026-11-15');
+
+    // 4. Concurrent insert race (another writer inserts Classic with null date before upsert)
+    freshStorage.clear();
+    upsertCalls.length = 0;
+    updateCalls.length = 0;
+    row = null;
+
+    const raceClient = makeClient(() => {
+      row = { user_id: 'race-user', color_scheme: 'classic', reading_tracking_started_at: null };
+    });
+    const d3 = await ensureReadingTrackingStartDate('race-user', raceClient, NOW);
+    assert.equal(d3, '2026-12-01');
+    assert.equal(row?.color_scheme, 'classic');
+    assert.equal(row?.reading_tracking_started_at, '2026-12-01');
+    assert.equal(updateCalls.length, 1);
+    assert.equal(updateCalls[0].isNullCheck, 'reading_tracking_started_at');
+
+    // 5. Concurrent insert race (another writer inserts Classic with an earlier date '2026-11-10')
+    freshStorage.clear();
+    upsertCalls.length = 0;
+    updateCalls.length = 0;
+    row = null;
+
+    const raceWithDateClient = makeClient(() => {
+      row = { user_id: 'race-date-user', color_scheme: 'classic', reading_tracking_started_at: '2026-11-10' };
+    });
+    const d4 = await ensureReadingTrackingStartDate('race-date-user', raceWithDateClient, NOW);
+    assert.equal(d4, '2026-11-10');
+    assert.equal(row?.color_scheme, 'classic');
+    assert.equal(row?.reading_tracking_started_at, '2026-11-10');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
+  }
+});
+
 test('Study Streak calculation remains unchanged and independent of Learning Activity events', () => {
   const revisions: RevisionStore = {
     'js-closures': [{ id: 'r1', topicSlug: 'js-closures', revisedAt: NOW }],
