@@ -15,6 +15,7 @@ import { BeforeAfter } from './BeforeAfter.tsx';
 import { ConceptCard } from './ConceptCard.tsx';
 import { NoteLinkCard } from './NoteLinkCard.tsx';
 import { NeuralTabs, TabItem } from './NeuralTabs.tsx';
+import { NeuralInterviewSection } from '../notes/NeuralInterviewSection.tsx';
 import { StepList, type StepItem } from './StepList.tsx';
 import { mdxComponents } from './MdxComponents.tsx';
 import type {
@@ -36,6 +37,7 @@ import type {
   KeyTakeawaysBlock,
   NoteLinkBlock,
   NeuralTabsBlock,
+  NeuralInterviewBlock,
   CustomBlock,
 } from '../../types/structuredContent.ts';
 
@@ -72,11 +74,32 @@ export function StructuredContentRenderer({ blocks }: StructuredContentRendererP
     return null;
   }
 
+  let interviewCounter = 0;
+
   const content = (
     <div className="brain-prose space-y-6">
-      {blocks.map((block, index) => (
-        <BlockRenderer key={index} block={block} />
-      ))}
+      {blocks.map((block, index) => {
+        let interviewAnchorId: string | undefined;
+        let interviewBlockIndex: number | undefined;
+        if (block.type === 'neuralInterview') {
+          interviewBlockIndex = interviewCounter;
+          interviewCounter++;
+          interviewAnchorId =
+            block.id && block.id.trim()
+              ? block.id.trim()
+              : interviewCounter === 1
+                ? 'neural-interview'
+                : `neural-interview-${interviewCounter}`;
+        }
+        return (
+          <BlockRenderer
+            key={index}
+            block={block}
+            interviewAnchorId={interviewAnchorId}
+            interviewBlockIndex={interviewBlockIndex}
+          />
+        );
+      })}
     </div>
   );
 
@@ -93,7 +116,15 @@ export function StructuredContentRenderer({ blocks }: StructuredContentRendererP
   return content;
 }
 
-function BlockRenderer({ block }: { block: ContentBlock }) {
+function BlockRenderer({
+  block,
+  interviewAnchorId,
+  interviewBlockIndex,
+}: {
+  block: ContentBlock;
+  interviewAnchorId?: string;
+  interviewBlockIndex?: number;
+}) {
   switch (block.type) {
     case 'heading': {
       const b = block as HeadingBlock;
@@ -335,6 +366,18 @@ function BlockRenderer({ block }: { block: ContentBlock }) {
     case 'neuralChallenges': {
       // Rendered independently outside NoteBody and NeuralTabs via NeuralChallengesSection
       return null;
+    }
+
+    case 'neuralInterview': {
+      const b = block as NeuralInterviewBlock;
+      return (
+        <NeuralInterviewSection
+          questions={b.questions}
+          anchorId={interviewAnchorId}
+          blockIndex={interviewBlockIndex}
+          blockId={b.id}
+        />
+      );
     }
 
     case 'custom': {

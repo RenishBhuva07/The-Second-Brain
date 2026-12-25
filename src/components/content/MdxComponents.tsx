@@ -16,6 +16,7 @@ import { HighlightText } from '@/components/content/HighlightText';
 import { ImageBlock } from '@/components/content/ImageBlock';
 import { KeyTakeaways, QuoteBlock } from '@/components/content/KeyTakeaways';
 import { NeuralTabs, TabItem } from '@/components/content/NeuralTabs';
+import { NeuralInterviewSection } from '@/components/notes/NeuralInterviewSection';
 import { NoteLinkCard } from '@/components/content/NoteLinkCard';
 import { StepList } from '@/components/content/StepList';
 
@@ -94,6 +95,7 @@ export const mdxComponents = {
   ImageBlock,
   KeyTakeaways,
   NeuralTabs,
+  NeuralInterview: NeuralInterviewSection,
   NoteLink: NoteLinkCard,
   QuoteBlock,
   StepList,

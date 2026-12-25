@@ -17,26 +17,50 @@ import { createHeadingIdGenerator } from './text.ts';
  * Arbitrary tags and scripts outside this list are rejected.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const ALLOWED_COMPONENTS: Record<string, React.ComponentType<any>> = {
-  Annotation: mdxComponents.Annotation,
-  BeforeAfter: mdxComponents.BeforeAfter,
-  Callout: mdxComponents.Callout,
-  ChartBlock: mdxComponents.ChartBlock,
-  CodeBlock: mdxComponents.CodeBlock,
-  ComparisonTable: mdxComponents.ComparisonTable,
-  ConceptCard: mdxComponents.ConceptCard,
-  DataTable: mdxComponents.DataTable,
-  FlowDiagram: mdxComponents.FlowDiagram,
-  FormulaBlock: mdxComponents.FormulaBlock,
-  HighlightText: mdxComponents.HighlightText,
-  ImageBlock: mdxComponents.ImageBlock,
-  KeyTakeaways: mdxComponents.KeyTakeaways,
-  NeuralTabs: mdxComponents.NeuralTabs,
-  NoteLink: mdxComponents.NoteLink,
-  QuoteBlock: mdxComponents.QuoteBlock,
-  StepList: mdxComponents.StepList,
-  TabItem: mdxComponents.TabItem,
-};
+function getAllowedComponent(name: string): React.ComponentType<any> | undefined {
+  switch (name) {
+    case 'Annotation':
+      return mdxComponents.Annotation;
+    case 'BeforeAfter':
+      return mdxComponents.BeforeAfter;
+    case 'Callout':
+      return mdxComponents.Callout;
+    case 'ChartBlock':
+      return mdxComponents.ChartBlock;
+    case 'CodeBlock':
+      return mdxComponents.CodeBlock;
+    case 'ComparisonTable':
+      return mdxComponents.ComparisonTable;
+    case 'ConceptCard':
+      return mdxComponents.ConceptCard;
+    case 'DataTable':
+      return mdxComponents.DataTable;
+    case 'FlowDiagram':
+      return mdxComponents.FlowDiagram;
+    case 'FormulaBlock':
+      return mdxComponents.FormulaBlock;
+    case 'HighlightText':
+      return mdxComponents.HighlightText;
+    case 'ImageBlock':
+      return mdxComponents.ImageBlock;
+    case 'KeyTakeaways':
+      return mdxComponents.KeyTakeaways;
+    case 'NeuralInterview':
+      return mdxComponents.NeuralInterview;
+    case 'NeuralTabs':
+      return mdxComponents.NeuralTabs;
+    case 'NoteLink':
+      return mdxComponents.NoteLink;
+    case 'QuoteBlock':
+      return mdxComponents.QuoteBlock;
+    case 'StepList':
+      return mdxComponents.StepList;
+    case 'TabItem':
+      return mdxComponents.TabItem;
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Error boundary for isolating malformed components without crashing the page.
@@ -277,19 +301,25 @@ function parseMarkdownList(
 function renderParsedList(
   node: ParsedListNode,
   key: string | number,
-  isNeuralIQ: boolean,
+  variant: 'default' | 'neuralIQ' | 'neuralInterview',
   depth = 0,
   previewDiff?: PreviewDiffContext,
   lineOffset = 0
 ): ReactNode {
+  const isNeuralIQ = variant === 'neuralIQ';
+  const isNeuralInterview = variant === 'neuralInterview';
   const Tag = node.ordered ? 'ol' : 'ul';
   const listClass = isNeuralIQ
     ? `${depth === 0 ? 'my-3 first:mt-0 last:mb-0' : 'mt-1.5 mb-0.5'} ${
         node.ordered ? 'list-decimal' : 'list-disc'
       } space-y-1.5 pl-5 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]`
-    : `${depth === 0 ? 'my-4' : 'mt-1.5 mb-0.5'} ${
-        node.ordered ? 'list-decimal' : 'list-disc'
-      } space-y-1.5 pl-6 text-muted`;
+    : isNeuralInterview
+      ? `${depth === 0 ? 'my-4 first:mt-0 last:mb-0' : 'mt-1.5 mb-0.5'} ${
+          node.ordered ? 'list-decimal' : 'list-disc'
+        } space-y-1.5 pl-5 text-sm leading-relaxed text-inherit marker:text-accent`
+      : `${depth === 0 ? 'my-4' : 'mt-1.5 mb-0.5'} ${
+          node.ordered ? 'list-decimal' : 'list-disc'
+        } space-y-1.5 pl-6 text-muted`;
 
   const activeDiff = previewDiff?.enabled ? previewDiff.diff : undefined;
 
@@ -341,7 +371,7 @@ function renderParsedList(
               renderParsedList(
                 child,
                 `${idx}-${childIdx}`,
-                isNeuralIQ,
+                variant,
                 depth + 1,
                 previewDiff,
                 lineOffset
@@ -358,7 +388,7 @@ export interface DynamicMarkdownProps {
   content: string;
   allowNeuralTabs?: boolean;
   allowComponents?: boolean;
-  variant?: 'default' | 'neuralIQ';
+  variant?: 'default' | 'neuralIQ' | 'neuralInterview';
   fixedHeadingIds?: string[];
   isNestedTab?: boolean;
   previewDiff?: PreviewDiffContext;
@@ -378,11 +408,13 @@ export function DynamicMarkdown({
   previewDiff,
 }: DynamicMarkdownProps) {
   const isNeuralIQ = variant === 'neuralIQ';
-  const effectiveAllowComponents = isNeuralIQ ? false : allowComponents;
-  const effectiveAllowTabs = isNeuralIQ ? false : allowNeuralTabs;
+  const isNeuralInterview = variant === 'neuralInterview';
+  const isScopedMarkdown = isNeuralIQ || isNeuralInterview;
+  const effectiveAllowComponents = isScopedMarkdown ? false : allowComponents;
+  const effectiveAllowTabs = isScopedMarkdown ? false : allowNeuralTabs;
 
   if (!content || !content.trim()) {
-    if (isNeuralIQ) {
+    if (isScopedMarkdown) {
       return null;
     }
     if (isNestedTab) {
@@ -397,7 +429,7 @@ export function DynamicMarkdown({
   }
 
   // Remove MDX export meta block if present in raw content (notes only)
-  const cleanedContent = isNeuralIQ
+  const cleanedContent = isScopedMarkdown
     ? content.trim()
     : content
         .replace(/^export\s+const\s+meta[\s\S]*?^\};?\s*/m, '')
@@ -471,7 +503,7 @@ export function DynamicMarkdown({
       const code = codeLines.join('\n');
       const blockKey = elementKey++;
 
-      if (language === 'mermaid' && !isNeuralIQ) {
+      if (language === 'mermaid' && !isScopedMarkdown) {
         const FlowDiagram = mdxComponents.FlowDiagram;
         elements.push(
           wrapDiff(
@@ -611,7 +643,7 @@ export function DynamicMarkdown({
       : null;
     if (componentStartMatch) {
       const componentName = componentStartMatch[1];
-      const ComponentToRender = ALLOWED_COMPONENTS[componentName];
+      const ComponentToRender = getAllowedComponent(componentName);
 
       if (!ComponentToRender) {
         elements.push(
@@ -749,6 +781,32 @@ export function DynamicMarkdown({
             </h4>
           );
         }
+      } else if (isNeuralInterview) {
+        if (level === 1) {
+          headingNode = (
+            <h1 key={blockKey} className="mt-4 first:mt-0 mb-2 text-lg font-bold tracking-tight text-ink">
+              {renderedHeading}
+            </h1>
+          );
+        } else if (level === 2) {
+          headingNode = (
+            <h2 key={blockKey} className="mt-4 first:mt-0 mb-1.5 text-base font-bold tracking-tight text-ink">
+              {renderedHeading}
+            </h2>
+          );
+        } else if (level === 3) {
+          headingNode = (
+            <h3 key={blockKey} className="mt-3 first:mt-0 mb-1.5 text-sm font-semibold tracking-tight text-ink sm:text-[15px]">
+              {renderedHeading}
+            </h3>
+          );
+        } else {
+          headingNode = (
+            <h4 key={blockKey} className="mt-3 first:mt-0 mb-1 text-sm font-semibold text-ink">
+              {renderedHeading}
+            </h4>
+          );
+        }
       } else if (level === 2) {
         const H2 = mdxComponents.h2;
         headingNode = <H2 key={blockKey} id={resolveHeadingId(headingText)}>{renderedHeading}</H2>;
@@ -797,7 +855,9 @@ export function DynamicMarkdown({
             className={
               isNeuralIQ
                 ? 'my-4 rounded-r-xl border-l-2 border-[#FFA116]/75 bg-[#262626] py-2.5 pl-4 pr-3 text-sm italic leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                : 'my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl'
+                : isNeuralInterview
+                  ? 'my-3 first:mt-0 last:mb-0 rounded-r-lg border-l-2 border-accent/60 bg-surface-2/60 py-2 pl-3.5 pr-3 text-sm italic leading-relaxed text-ink/85'
+                  : 'my-6 border-l-4 border-accent bg-surface-2 py-3 pl-4 pr-3 italic text-ink rounded-r-xl'
             }
           >
             {oldQuoteText
@@ -819,7 +879,13 @@ export function DynamicMarkdown({
         wrapDiff(
           <hr
             key={blockKey}
-            className={isNeuralIQ ? 'my-5 border-white/[0.10]' : 'my-8 border-line'}
+            className={
+              isNeuralIQ
+                ? 'my-5 border-white/[0.10]'
+                : isNeuralInterview
+                  ? 'my-4 border-line'
+                  : 'my-8 border-line'
+            }
           />,
           loopStartI,
           loopStartI,
@@ -848,10 +914,12 @@ export function DynamicMarkdown({
               className={
                 isNeuralIQ
                   ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                  : 'my-4 text-base leading-relaxed text-muted'
+                  : isNeuralInterview
+                    ? 'my-4 first:mt-0 last:mb-0 whitespace-pre-line text-sm leading-relaxed text-inherit'
+                    : 'my-4 text-base leading-relaxed text-muted'
               }
             >
-              {renderInline(tableLines.join(' '))}
+              {renderInline(tableLines.join(isNeuralInterview ? '\n' : ' '))}
             </p>,
             loopStartI,
             i - 1,
@@ -1017,7 +1085,7 @@ export function DynamicMarkdown({
           renderParsedList(
             parsed.node,
             elementKey++,
-            isNeuralIQ,
+            variant,
             0,
             previewDiff,
             baseLineOffset
@@ -1054,12 +1122,14 @@ export function DynamicMarkdown({
             className={
               isNeuralIQ
                 ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                : 'my-4 text-base leading-relaxed text-muted'
+                : isNeuralInterview
+                  ? 'my-2.5 first:mt-0 last:mb-0 whitespace-pre-line text-sm leading-relaxed text-inherit'
+                  : 'my-4 text-base leading-relaxed text-muted'
             }
           >
             {oldParaText
-              ? renderInlineWithDiff(paragraphLines.join(' '), oldParaText)
-              : renderInline(paragraphLines.join(' '))}
+              ? renderInlineWithDiff(paragraphLines.join(isNeuralInterview ? '\n' : ' '), oldParaText)
+              : renderInline(paragraphLines.join(isNeuralInterview ? '\n' : ' '))}
           </p>,
           loopStartI,
           i - 1,
@@ -1080,7 +1150,9 @@ export function DynamicMarkdown({
               className={
                 isNeuralIQ
                   ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
-                  : 'my-4 text-base leading-relaxed text-muted'
+                  : isNeuralInterview
+                    ? 'my-4 first:mt-0 last:mb-0 whitespace-pre-line text-sm leading-relaxed text-inherit'
+                    : 'my-4 text-base leading-relaxed text-muted'
               }
             >
               {renderInline(trimmed)}
