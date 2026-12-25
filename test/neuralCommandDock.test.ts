@@ -43,7 +43,7 @@ test('Sidebar uses component-specific CSS container-query thresholds with displa
   assert.match(sidebar, /w-\[280px\] max-w-\[85vw\]/);
   assert.match(sidebar, /<NeuralIdentityPanel/);
   assert.match(sidebar, /<NeuralCommandBar/);
-  assert.match(sidebar, /data-testid="sidebar-utility-panel"/);
+  assert.match(sidebar, /<NeuralSettingsPanel/);
   assert.match(sidebar, /<NeuralMasteryPanel/);
   assert.match(sidebar, /<NeuralKnowledgePanel/);
   assert.match(sidebar, /aria-expanded=\{isExpanded\}/);
@@ -225,23 +225,45 @@ test('NeuralKnowledgePanel, NeuralAtlasArtwork, and CategoryIdentityWatermark me
   }
 });
 
-test('NeuralInfinityArtwork is accessible, non-interactive, and defined across all 4 themes', () => {
+test('NeuralInfinityArtwork and NeuralCoreArtwork are accessible, non-interactive, and defined across all 4 themes', () => {
   const css = readSrc('index.css');
   const infinity = readSrc('components/layout/sidebar/NeuralInfinityArtwork.tsx');
+  const core = readSrc('components/layout/sidebar/NeuralCoreArtwork.tsx');
+  const settingsPanel = readSrc('components/layout/sidebar/NeuralSettingsPanel.tsx');
+
+  assert.match(settingsPanel, /data-testid="sidebar-utility-panel"/);
+  assert.match(settingsPanel, /<NeuralCoreArtwork \/>/);
+  assert.match(settingsPanel, /pointer-events-none absolute inset-0 overflow-hidden rounded-\[16px\]/);
+
   assert.match(infinity, /neural-infinity\.png/);
   assert.match(infinity, /alt=""/);
   assert.match(infinity, /aria-hidden="true"/);
   assert.match(infinity, /pointer-events-none/);
   assert.doesNotMatch(infinity, /animate-/);
+
+  assert.match(core, /aria-hidden="true"/);
+  assert.match(core, /focusable="false"/);
+  assert.match(core, /pointer-events-none/);
+  assert.doesNotMatch(core, /animate-/);
+  assert.doesNotMatch(core, /<filter\b/);
+
   for (const token of [
     '--ncd-infinity-organic:',
     '--ncd-infinity-digital:',
     '--ncd-infinity-accent:',
     '--ncd-infinity-glow:',
     '--ncd-infinity-opacity:',
+    '--ncd-settings-bg:',
+    '--ncd-settings-rim:',
+    '--ncd-settings-shadow:',
+    '--ncd-core-primary:',
+    '--ncd-core-secondary:',
+    '--ncd-core-tertiary:',
+    '--ncd-core-opacity:',
   ]) {
     const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
     assert.equal(count, 4, `Expected ${token} in all 4 themes`);
   }
+
   assert.match(css, /\.ncd-infinity-img/);
 });

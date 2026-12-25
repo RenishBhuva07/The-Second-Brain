@@ -34,6 +34,7 @@ import { NeuralCommandBar } from "@/components/layout/sidebar/NeuralCommandBar";
 import { NeuralLibraryPanel } from "@/components/layout/sidebar/NeuralLibraryPanel";
 import { NeuralMasteryPanel } from "@/components/layout/sidebar/NeuralMasteryPanel";
 import { NeuralKnowledgePanel } from "@/components/layout/sidebar/NeuralKnowledgePanel";
+import { NeuralSettingsPanel } from "@/components/layout/sidebar/NeuralSettingsPanel";
 import { CategoryIdentityWatermark } from "@/components/layout/sidebar/CategoryIdentityWatermark";
 import { NeuralEnergyArtwork } from "@/components/layout/sidebar/NeuralEnergyArtwork";
 import {
@@ -389,37 +390,34 @@ function SidebarContent({
         </NeuralKnowledgePanel>
       </nav>
 
-      {/* Compact Sidebar Utility Dock */}
-      <div
-        data-testid="sidebar-utility-panel"
-        className="shrink-0 px-2.5 pb-2.5 pt-1"
-      >
-        <div
-          className={`rounded-[14px] border border-line/75 bg-surface-2/45 p-1 ${
-            collapsed ? "flex flex-col items-center gap-1" : "ncd-utility-box space-y-0.5"
-          }`}
-        >
-          <NavItem
-            to="/settings"
-            icon={Settings}
-            label="Settings"
-            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/settings")?.key : undefined}
-            collapsed={collapsed}
-            onNavigate={onNavigate}
-          />
-          {onToggleCollapsed && (
+      {/* Neural Core Settings & Collapse Utility Dock */}
+      <NeuralSettingsPanel collapsed={collapsed}>
+        <NavItem
+          to="/settings"
+          icon={Settings}
+          iconClassName="duration-300 group-hover:rotate-45 motion-reduce:transition-none motion-reduce:group-hover:rotate-0"
+          label="Settings"
+          shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/settings")?.key : undefined}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
+        {onToggleCollapsed && (
+          <>
+            {!collapsed && (
+              <div className="mx-2 my-0.5 h-px bg-line/55" aria-hidden="true" />
+            )}
             <button
               type="button"
               onClick={onToggleCollapsed}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={`group relative flex items-center gap-2.5 rounded-[10px] text-sm font-medium text-muted transition-colors duration-150 hover:bg-surface/80 hover:text-ink active:scale-[0.99] ${
-                collapsed ? "h-10 w-10 justify-center px-0" : "ncd-nav-item min-h-[36px] w-full px-2.5 py-1"
+              className={`group relative flex items-center gap-2.5 rounded-[11px] text-sm font-medium text-muted transition-colors duration-150 hover:bg-surface/80 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-[0.99] ${
+                collapsed ? "h-10 w-10 justify-center px-0" : "ncd-nav-item min-h-[34px] w-full px-2.5 py-1"
               }`}
             >
               {collapsed ? (
                 <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
               ) : (
-                <PanelLeftClose className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <PanelLeftClose className="h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105" aria-hidden="true" />
               )}
               {!collapsed && (
                 <>
@@ -440,18 +438,21 @@ function SidebarContent({
                 />
               )}
             </button>
-          )}
-        </div>
-      </div>
+          </>
+        )}
+      </NeuralSettingsPanel>
     </div>
   );
 }
+
+
 
 interface NavItemProps {
   to: string;
   label: string;
   icon: LucideIcon;
   iconColor?: string;
+  iconClassName?: string;
   shortcut?: string;
   surface?: "panel" | "default";
   collapsed: boolean;
@@ -464,6 +465,7 @@ function NavItem({
   label,
   icon: Icon,
   iconColor,
+  iconClassName,
   shortcut,
   surface = "default",
   collapsed,
@@ -499,7 +501,7 @@ function NavItem({
           }`;
         }
 
-        return `group relative flex items-center gap-2.5 rounded-[11px] text-sm font-medium transition-colors duration-150 active:scale-[0.99] ${sizeClasses} ${
+        return `group relative flex items-center gap-2.5 rounded-[11px] text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 active:scale-[0.99] ${sizeClasses} ${
           isActive
             ? "font-semibold"
             : "text-muted hover:bg-surface/75 hover:text-ink"
@@ -523,7 +525,7 @@ function NavItem({
           )}
 
           <Icon
-            className="relative h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105"
+            className={`relative h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105 ${iconClassName ?? ""}`}
             style={!isActive && iconColor ? { color: iconColor } : undefined}
             aria-hidden="true"
           />

@@ -147,6 +147,14 @@
   --ncd-infinity-accent: rgb(214 203 255);
   --ncd-infinity-glow: rgb(255 255 255);
   --ncd-infinity-opacity: 0.44;
+  /* Neural Core Settings Panel (Classic Light) */
+  --ncd-settings-bg: radial-gradient(circle at 86% 50%, rgb(128 103 245 / 0.08) 0%, transparent 56%), linear-gradient(160deg, rgb(255 255 255 / 0.96) 0%, rgb(244 246 255 / 0.94) 58%, rgb(237 240 253 / 0.96) 100%);
+  --ncd-settings-rim: linear-gradient(145deg, rgb(255 255 255 / 0.96), rgb(198 192 232 / 0.58) 55%, rgb(128 103 245 / 0.22));
+  --ncd-settings-shadow: 0 8px 22px -14px rgb(52 42 102 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.96);
+  --ncd-core-primary: rgb(104 122 164);
+  --ncd-core-secondary: rgb(128 103 245);
+  --ncd-core-tertiary: rgb(148 163 196);
+  --ncd-core-opacity: 0.24;
   /* Neural Pursuit editorial footer tokens (Classic Light) */
   --np-quote-ink: rgb(122 120 144);
   --np-quote-gradient: linear-gradient(180deg, rgb(108 105 132) 0%, rgb(122 120 144) 52%, rgb(136 133 160) 100%);
@@ -266,6 +274,14 @@
   --ncd-infinity-accent: rgb(214 203 255);
   --ncd-infinity-glow: rgb(255 255 255);
   --ncd-infinity-opacity: 0.42;
+  /* Neural Core Settings Panel (Classic Dark) */
+  --ncd-settings-bg: radial-gradient(circle at 86% 50%, rgb(161 138 255 / 0.09) 0%, transparent 56%), linear-gradient(160deg, rgb(30 30 44 / 0.92) 0%, rgb(22 22 33 / 0.95) 100%);
+  --ncd-settings-rim: linear-gradient(145deg, rgb(255 255 255 / 0.12), rgb(161 138 255 / 0.18) 55%, rgb(255 255 255 / 0.06));
+  --ncd-settings-shadow: 0 8px 24px -14px rgb(0 0 0 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --ncd-core-primary: rgb(156 174 210);
+  --ncd-core-secondary: rgb(161 138 255);
+  --ncd-core-tertiary: rgb(110 124 156);
+  --ncd-core-opacity: 0.21;
   /* Neural Pursuit editorial footer tokens (Classic Dark) */
   --np-quote-ink: rgb(126 123 152);
   --np-quote-gradient: linear-gradient(180deg, rgb(110 107 138) 0%, rgb(126 123 152) 52%, rgb(148 144 176) 100%);
@@ -386,6 +402,14 @@
   --ncd-infinity-accent: rgb(255 186 198);
   --ncd-infinity-glow: rgb(255 255 255);
   --ncd-infinity-opacity: 0.44;
+  /* Neural Core Settings Panel (Arctic Light) */
+  --ncd-settings-bg: radial-gradient(circle at 86% 50%, rgb(156 198 224 / 0.22) 0%, transparent 56%), linear-gradient(160deg, rgb(255 255 255 / 0.97) 0%, rgb(242 247 252 / 0.95) 58%, rgb(233 241 249 / 0.96) 100%);
+  --ncd-settings-rim: linear-gradient(145deg, rgb(255 255 255 / 0.96), rgb(186 212 232 / 0.65) 55%, rgb(228 0 43 / 0.16));
+  --ncd-settings-shadow: 0 8px 22px -14px rgb(28 35 44 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.96);
+  --ncd-core-primary: rgb(96 140 176);
+  --ncd-core-secondary: rgb(228 0 43);
+  --ncd-core-tertiary: rgb(142 174 198);
+  --ncd-core-opacity: 0.24;
   /* Neural Pursuit editorial footer tokens (Arctic Light) */
   --np-quote-ink: rgb(112 125 139);
   --np-quote-gradient: linear-gradient(180deg, rgb(98 112 126) 0%, rgb(112 125 139) 52%, rgb(126 140 155) 100%);
@@ -505,6 +529,14 @@
   --ncd-infinity-accent: rgb(255 186 198);
   --ncd-infinity-glow: rgb(255 255 255);
   --ncd-infinity-opacity: 0.42;
+  /* Neural Core Settings Panel (Arctic Dark) */
+  --ncd-settings-bg: radial-gradient(circle at 86% 50%, rgb(156 198 224 / 0.09) 0%, transparent 56%), linear-gradient(160deg, rgb(26 34 45 / 0.92) 0%, rgb(19 25 34 / 0.95) 100%);
+  --ncd-settings-rim: linear-gradient(145deg, rgb(156 198 224 / 0.20), rgb(84 106 128 / 0.18) 55%, rgb(244 63 88 / 0.18));
+  --ncd-settings-shadow: 0 8px 24px -14px rgb(0 0 0 / 0.50), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --ncd-core-primary: rgb(156 198 224);
+  --ncd-core-secondary: rgb(244 63 88);
+  --ncd-core-tertiary: rgb(104 128 152);
+  --ncd-core-opacity: 0.21;
   /* Neural Pursuit editorial footer tokens (Arctic Dark) */
   --np-quote-ink: rgb(118 134 149);
   --np-quote-gradient: linear-gradient(180deg, rgb(104 120 136) 0%, rgb(118 134 149) 52%, rgb(142 158 174) 100%);
