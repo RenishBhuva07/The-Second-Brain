@@ -32,6 +32,7 @@ import { KeyboardShortcut } from "@/components/ui/KeyboardShortcut";
 import { NeuralIdentityPanel } from "@/components/layout/sidebar/NeuralIdentityPanel";
 import { NeuralCommandBar } from "@/components/layout/sidebar/NeuralCommandBar";
 import { NeuralLibraryPanel } from "@/components/layout/sidebar/NeuralLibraryPanel";
+import { NeuralMasteryPanel } from "@/components/layout/sidebar/NeuralMasteryPanel";
 import { NeuralEnergyArtwork } from "@/components/layout/sidebar/NeuralEnergyArtwork";
 import {
   getSingleKeyNavShortcutForPath,
@@ -336,11 +337,12 @@ function SidebarContent({
           />
         </NeuralLibraryPanel>
 
-        <KnowledgeSection collapsed={collapsed}>
+        <NeuralMasteryPanel collapsed={collapsed}>
           <NavItem
             to="/neural-goals"
             icon={Telescope}
             label="Neural Goals"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/neural-goals")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -349,10 +351,14 @@ function SidebarContent({
             to="/neural-interview"
             icon={MessagesSquare}
             label="Neural Interview"
+            surface="panel"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/neural-interview")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
+        </NeuralMasteryPanel>
+
+        <KnowledgeSection collapsed={collapsed}>
           <NavItem
             to="/categories"
             end

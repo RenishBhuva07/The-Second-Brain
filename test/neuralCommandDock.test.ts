@@ -40,6 +40,7 @@ test('Sidebar uses component-specific CSS container-query thresholds with displa
   assert.match(sidebar, /<NeuralIdentityPanel/);
   assert.match(sidebar, /<NeuralCommandBar/);
   assert.match(sidebar, /data-testid="sidebar-utility-panel"/);
+  assert.match(sidebar, /<NeuralMasteryPanel/);
   assert.match(sidebar, /data-testid="neural-knowledge-section"/);
   assert.match(sidebar, /aria-expanded=\{isExpanded\}/);
   assert.match(sidebar, /title=\{topic\.meta\.title\}/);
@@ -117,6 +118,61 @@ test('All four themes define Neural Command Dock and Neural Identity tokens in i
     '--ncd-identity-rim:',
     '--ncd-identity-shadow:',
     '--ncd-identity-arc:',
+  ]) {
+    const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
+    assert.equal(count, 4, `Expected ${token} in all 4 themes`);
+  }
+});
+
+test('Sidebar places Mastery section between Library and Knowledge with Neural Goals and Neural Interview', () => {
+  const sidebar = readSrc('components/layout/Sidebar.tsx');
+  const css = readSrc('index.css');
+
+  const libraryEnd = sidebar.indexOf('</NeuralLibraryPanel>');
+  const masteryStart = sidebar.indexOf('<NeuralMasteryPanel');
+  const knowledgeStart = sidebar.indexOf('<KnowledgeSection');
+
+  assert.ok(libraryEnd !== -1, 'Expected NeuralLibraryPanel');
+  assert.ok(masteryStart !== -1, 'Expected NeuralMasteryPanel');
+  assert.ok(knowledgeStart !== -1, 'Expected KnowledgeSection');
+  assert.ok(
+    libraryEnd < masteryStart && masteryStart < knowledgeStart,
+    'Mastery section must be positioned between Library and Knowledge'
+  );
+
+  const masteryBlock = sidebar.slice(masteryStart, knowledgeStart);
+  assert.match(masteryBlock, /to="\/neural-goals"/);
+  assert.match(masteryBlock, /label="Neural Goals"/);
+  assert.match(masteryBlock, /surface="panel"/);
+  assert.match(masteryBlock, /to="\/neural-interview"/);
+  assert.match(masteryBlock, /label="Neural Interview"/);
+
+  const knowledgeBlock = sidebar.slice(knowledgeStart, sidebar.indexOf('</nav>'));
+  assert.match(knowledgeBlock, /to="\/categories"/);
+  assert.match(knowledgeBlock, /activeCategories\.map/);
+  assert.doesNotMatch(knowledgeBlock, /to="\/neural-goals"/);
+  assert.doesNotMatch(knowledgeBlock, /to="\/neural-interview"/);
+
+  assert.match(css, /\.ncd-mastery-box,/);
+
+  const masteryPanel = readSrc('components/layout/sidebar/NeuralMasteryPanel.tsx');
+  const masteryArtwork = readSrc('components/layout/sidebar/NeuralMasteryArtwork.tsx');
+  assert.match(masteryPanel, /data-testid="neural-mastery-panel"/);
+  assert.match(masteryPanel, /pointer-events-none absolute inset-0 overflow-hidden rounded-\[18px\]/);
+  assert.match(masteryArtwork, /aria-hidden="true"/);
+  assert.match(masteryArtwork, /focusable="false"/);
+  assert.match(masteryArtwork, /pointer-events-none/);
+  assert.doesNotMatch(masteryArtwork, /animate-/);
+  assert.doesNotMatch(masteryArtwork, /<filter\b/);
+
+  for (const token of [
+    '--ncd-mastery-bg:',
+    '--ncd-mastery-rim:',
+    '--ncd-mastery-shadow:',
+    '--ncd-mastery-primary:',
+    '--ncd-mastery-secondary:',
+    '--ncd-mastery-tertiary:',
+    '--ncd-mastery-opacity:',
   ]) {
     const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
     assert.equal(count, 4, `Expected ${token} in all 4 themes`);
