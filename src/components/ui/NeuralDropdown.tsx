@@ -17,6 +17,8 @@ export interface NeuralDropdownProps<T extends string = string> {
   options: readonly NeuralDropdownOption<T>[];
   ariaLabel: string;
   className?: string;
+  triggerClassName?: string;
+  popoverClassName?: string;
   variant?: 'filter' | 'field';
   id?: string;
   disabled?: boolean;
@@ -28,6 +30,8 @@ export function NeuralDropdown<T extends string = string>({
   options,
   ariaLabel,
   className = '',
+  triggerClassName = '',
+  popoverClassName = '',
   variant = 'filter',
   id,
   disabled = false,
@@ -124,6 +128,7 @@ export function NeuralDropdown<T extends string = string>({
     switch (event.key) {
       case 'Escape':
         event.preventDefault();
+        event.stopPropagation();
         setIsOpen(false);
         triggerRef.current?.focus();
         break;
@@ -191,7 +196,7 @@ export function NeuralDropdown<T extends string = string>({
             left: menuPosition.left,
             width: menuPosition.width,
           }}
-          className="z-[110] overflow-hidden rounded-2xl border border-line bg-surface shadow-lift backdrop-blur-md"
+          className={`z-[110] overflow-hidden rounded-2xl border border-line bg-surface shadow-lift backdrop-blur-md ${popoverClassName}`}
         >
           <div
             ref={listRef}
@@ -277,6 +282,7 @@ export function NeuralDropdown<T extends string = string>({
         aria-expanded={isOpen}
         aria-controls={listboxId}
         aria-label={ariaLabel}
+        title={selectedOption?.label}
         onClick={() => {
           if (disabled) return;
           setIsOpen((prev) => !prev);
@@ -288,7 +294,7 @@ export function NeuralDropdown<T extends string = string>({
           isField
             ? 'w-full gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium'
             : 'gap-3 rounded-xl px-3.5 py-2 text-xs font-medium shadow-soft'
-        } ${isOpen ? 'border-accent/50 ring-2 ring-accent/15' : ''}`}
+        } ${isOpen ? 'border-accent/50 ring-2 ring-accent/15' : ''} ${triggerClassName}`}
       >
         <span className="flex min-w-0 items-center gap-2">
           {SelectedIcon && (

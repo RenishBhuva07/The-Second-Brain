@@ -68,21 +68,35 @@ export function NeuralModal({
       if (idx !== -1) {
         activeModalStack.splice(idx, 1);
       }
-      // Restore focus only if no other modal is taking over or on unmount
+      // Restore focus without scrolling the page
       if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
-        previousFocusRef.current.focus();
+        previousFocusRef.current.focus({ preventScroll: true });
       }
     };
   }, [open, modalId]);
 
-  // Body scroll lock while at least one modal is open
+  // Viewport scroll lock while at least one modal is open (preserving scroll position & preventing layout shift)
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPaddingRight = body.style.paddingRight;
+
+    const scrollbarWidth = Math.max(0, window.innerWidth - html.clientWidth);
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      const computedPad = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${computedPad + scrollbarWidth}px`;
+    }
+
     return () => {
       if (activeModalStack.length === 0) {
-        document.body.style.overflow = prevOverflow;
+        html.style.overflow = prevHtmlOverflow;
+        body.style.overflow = prevBodyOverflow;
+        body.style.paddingRight = prevBodyPaddingRight;
       }
     };
   }, [open]);
@@ -118,6 +132,10 @@ export function NeuralModal({
       if (!isTopmost) return;
 
       if (event.key === 'Escape') {
+        // Yield to any open nested dropdown listbox so Escape closes only the dropdown first
+        if (document.querySelector('[role="listbox"]')) {
+          return;
+        }
         if (!preventClose) {
           event.preventDefault();
           event.stopPropagation();
@@ -190,7 +208,7 @@ export function NeuralModal({
             animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
             exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: transitionDuration, ease: [0.22, 1, 0.36, 1] }}
-            className={`relative z-10 flex max-h-[min(88vh,calc(100dvh-2rem))] w-full flex-col overflow-hidden rounded-[20px] border border-line bg-surface shadow-2xl focus:outline-none ${maxWidthClassName} ${className}`}
+            className={`relative z-10 flex max-h-[min(88vh,calc(100dvh-2rem))] w-full flex-col overflow-hidden overscroll-contain rounded-[20px] border border-line bg-surface shadow-2xl focus:outline-none ${maxWidthClassName} ${className}`}
           >
             {children}
           </motion.div>
