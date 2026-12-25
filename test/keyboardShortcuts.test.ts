@@ -25,7 +25,7 @@ test('isMacPlatform and formatShortcutKeys format macOS and Windows/Linux shortc
   assert.equal(formatShortcutKeys(['D'], false), 'D');
 });
 
-test('SINGLE_KEY_NAV_SHORTCUTS maps all eight navigation keys to expected routes', () => {
+test('SINGLE_KEY_NAV_SHORTCUTS maps all nine navigation keys to expected routes', () => {
   const expected: Array<[string, string]> = [
     ['D', '/'],
     ['A', '/notes'],
@@ -33,6 +33,7 @@ test('SINGLE_KEY_NAV_SHORTCUTS maps all eight navigation keys to expected routes
     ['F', '/favorites'],
     ['R', '/recent'],
     ['G', '/neural-goals'],
+    ['I', '/neural-interview'],
     ['C', '/categories'],
     ['S', '/settings'],
   ];

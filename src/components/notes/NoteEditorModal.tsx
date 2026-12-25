@@ -25,6 +25,7 @@ import {
   Redo2,
   GitCompareArrows,
   ExternalLink,
+  MessagesSquare,
 } from 'lucide-react';
 import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
@@ -40,6 +41,7 @@ import { computeNeuralDiff } from '@/lib/neuralDiff';
 import { NoteBody } from '@/components/content/NoteBody';
 import { NoteLinkSelectorModal } from '@/components/notes/NoteLinkSelectorModal';
 import { NeuralTabsModal, type ConfigurableTabItem } from '@/components/notes/NeuralTabsModal';
+import { NeuralInterviewModal } from '@/components/notes/NeuralInterviewModal';
 import { NeuralChallengesEditor } from '@/components/notes/NeuralChallengesEditor';
 import { NeuralChallengesSection } from '@/components/notes/NeuralChallengesSection';
 import { SubcategoryCombobox } from '@/components/notes/SubcategoryCombobox';
@@ -81,6 +83,13 @@ import {
   removeNeuralTabsInMarkdown,
   replaceNeuralTabsInMarkdown,
 } from '@/lib/neuralTabs';
+import {
+  extractNeuralInterviewFromMarkdown,
+  formatNeuralInterviewMarkdown,
+  removeNeuralInterviewInMarkdown,
+  replaceNeuralInterviewInMarkdown,
+} from '@/lib/neuralInterview';
+import type { NeuralInterviewQuestion } from '@/types/structuredContent';
 import {
   applyMarkdownFormat,
   commitEditorChange,
@@ -376,6 +385,9 @@ function NoteEditorModalContent({
   const [editingTabsIndex, setEditingTabsIndex] = useState<number | null>(null);
   const [tabsModalInitialItems, setTabsModalInitialItems] = useState<ConfigurableTabItem[] | undefined>(undefined);
   const [pendingRemoveTabsGroupIndex, setPendingRemoveTabsGroupIndex] = useState<number | null>(null);
+  const [interviewModalOpen, setInterviewModalOpen] = useState(false);
+  const [editingInterviewIndex, setEditingInterviewIndex] = useState<number | null>(null);
+  const [interviewModalInitialQuestions, setInterviewModalInitialQuestions] = useState<NeuralInterviewQuestion[] | undefined>(undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -698,7 +710,7 @@ function NoteEditorModalContent({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (linkModalOpen || tabsModalOpen) return;
+        if (linkModalOpen || tabsModalOpen || interviewModalOpen) return;
         e.preventDefault();
         if (pendingRemoveTabsGroupIndex !== null) {
           setPendingRemoveTabsGroupIndex(null);
@@ -710,7 +722,7 @@ function NoteEditorModalContent({
         return;
       }
 
-      if (linkModalOpen || tabsModalOpen || showDiscardDialog || pendingRemoveTabsGroupIndex !== null) {
+      if (linkModalOpen || tabsModalOpen || interviewModalOpen || showDiscardDialog || pendingRemoveTabsGroupIndex !== null) {
         return;
       }
 
@@ -734,6 +746,7 @@ function NoteEditorModalContent({
     showDiscardDialog,
     linkModalOpen,
     tabsModalOpen,
+    interviewModalOpen,
     pendingRemoveTabsGroupIndex,
     handleSafeClose,
     handleUndoRedoShortcut,
@@ -741,6 +754,7 @@ function NoteEditorModalContent({
 
   const parsedNoteLinks = useMemo(() => extractNoteLinksFromMarkdown(content), [content]);
   const parsedNeuralTabs = useMemo(() => extractNeuralTabsFromMarkdown(content), [content]);
+  const parsedNeuralInterviews = useMemo(() => extractNeuralInterviewFromMarkdown(content), [content]);
 
   const openInsertNoteLink = () => {
     setShowSnippetsMenu(false);
@@ -812,6 +826,36 @@ function NoteEditorModalContent({
       return;
     }
     commitContentTransform((prev) => removeNeuralTabsInMarkdown(prev, index));
+  };
+
+  const openInsertNeuralInterview = () => {
+    setShowSnippetsMenu(false);
+    setEditingInterviewIndex(null);
+    setInterviewModalInitialQuestions(undefined);
+    setInterviewModalOpen(true);
+  };
+
+  const openEditNeuralInterview = (index: number) => {
+    const group = parsedNeuralInterviews[index];
+    if (!group) return;
+    setEditingInterviewIndex(index);
+    setInterviewModalInitialQuestions(group.questions);
+    setInterviewModalOpen(true);
+  };
+
+  const handleConfirmNeuralInterview = (questions: NeuralInterviewQuestion[]) => {
+    if (editingInterviewIndex !== null) {
+      commitContentTransform((prev) =>
+        replaceNeuralInterviewInMarkdown(prev, editingInterviewIndex, questions)
+      );
+      return;
+    }
+    const snippet = `${formatNeuralInterviewMarkdown(questions)}\n\n`;
+    handleInsertSnippet(snippet);
+  };
+
+  const handleRemoveNeuralInterview = (index: number) => {
+    commitContentTransform((prev) => removeNeuralInterviewInMarkdown(prev, index));
   };
 
   // Insert snippet helper without losing scroll position or undo history
@@ -1424,6 +1468,14 @@ function NoteEditorModalContent({
                         <PanelTop className="h-3.5 w-3.5 shrink-0" />
                         <span>Neural Tabs</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={openInsertNeuralInterview}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                      >
+                        <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
+                        <span>Neural Interview</span>
+                      </button>
                       <div className="my-1 border-t border-line" />
                       {SNIPPET_TEMPLATES.map((item) => {
                         const Icon = item.icon;
@@ -1452,6 +1504,15 @@ function NoteEditorModalContent({
               >
                 <Link2 className="h-3 w-3" />
                 Note Link
+              </button>
+              <button
+                type="button"
+                onClick={openInsertNeuralInterview}
+                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                title="Insert Neural Interview questions at cursor position"
+              >
+                <MessagesSquare className="h-3 w-3" />
+                Neural Interview
               </button>
 
               <button
@@ -1608,6 +1669,44 @@ function NoteEditorModalContent({
                     </span>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Neural Interview Quick Manager (shown only when note contains NeuralInterview blocks) */}
+            {parsedNeuralInterviews.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/40 px-4 py-2 text-xs">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted mr-1">
+                  <MessagesSquare className="h-3 w-3 text-accent" />
+                  Neural Interview ({parsedNeuralInterviews.length}):
+                </span>
+                {parsedNeuralInterviews.map((group, idx) => (
+                  <span
+                    key={`neural-interview-${idx}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-accent/25 bg-accent/[0.07] px-2 py-0.5 text-[11px] text-ink"
+                  >
+                    <span className="max-w-[14rem] truncate font-medium">
+                      Block #{idx + 1} ({group.questions.length} {group.questions.length === 1 ? 'question' : 'questions'})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditNeuralInterview(idx)}
+                      className="rounded p-0.5 text-muted hover:bg-surface hover:text-accent transition"
+                      title="Edit interview questions"
+                      aria-label={`Edit Neural Interview block ${idx + 1}`}
+                    >
+                      <Pencil className="h-2.5 w-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveNeuralInterview(idx)}
+                      className="rounded p-0.5 text-muted hover:bg-danger/10 hover:text-danger transition"
+                      title="Remove interview block"
+                      aria-label={`Remove Neural Interview block ${idx + 1}`}
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                ))}
               </div>
             )}
 
@@ -1873,6 +1972,13 @@ function NoteEditorModalContent({
         mode={editingTabsIndex !== null ? 'edit' : 'insert'}
         initialTabs={tabsModalInitialItems}
         onConfirm={handleConfirmNeuralTabs}
+      />
+      <NeuralInterviewModal
+        open={interviewModalOpen}
+        onClose={() => setInterviewModalOpen(false)}
+        mode={editingInterviewIndex !== null ? 'edit' : 'insert'}
+        initialQuestions={interviewModalInitialQuestions}
+        onConfirm={handleConfirmNeuralInterview}
       />
       <AnimatePresence>
         {pendingRemoveTabsGroupIndex !== null && (
