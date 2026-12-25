@@ -41,7 +41,7 @@ test('Sidebar uses component-specific CSS container-query thresholds with displa
   assert.match(sidebar, /<NeuralCommandBar/);
   assert.match(sidebar, /data-testid="sidebar-utility-panel"/);
   assert.match(sidebar, /<NeuralMasteryPanel/);
-  assert.match(sidebar, /data-testid="neural-knowledge-section"/);
+  assert.match(sidebar, /<NeuralKnowledgePanel/);
   assert.match(sidebar, /aria-expanded=\{isExpanded\}/);
   assert.match(sidebar, /title=\{topic\.meta\.title\}/);
 
@@ -130,7 +130,7 @@ test('Sidebar places Mastery section between Library and Knowledge with Neural G
 
   const libraryEnd = sidebar.indexOf('</NeuralLibraryPanel>');
   const masteryStart = sidebar.indexOf('<NeuralMasteryPanel');
-  const knowledgeStart = sidebar.indexOf('<KnowledgeSection');
+  const knowledgeStart = sidebar.indexOf('<NeuralKnowledgePanel');
 
   assert.ok(libraryEnd !== -1, 'Expected NeuralLibraryPanel');
   assert.ok(masteryStart !== -1, 'Expected NeuralMasteryPanel');
@@ -173,6 +173,48 @@ test('Sidebar places Mastery section between Library and Knowledge with Neural G
     '--ncd-mastery-secondary:',
     '--ncd-mastery-tertiary:',
     '--ncd-mastery-opacity:',
+  ]) {
+    const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
+    assert.equal(count, 4, `Expected ${token} in all 4 themes`);
+  }
+});
+
+test('NeuralKnowledgePanel, NeuralAtlasArtwork, and CategoryIdentityWatermark meet crystalline, static, and fallback guarantees', () => {
+  const sidebar = readSrc('components/layout/Sidebar.tsx');
+  const css = readSrc('index.css');
+  const knowledgePanel = readSrc('components/layout/sidebar/NeuralKnowledgePanel.tsx');
+  const atlasArtwork = readSrc('components/layout/sidebar/NeuralAtlasArtwork.tsx');
+  const categoryWatermark = readSrc('components/layout/sidebar/CategoryIdentityWatermark.tsx');
+
+  assert.match(knowledgePanel, /data-testid="neural-knowledge-section"/);
+  assert.match(knowledgePanel, /pointer-events-none absolute inset-0 overflow-hidden rounded-\[18px\]/);
+  assert.match(knowledgePanel, /<NeuralAtlasArtwork \/>/);
+
+  assert.match(atlasArtwork, /aria-hidden="true"/);
+  assert.match(atlasArtwork, /focusable="false"/);
+  assert.match(atlasArtwork, /pointer-events-none/);
+  assert.match(atlasArtwork, /preserveAspectRatio="xMaxYMin slice"/);
+  assert.doesNotMatch(atlasArtwork, /animate-/);
+  assert.doesNotMatch(atlasArtwork, /<filter\b/);
+
+  assert.match(categoryWatermark, /if \(!isExpanded\) return null;/);
+  assert.match(categoryWatermark, /DEFAULT_CATEGORY_ICON_KEY/);
+  assert.match(categoryWatermark, /resolveCategoryIcon/);
+  assert.match(categoryWatermark, /DEFAULT_CATEGORY_ACCENT/);
+  assert.match(categoryWatermark, /normalizeCategoryAccent/);
+  assert.match(categoryWatermark, /aria-hidden="true"/);
+  assert.match(categoryWatermark, /pointer-events-none/);
+  assert.match(categoryWatermark, /motion-reduce:transition-none/);
+  assert.match(sidebar, /<CategoryIdentityWatermark/);
+
+  for (const token of [
+    '--ncd-knowledge-bg:',
+    '--ncd-knowledge-rim:',
+    '--ncd-knowledge-shadow:',
+    '--ncd-atlas-primary:',
+    '--ncd-atlas-secondary:',
+    '--ncd-atlas-tertiary:',
+    '--ncd-atlas-opacity:',
   ]) {
     const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
     assert.equal(count, 4, `Expected ${token} in all 4 themes`);

@@ -33,6 +33,8 @@ import { NeuralIdentityPanel } from "@/components/layout/sidebar/NeuralIdentityP
 import { NeuralCommandBar } from "@/components/layout/sidebar/NeuralCommandBar";
 import { NeuralLibraryPanel } from "@/components/layout/sidebar/NeuralLibraryPanel";
 import { NeuralMasteryPanel } from "@/components/layout/sidebar/NeuralMasteryPanel";
+import { NeuralKnowledgePanel } from "@/components/layout/sidebar/NeuralKnowledgePanel";
+import { CategoryIdentityWatermark } from "@/components/layout/sidebar/CategoryIdentityWatermark";
 import { NeuralEnergyArtwork } from "@/components/layout/sidebar/NeuralEnergyArtwork";
 import {
   getSingleKeyNavShortcutForPath,
@@ -358,7 +360,7 @@ function SidebarContent({
           />
         </NeuralMasteryPanel>
 
-        <KnowledgeSection collapsed={collapsed}>
+        <NeuralKnowledgePanel collapsed={collapsed}>
           <NavItem
             to="/categories"
             end
@@ -368,6 +370,9 @@ function SidebarContent({
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
+          {!collapsed && activeCategories.length > 0 && (
+            <div className="mx-2 my-1 h-px bg-line/65" aria-hidden="true" />
+          )}
           {activeCategories.map((category) => (
             <CategoryNavItem
               key={category.slug}
@@ -381,7 +386,7 @@ function SidebarContent({
               onNavigate={onNavigate}
             />
           ))}
-        </KnowledgeSection>
+        </NeuralKnowledgePanel>
       </nav>
 
       {/* Compact Sidebar Utility Dock */}
@@ -438,35 +443,6 @@ function SidebarContent({
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function KnowledgeSection({
-  collapsed,
-  children,
-}: {
-  collapsed: boolean;
-  children: React.ReactNode;
-}) {
-  if (collapsed) {
-    return (
-      <div className="flex flex-col items-center">
-        <div className="mx-2 mb-2 h-px w-8 bg-line" aria-hidden="true" />
-        <div className="flex flex-col items-center gap-1">{children}</div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-testid="neural-knowledge-section"
-      className="rounded-[18px] border border-line/70 bg-surface-2/30 p-1.5"
-    >
-      <p className="ncd-section-label mb-1 px-2 pt-0.5 text-[10.5px] font-semibold uppercase tracking-[0.15em] text-muted/80 whitespace-nowrap">
-        Knowledge
-      </p>
-      <div className="ncd-knowledge-box space-y-0.5">{children}</div>
     </div>
   );
 }
@@ -638,7 +614,7 @@ const CategoryNavItem = memo(function CategoryNavItem({
 
   return (
     <div
-      className={`transition-all duration-200 ${
+      className={`relative overflow-hidden transition-all duration-200 ${
         isExpanded
           ? "my-0.5 rounded-[14px] border p-1"
           : "rounded-[10px]"
@@ -646,12 +622,18 @@ const CategoryNavItem = memo(function CategoryNavItem({
       style={
         isExpanded
           ? {
-              borderColor: `${category.accent}2e`,
-              backgroundColor: `color-mix(in srgb, ${category.accent} 4.5%, rgb(var(--color-surface-2)))`,
+              borderColor: `${category.accent}32`,
+              backgroundColor: `color-mix(in srgb, ${category.accent} 5.5%, rgb(var(--color-surface)))`,
             }
           : undefined
       }
     >
+      <CategoryIdentityWatermark
+        icon={category.icon}
+        accent={category.accent}
+        isExpanded={isExpanded}
+      />
+
       {/* Category Row: clicking the entire row toggles expansion */}
       <div
         role="button"
@@ -665,8 +647,8 @@ const CategoryNavItem = memo(function CategoryNavItem({
           }
         }}
         title={category.title}
-        className={`ncd-category-row group relative flex min-h-[35px] w-full cursor-pointer select-none items-center justify-between rounded-[10px] px-2 py-1 transition-colors duration-150 active:scale-[0.99] ${
-          isExpanded ? "hover:bg-surface/55" : "hover:bg-surface/75"
+        className={`ncd-category-row group relative z-10 flex min-h-[35px] w-full cursor-pointer select-none items-center justify-between rounded-[10px] px-2 py-1 transition-colors duration-150 active:scale-[0.99] ${
+          isExpanded ? "hover:bg-surface/70" : "hover:bg-surface/75"
         } ${
           isCategoryActive && !activeTopicSlug
             ? "font-semibold"
@@ -742,12 +724,12 @@ const CategoryNavItem = memo(function CategoryNavItem({
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="overflow-hidden"
+            className="relative z-10 overflow-hidden"
           >
             {/* Guide rail container */}
             <div
               className="ncd-cluster-children my-0.5 ml-[14px] space-y-0.5 border-l-[1.5px] pl-2.5 pb-0.5"
-              style={{ borderColor: `${category.accent}38` }}
+              style={{ borderColor: `${category.accent}42` }}
             >
               {/* Overview link for category hub */}
               <NavLink
