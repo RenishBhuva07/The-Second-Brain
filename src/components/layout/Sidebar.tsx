@@ -19,6 +19,7 @@ import {
   History,
   Library,
   LayoutDashboard,
+  MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -341,6 +342,14 @@ function SidebarContent({
             icon={Telescope}
             label="Neural Goals"
             shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/neural-goals")?.key : undefined}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+          <NavItem
+            to="/neural-interview"
+            icon={MessagesSquare}
+            label="Neural Interview"
+            shortcut={showSingleKeyNav ? getSingleKeyNavShortcutForPath("/neural-interview")?.key : undefined}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />

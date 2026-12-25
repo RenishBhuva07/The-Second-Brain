@@ -80,6 +80,14 @@ import {
 } from "../src/components/neuralDiff/index.ts";
 import { NoteEditorModal } from "../src/components/notes/NoteEditorModal.tsx";
 import { RoadmapEditorModal } from "../src/components/roadmap/RoadmapEditorModal.tsx";
+import { NeuralInterviewSection } from "../src/components/notes/NeuralInterviewSection.tsx";
+import { NeuralInterviewModal } from "../src/components/notes/NeuralInterviewModal.tsx";
+import { QuestionActionButtons } from "../src/components/neuralInterview/QuestionActionButtons.tsx";
+import { SegmentedControl } from "../src/components/ui/SegmentedControl.tsx";
+import { ActiveRecallView } from "../src/components/neuralInterview/ActiveRecallView.tsx";
+import { MockInterviewView } from "../src/components/neuralInterview/MockInterviewView.tsx";
+import { InterviewDifficultyBadge } from "../src/components/neuralInterview/InterviewDifficultyBadge.tsx";
+import { NeuralEloquenceArtwork } from "../src/components/neuralInterview/NeuralEloquenceArtwork.tsx";
 import type { ContentBlock } from "../src/types/structuredContent.ts";
 import type { Note } from "../src/types/content.ts";
 
@@ -4465,4 +4473,717 @@ test("NeuralIdentityPanel and NeuralCommandBar render expected expanded and coll
   assert.ok(!collapsedHtml.includes(">Search notes<"));
   assert.ok(collapsedHtml.includes('aria-label="Search notes"'));
   assert.ok(collapsedHtml.includes("Supabase sync status:"));
+});
+
+test("NeuralInterviewSection renders collapsed by default with accessible button semantics and unique IDs", () => {
+  const blocks: ContentBlock[] = [
+    {
+      type: "neuralInterview",
+      questions: [
+        {
+          id: "q-render-1",
+          question: "What is auxiliary space?",
+          answer: "Extra memory excluding input.",
+          difficulty: "basic",
+        },
+      ],
+    },
+    {
+      type: "neuralInterview",
+      questions: [
+        {
+          id: "q-render-2",
+          question: "What is memoization?",
+          answer: "Caching function results.",
+        },
+      ],
+    },
+  ];
+
+  const html = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks }),
+  );
+  assert.ok(html.includes('id="neural-interview"'));
+  assert.ok(html.includes('id="neural-interview-2"'));
+  assert.ok(html.includes('neural-interview-ui'));
+  assert.ok(html.includes('data-testid="neural-dialogue-watermark"'));
+  assert.ok(html.includes('>01<'));
+  assert.ok(html.includes("What is auxiliary space?"));
+  assert.ok(html.includes("What is memoization?"));
+  assert.ok(!html.includes("Reveal answer"));
+  assert.ok(html.includes('aria-expanded="false"'));
+  // Answers are collapsed by default and not rendered while collapsed
+  assert.ok(!html.includes("Extra memory excluding input."));
+  assert.ok(!html.includes("Caching function results."));
+  // Add Question button is hidden outside an editable NoteRenderContext
+  assert.ok(!html.includes("Add Question"));
+
+  // SSR compatibility: NeuralInterviewModal safely returns empty markup when document is undefined
+  const modalSsrHtml = renderToStaticMarkup(
+    React.createElement(NeuralInterviewModal, {
+      open: true,
+      onClose: () => {},
+      mode: "add-question",
+      onConfirm: () => {},
+    }),
+  );
+  assert.equal(modalSsrHtml, "");
+
+  const editModalSsrHtml = renderToStaticMarkup(
+    React.createElement(NeuralInterviewModal, {
+      open: true,
+      onClose: () => {},
+      mode: "edit-question",
+      initialQuestions: [
+        {
+          id: "q-render-1",
+          question: "What is auxiliary space?",
+          answer: "Extra memory excluding input.",
+        },
+      ],
+      onConfirm: () => {},
+    }),
+  );
+  assert.equal(editModalSsrHtml, "");
+
+  // QuestionActionButtons renders accessible independent Edit & Delete icon buttons
+  const actionButtonsHtml = renderToStaticMarkup(
+    React.createElement(QuestionActionButtons, {
+      questionLabel: "What is auxiliary space?",
+      onEdit: () => {},
+      onDelete: () => {},
+    }),
+  );
+  assert.ok(actionButtonsHtml.includes('aria-label="Edit question: What is auxiliary space?"'));
+  assert.ok(actionButtonsHtml.includes('aria-label="Delete question: What is auxiliary space?"'));
+  assert.ok(actionButtonsHtml.includes('title="Edit Question"'));
+  assert.ok(actionButtonsHtml.includes('title="Delete Question"'));
+  assert.ok(!actionButtonsHtml.includes('aria-haspopup="menu"'));
+
+  // SegmentedControl supports fullWidth semantic difficulty segments with radiogroup accessibility
+  const segHtml = renderToStaticMarkup(
+    React.createElement(SegmentedControl<"basic" | "intermediate" | "advanced">, {
+      label: "Difficulty Level",
+      fullWidth: true,
+      value: "intermediate",
+      onChange: () => {},
+      options: [
+        { value: "basic", label: "Basic", activeClassName: "bg-emerald-600", activeTextClassName: "text-white" },
+        { value: "intermediate", label: "Intermediate", activeClassName: "bg-amber-500", activeTextClassName: "text-amber-950" },
+        { value: "advanced", label: "Advanced", activeClassName: "bg-rose-600", activeTextClassName: "text-white" },
+      ],
+    }),
+  );
+  assert.ok(segHtml.includes('role="radiogroup"'));
+  assert.ok(segHtml.includes('aria-label="Difficulty Level"'));
+  assert.ok(segHtml.includes('role="radio"'));
+  assert.ok(segHtml.includes('aria-checked="true"'));
+  assert.ok(segHtml.includes("bg-amber-500"));
+  assert.ok(segHtml.includes("text-amber-950"));
+
+  // Also test direct NeuralInterviewSection empty state
+  const emptyHtml = renderToStaticMarkup(
+    React.createElement(NeuralInterviewSection, { questions: [] }),
+  );
+  assert.equal(emptyHtml, "");
+});
+
+test("ActiveRecallView and MockInterviewView render cleanly in MemoryRouter", () => {
+  const sampleItems = [
+    {
+      compositeId: "n1::b0::q1",
+      questionId: "q1",
+      questionIndexInBlock: 1,
+      blockIndex: 0,
+      blockAnchorId: "neural-interview",
+      noteId: "n1",
+      noteSlug: "space-complexity",
+      noteTitle: "Space Complexity",
+      category: "dsa",
+      categoryTitle: "Data Structures & Algorithms",
+      question: {
+        id: "q1",
+        question: "What is an in-place algorithm?",
+        answer: "Uses O(1) extra space.",
+      },
+    },
+  ];
+
+  const recallHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(ActiveRecallView, {
+        questions: sampleItems,
+        onExit: () => {},
+      }),
+    ),
+  );
+  assert.ok(recallHtml.includes("Active Recall"));
+  assert.ok(recallHtml.includes("1 of 1"));
+  assert.ok(recallHtml.includes("What is an in-place algorithm?"));
+  assert.ok(recallHtml.includes("Reveal Answer"));
+  assert.ok(recallHtml.includes('aria-label="Previous question"'));
+  assert.ok(recallHtml.includes('aria-label="Next question"'));
+  assert.ok(recallHtml.includes("Previous"));
+  assert.ok(recallHtml.includes("Next"));
+  assert.ok(!recallHtml.includes("Next question<"));
+  assert.ok(!recallHtml.includes("Uses O(1) extra space."));
+
+  const mockHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(MockInterviewView, {
+        allQuestions: sampleItems,
+        onExit: () => {},
+      }),
+    ),
+  );
+  assert.ok(mockHtml.includes("Configure Mock Interview"));
+  assert.ok(mockHtml.includes("Start Interview"));
+
+  const badgeHtml = renderToStaticMarkup(
+    React.createElement(
+      "div",
+      null,
+      React.createElement(InterviewDifficultyBadge, { difficulty: "basic" }),
+      React.createElement(InterviewDifficultyBadge, { difficulty: "intermediate" }),
+      React.createElement(InterviewDifficultyBadge, { difficulty: "advanced" }),
+      React.createElement(InterviewDifficultyBadge, { showUnspecified: true }),
+      React.createElement(NeuralEloquenceArtwork, null),
+    ),
+  );
+  assert.ok(badgeHtml.includes("Basic"));
+  assert.ok(badgeHtml.includes("Intermediate"));
+  assert.ok(badgeHtml.includes("Advanced"));
+  assert.ok(badgeHtml.includes("Unspecified"));
+  assert.ok(badgeHtml.includes('data-testid="neural-eloquence-artwork"'));
+});
+
+test("Regression: InterviewQuestionDetails renders full Markdown formatting safely and consistently across themes", async () => {
+  const { InterviewQuestionDetails } = await import("../src/components/notes/NeuralInterviewSection.tsx");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  const formattedQuestion = {
+    id: "q-md-render-1",
+    question: "Explain `O(n log n)` **Merge Sort**",
+    answer: [
+      "**Divide & Conquer** splits the array and *merges* sorted halves.",
+      "Line two in same paragraph.",
+      "",
+      "- Time: `O(n log n)`",
+      "- Space: `O(n)` with `temp = []` and `0` allocations per merge",
+      "",
+      "1. Split at `mid`",
+      "2. Merge via [Visualgo](https://visualgo.net)",
+      "",
+      "```ts",
+      "const mid = Math.floor(arr.length / 2);",
+      "```",
+    ].join("\n"),
+    difficulty: "intermediate" as const,
+    explanation: "Recursion depth is `log n` with **linear** work per level.",
+    followUps: [
+      {
+        id: "fu-md-render-1",
+        question: "What about **Linked Lists** with `O(1)` space?",
+        answer: "Bottom-up merge sort achieves `O(1)` auxiliary space.\n- No recursion stack",
+      },
+    ],
+  };
+
+  const detailsHtml = renderToStaticMarkup(
+    React.createElement(InterviewQuestionDetails, { question: formattedQuestion }),
+  );
+
+  // Bold & italic
+  assert.ok(detailsHtml.includes("<strong"), "Must render <strong> for bold text");
+  assert.ok(detailsHtml.includes("Divide &amp; Conquer"));
+  assert.ok(detailsHtml.includes("<em"), "Must render <em> for italic text");
+  assert.ok(detailsHtml.includes("merges"));
+
+  // Theme-aware inline code (complexity, variables, numbers)
+  assert.ok(detailsHtml.includes("<code"), "Must render <code> for inline code");
+  assert.ok(detailsHtml.includes("bg-accent/10"), "Inline code must use theme-aware accent background");
+  assert.ok(detailsHtml.includes("text-accent"), "Inline code must use theme-aware accent text");
+  assert.ok(detailsHtml.includes("O(n log n)"));
+  assert.ok(detailsHtml.includes("temp = []"));
+
+  // Lists, paragraphs, links, fenced code blocks
+  assert.ok(detailsHtml.includes("<ul"), "Must render unordered lists");
+  assert.ok(detailsHtml.includes("<ol"), "Must render ordered lists");
+  assert.ok(detailsHtml.includes("<li"), "Must render list items");
+  assert.ok(detailsHtml.includes("<p"), "Must render paragraphs");
+  assert.ok(detailsHtml.includes('href="https://visualgo.net"'), "Must render links");
+  assert.ok(detailsHtml.includes("<figure"), "Must render fenced code blocks via CodeBlock");
+  assert.ok(detailsHtml.includes("Math.floor") || detailsHtml.includes("floor"), "Must render fenced code block content");
+  assert.ok(detailsHtml.includes("neural-interview-markdown"), "Must apply neural-interview-markdown container");
+
+  // Safety: arbitrary HTML/JSX and javascript: URLs must not execute
+  const unsafeQuestion = {
+    id: "q-md-unsafe",
+    question: "Safe rendering",
+    answer: '<script>alert(1)</script> [bad](javascript:alert(1)) <Callout title="x">nope</Callout>',
+  };
+  const unsafeHtml = renderToStaticMarkup(
+    React.createElement(InterviewQuestionDetails, { question: unsafeQuestion }),
+  );
+  assert.ok(!unsafeHtml.includes("<script>alert(1)</script>"), "Must escape <script> tags");
+  assert.ok(unsafeHtml.includes("&lt;script&gt;"), "Must render script tag as escaped text");
+  assert.ok(!unsafeHtml.includes("javascript:alert"), "Must sanitize javascript: links");
+
+  // No auto-highlighting of plain unformatted text
+  const plainQuestion = {
+    id: "q-plain",
+    question: "Plain question",
+    answer: "Plain answer with O(n) and count = 0 without backticks.",
+  };
+  const plainHtml = renderToStaticMarkup(
+    React.createElement(InterviewQuestionDetails, { question: plainQuestion }),
+  );
+  assert.ok(!plainHtml.includes("<code"), "Must not auto-highlight unformatted text with <code>");
+  assert.ok(!plainHtml.includes("<strong"), "Must not auto-highlight unformatted text with <strong>");
+
+  // Verify index.css does not suppress .neural-interview-markdown inside .brain-prose
+  const css = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+  assert.ok(css.includes(".neural-interview-markdown strong"), "index.css must style .neural-interview-markdown strong");
+  assert.ok(css.includes(".neural-interview-markdown :not(pre) > code"), "index.css must style .neural-interview-markdown inline code");
+  assert.ok(css.includes("margin-top: 1rem;"), "index.css must provide 1rem (16px) paragraph spacing in .neural-interview-markdown");
+  assert.ok(!css.includes(".brain-prose .neural-interview-ui p {"), "index.css must not suppress all p margins inside .neural-interview-ui");
+});
+
+test("End-to-end Auxiliary Space Markdown preservation across modal, persistence, Study mode, repeated edit cycles, and rendering", async () => {
+  const { LocalNoteRepository } = await import("../src/repositories/LocalNoteRepository.ts");
+  const { CompositeNoteRepository } = await import("../src/repositories/CompositeNoteRepository.ts");
+  const { BuiltinNoteRepository } = await import("../src/repositories/BuiltinNoteRepository.ts");
+  const { createMemoryNotesDb } = await import("../src/lib/notesIndexedDb.ts");
+  const {
+    appendQuestionToNoteMarkdown,
+    extractNeuralInterviewFromMarkdown,
+    formatNeuralInterviewMarkdown,
+    updateQuestionInNoteMarkdown,
+    validateNeuralInterviewQuestions,
+  } = await import("../src/lib/neuralInterview.ts");
+  const { aggregateInterviewQuestions } = await import("../src/lib/neuralInterviewAggregation.ts");
+  const { resolveInitialInterviewQuestions } = await import("../src/lib/neuralInterview.ts");
+  const { InterviewQuestionDetails } = await import("../src/components/notes/NeuralInterviewSection.tsx");
+
+  const AUXILIARY_SPACE_ANSWER = [
+    "**Auxiliary space** is the extra memory an algorithm uses during execution, excluding the input and usually the required output. **Total space** includes the input, output and additional memory used by the algorithm.",
+    "",
+    "For example, if I calculate the sum of an array using a single variable, the auxiliary space is `O(1)`, while the total space is `O(n)` because the input array contains `n` elements.",
+  ].join("\n");
+
+  const DETAILED_EXPLANATION = "Use `O(1)` when no extra **heap** or **stack** frames scale with `n`.";
+  const FOLLOW_UP_ANSWER = "Recursive calls use `O(n)` call-stack space, so **auxiliary space** becomes `O(n)`.";
+
+  // 1. Setup real LocalNoteRepository + CompositeNoteRepository backed by in-memory IndexedDB
+  const db = createMemoryNotesDb();
+  const localRepo = new LocalNoteRepository(db);
+  const compositeRepo = new CompositeNoteRepository(new BuiltinNoteRepository([]), localRepo);
+
+  const initialBlock = formatNeuralInterviewMarkdown(
+    [
+      {
+        id: "q-existing",
+        question: "What is time complexity?",
+        answer: "Measures growth of operations with `n`.",
+        difficulty: "basic",
+      },
+    ],
+    "ni-space",
+  );
+  const createdNote = await compositeRepo.createNote({
+    title: "Space Complexity",
+    category: "dsa",
+    description: "Space complexity notes",
+    tags: ["dsa"],
+    content: `# Space Complexity\n\n${initialBlock}\n`,
+  });
+
+  // 2. Validate & normalize pasted Auxiliary Space answer (as NeuralInterviewModal.handleConfirm does)
+  const draftQuestion = {
+    id: "q-aux-1",
+    question: "What is the difference between auxiliary space and total space?",
+    answer: AUXILIARY_SPACE_ANSWER,
+    difficulty: "basic" as const,
+    explanation: DETAILED_EXPLANATION,
+    followUps: [
+      {
+        id: "fu-aux-1",
+        question: "How does recursion affect auxiliary space?",
+        answer: FOLLOW_UP_ANSWER,
+      },
+    ],
+  };
+  const validation = validateNeuralInterviewQuestions([draftQuestion]);
+  assert.equal(validation.isValid, true);
+  assert.equal(validation.normalized[0].answer, AUXILIARY_SPACE_ANSWER);
+  assert.equal(validation.normalized[0].explanation, DETAILED_EXPLANATION);
+  assert.equal(validation.normalized[0].followUps?.[0].answer, FOLLOW_UP_ANSWER);
+
+  // 3. Add question to note & persist through CompositeNoteRepository -> LocalNoteRepository
+  const { updatedMarkdown: afterAddMd } = appendQuestionToNoteMarkdown(
+    createdNote,
+    { blockId: "ni-space", blockIndex: 0 },
+    validation.normalized[0],
+  );
+  await compositeRepo.updateNote(createdNote.id, { content: afterAddMd });
+
+  // 4. Reload from persistence and verify raw Markdown in both content & contentBlocks
+  const reloadedAfterAdd = await compositeRepo.getNoteById(createdNote.id);
+  assert.ok(reloadedAfterAdd, "Reloaded note must exist");
+  const extractedAfterAdd = extractNeuralInterviewFromMarkdown(reloadedAfterAdd.content ?? "");
+  assert.equal(extractedAfterAdd[0]?.questions[1]?.answer, AUXILIARY_SPACE_ANSWER);
+  const persistedBlock = reloadedAfterAdd.contentBlocks?.find((b) => b.type === "neuralInterview");
+  assert.ok(persistedBlock && persistedBlock.type === "neuralInterview");
+  assert.equal(persistedBlock.questions[1]?.answer, AUXILIARY_SPACE_ANSWER);
+  assert.equal(persistedBlock.questions[1]?.explanation, DETAILED_EXPLANATION);
+  assert.equal(persistedBlock.questions[1]?.followUps?.[0]?.answer, FOLLOW_UP_ANSWER);
+
+  // 5. Centralized Study mode aggregation & update cycle (repeat edit -> save -> reload 2x)
+  for (let cycle = 0; cycle < 2; cycle++) {
+    const allNotes = await compositeRepo.getAllNotes();
+    const aggregated = aggregateInterviewQuestions(allNotes);
+    const targetItem = aggregated.find((item) => item.questionId === "q-aux-1");
+    assert.ok(targetItem, `Cycle ${cycle}: Study mode must find q-aux-1`);
+    assert.equal(targetItem.question.answer, AUXILIARY_SPACE_ANSWER);
+
+    // Reopen Edit Question modal state and verify raw answer/explanation/follow-up Markdown
+    const reopenedQuestions = resolveInitialInterviewQuestions("edit-question", [targetItem.question]);
+    assert.equal(reopenedQuestions[0]?.answer, AUXILIARY_SPACE_ANSWER);
+    assert.equal(reopenedQuestions[0]?.explanation, DETAILED_EXPLANATION);
+    assert.equal(reopenedQuestions[0]?.followUps?.[0]?.answer, FOLLOW_UP_ANSWER);
+
+    const latestNote = await compositeRepo.getNoteById(targetItem.noteId);
+    assert.ok(latestNote);
+    const { updatedMarkdown: afterEditMd } = updateQuestionInNoteMarkdown(
+      latestNote,
+      { blockId: targetItem.blockId, blockIndex: targetItem.blockIndex, questionId: targetItem.questionId },
+      { ...targetItem.question, answer: AUXILIARY_SPACE_ANSWER },
+    );
+    await compositeRepo.updateNote(latestNote.id, { content: afterEditMd });
+  }
+
+  // 6. Final rendering check on persisted question
+  const finalNote = await compositeRepo.getNoteById(createdNote.id);
+  const finalItem = aggregateInterviewQuestions(finalNote ? [finalNote] : []).find(
+    (item) => item.questionId === "q-aux-1",
+  );
+  assert.ok(finalItem);
+  assert.equal(finalItem.question.answer, AUXILIARY_SPACE_ANSWER);
+
+  const renderedHtml = renderToStaticMarkup(
+    React.createElement(InterviewQuestionDetails, { question: finalItem.question }),
+  );
+  assert.ok(renderedHtml.includes("<strong") && renderedHtml.includes("Auxiliary space"));
+  assert.ok(renderedHtml.includes("Total space"));
+  assert.ok(renderedHtml.includes("<code") && renderedHtml.includes("O(1)"));
+  assert.ok(renderedHtml.includes("O(n)"));
+  assert.ok(renderedHtml.includes(">n</code>"));
+  // Two separate paragraphs in the answer (plus explanation/follow-up elements)
+  const pMatches = renderedHtml.match(/<p\b/g) ?? [];
+  assert.ok(pMatches.length >= 2, "Double newline must render separate <p> elements");
+});
+
+test("Component regression: NeuralInterviewModal preserves cleared and pasted Markdown draft across parent re-renders", async () => {
+  const ReactRuntime = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { NeuralInterviewModal } = await import("../src/components/notes/NeuralInterviewModal.tsx");
+
+  const AUXILIARY_SPACE_ANSWER = [
+    "**Auxiliary space** is the extra memory an algorithm uses during execution, excluding the input and usually the required output. **Total space** includes the input, output and additional memory used by the algorithm.",
+    "",
+    "For example, if I calculate the sum of an array using a single variable, the auxiliary space is `O(1)`, while the total space is `O(n)` because the input array contains `n` elements.",
+  ].join("\n");
+
+  const OLD_ANSWER = "Old plain text answer.";
+
+  // Minimal DOM environment for React 18 createRoot + NeuralModal portal
+  class MiniNode {
+    nodeType: number;
+    tagName: string;
+    children: MiniNode[] = [];
+    parentNode: MiniNode | null = null;
+    props: Record<string, unknown> = {};
+    listeners: Record<string, Array<(e: unknown) => void>> = {};
+    style: Record<string, string> = {};
+    className = "";
+    textContent = "";
+    _rawValue = "";
+    get value() {
+      return this._rawValue;
+    }
+    set value(v: string) {
+      this._rawValue = String(v);
+    }
+    id = "";
+    disabled = false;
+    type = "";
+
+    constructor(nodeType: number, tagName: string) {
+      this.nodeType = nodeType;
+      this.tagName = tagName;
+    }
+    get nodeName() {
+      return this.tagName;
+    }
+    get ownerDocument() {
+      return miniDoc;
+    }
+    get firstChild() {
+      return this.children[0] ?? null;
+    }
+    get lastChild() {
+      return this.children[this.children.length - 1] ?? null;
+    }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] ?? null : null;
+    }
+    appendChild(child: MiniNode) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    insertBefore(child: MiniNode, ref: MiniNode | null) {
+      if (!ref) return this.appendChild(child);
+      const idx = this.children.indexOf(ref);
+      if (idx === -1) return this.appendChild(child);
+      child.parentNode = this;
+      this.children.splice(idx, 0, child);
+      return child;
+    }
+    removeChild(child: MiniNode) {
+      const idx = this.children.indexOf(child);
+      if (idx !== -1) this.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    }
+    setAttribute(k: string, v: string) {
+      this.props[k] = v;
+      if (k === "id") this.id = v;
+      if (k === "class") this.className = v;
+      if (k === "type") this.type = v;
+    }
+    removeAttribute(k: string) {
+      delete this.props[k];
+    }
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      (this.listeners[type] ??= []).push(fn);
+    }
+    removeEventListener(type: string, fn: (e: unknown) => void) {
+      if (!this.listeners[type]) return;
+      this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
+    }
+    dispatchEvent(evt: { type: string; target?: unknown; currentTarget?: unknown; bubbles?: boolean }) {
+      const list = this.listeners[evt.type] ?? [];
+      for (const fn of list) fn(evt);
+      if (this.parentNode) {
+        this.parentNode.dispatchEvent(evt);
+      } else {
+        const docListeners = (miniDoc._listeners as Record<string, Array<(e: unknown) => void>>)[evt.type] ?? [];
+        for (const fn of docListeners) fn(evt);
+      }
+      return true;
+    }
+    focus() {}
+    getBoundingClientRect() {
+      return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+    }
+    querySelectorAll() {
+      return [];
+    }
+    contains(other: MiniNode | null): boolean {
+      if (!other) return false;
+      if (other === this) return true;
+      return this.children.some((c) => c.contains(other));
+    }
+  }
+
+  const miniDocListeners: Record<string, Array<(e: unknown) => void>> = {};
+  const miniDoc: Record<string, unknown> = {
+    nodeType: 9,
+    documentElement: new MiniNode(1, "HTML"),
+    body: new MiniNode(1, "BODY"),
+    activeElement: null,
+    _listeners: miniDocListeners,
+    createElement: (tag: string) => new MiniNode(1, tag.toUpperCase()),
+    createElementNS: (_ns: string, tag: string) => new MiniNode(1, tag.toUpperCase()),
+    createTextNode: (text: string) => {
+      const n = new MiniNode(3, "#text");
+      n.textContent = text;
+      return n;
+    },
+    createComment: (text: string) => {
+      const n = new MiniNode(8, "#comment");
+      n.textContent = text;
+      return n;
+    },
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      (miniDocListeners[type] ??= []).push(fn);
+    },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => {
+      if (!miniDocListeners[type]) return;
+      miniDocListeners[type] = miniDocListeners[type].filter((f) => f !== fn);
+    },
+  };
+
+  function findAll(root: MiniNode, pred: (n: MiniNode) => boolean, out: MiniNode[] = []): MiniNode[] {
+    if (pred(root)) out.push(root);
+    for (const c of root.children) findAll(c, pred, out);
+    return out;
+  }
+
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevDocument = (globalThis as Record<string, unknown>).document;
+  const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
+  const prevElement = (globalThis as Record<string, unknown>).Element;
+  const prevActEnv = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  (globalThis as Record<string, unknown>).document = miniDoc;
+  (globalThis as Record<string, unknown>).HTMLElement = MiniNode;
+  (globalThis as Record<string, unknown>).Element = MiniNode;
+  (globalThis as Record<string, unknown>).window = {
+    document: miniDoc,
+    innerWidth: 1280,
+    HTMLElement: MiniNode,
+    Element: MiniNode,
+    Node: MiniNode,
+    HTMLIFrameElement: class MiniIFrame extends MiniNode {},
+    getComputedStyle: () => ({ paddingRight: "0px" }),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const container = new MiniNode(1, "DIV");
+    let triggerParentRerender!: () => void;
+    let closeAndReopenWithSaved!: () => void;
+    let savedAnswer = OLD_ANSWER;
+
+    function ParentHarness() {
+      const [open, setOpen] = ReactRuntime.useState(true);
+      const [tick, setTick] = ReactRuntime.useState(0);
+      const [persistedAnswer, setPersistedAnswer] = ReactRuntime.useState(OLD_ANSWER);
+
+      triggerParentRerender = () => setTick((t) => t + 1);
+      closeAndReopenWithSaved = () => {
+        setOpen(false);
+        setPersistedAnswer(savedAnswer);
+        setTimeout(() => setOpen(true), 0);
+      };
+
+      // Deliberately pass a fresh inline array on every render (tick) to simulate unstable parent prop
+      const unstableInitialQuestions = [{
+        id: "q-aux-state",
+        question: "What is auxiliary space?",
+        answer: persistedAnswer,
+        difficulty: "basic" as const,
+        _renderTick: tick,
+      }].map((item) => ({
+        id: item.id,
+        question: item.question,
+        answer: item.answer,
+        difficulty: item.difficulty,
+      }));
+
+      return ReactRuntime.createElement(NeuralInterviewModal, {
+        open,
+        onClose: () => setOpen(false),
+        mode: "edit-question",
+        initialQuestions: unstableInitialQuestions,
+        onConfirm: async (qs) => {
+          savedAnswer = qs[0].answer;
+        },
+      });
+    }
+
+    const root = createRoot(container as unknown as Element);
+    await ReactRuntime.act(async () => {
+      root.render(ReactRuntime.createElement(ParentHarness));
+    });
+
+    const getAnswerTextarea = () =>
+      findAll(miniDoc.body as MiniNode, (n) => n.tagName === "TEXTAREA" && n.id === "ni-a-q-aux-state")[0];
+    const getSaveButton = () =>
+      findAll(miniDoc.body as MiniNode, (n) => n.tagName === "BUTTON" && findAll(n, (c) => c.textContent.includes("Update Question")).length > 0)[0];
+
+    // 1. Initial value loaded
+    const ta1 = getAnswerTextarea();
+    assert.ok(ta1, "Answer textarea must be mounted");
+    assert.equal(ta1.value, OLD_ANSWER);
+
+    const triggerReactProp = (node: MiniNode, propName: "onChange" | "onClick", extra?: Record<string, unknown>) => {
+      const entry = Object.entries(node as unknown as Record<string, unknown>).find(([k]) =>
+        k.startsWith("__reactProps$"),
+      );
+      const propsObj = entry?.[1] as Record<string, ((e: unknown) => void) | undefined> | undefined;
+      assert.ok(propsObj && typeof propsObj[propName] === "function", `Expected ${propName} on element`);
+      propsObj[propName]!({ target: node, currentTarget: node, ...extra });
+    };
+
+    // 2. Clear textarea completely -> trigger parent re-render -> must stay empty
+    const setNativeValue = Object.getOwnPropertyDescriptor(MiniNode.prototype, "value")!.set!;
+    await ReactRuntime.act(async () => {
+      setNativeValue.call(ta1, "");
+      triggerReactProp(ta1, "onChange");
+    });
+    assert.equal(getAnswerTextarea().value, "");
+
+    await ReactRuntime.act(async () => {
+      triggerParentRerender();
+    });
+    assert.equal(getAnswerTextarea().value, "", "Cleared textarea must remain empty after parent re-render");
+
+    // 3. Paste formatted Markdown -> trigger parent re-render -> must remain intact
+    await ReactRuntime.act(async () => {
+      const ta = getAnswerTextarea();
+      setNativeValue.call(ta, AUXILIARY_SPACE_ANSWER);
+      triggerReactProp(ta, "onChange");
+    });
+    assert.equal(getAnswerTextarea().value, AUXILIARY_SPACE_ANSWER);
+
+    await ReactRuntime.act(async () => {
+      triggerParentRerender();
+    });
+    assert.equal(
+      getAnswerTextarea().value,
+      AUXILIARY_SPACE_ANSWER,
+      "Pasted Markdown must not be overwritten on parent re-render",
+    );
+
+    // 4. Click Update Question -> close -> reopen -> verify updated Markdown is loaded
+    await ReactRuntime.act(async () => {
+      triggerReactProp(getSaveButton(), "onClick");
+    });
+    assert.equal(savedAnswer, AUXILIARY_SPACE_ANSWER);
+
+    await ReactRuntime.act(async () => {
+      closeAndReopenWithSaved();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    assert.equal(
+      getAnswerTextarea().value,
+      AUXILIARY_SPACE_ANSWER,
+      "Reopened modal must display the newly saved Markdown answer",
+    );
+
+    await ReactRuntime.act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      root.unmount();
+    });
+  } finally {
+    (globalThis as Record<string, unknown>).window = prevWindow;
+    (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+  }
 });
