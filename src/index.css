@@ -514,6 +514,84 @@
     color: inherit;
   }
 
+  /* Isolate embedded Neural Interview UI chrome from Markdown prose heading/paragraph margins */
+  .brain-prose .neural-interview-ui > div > header h2,
+  .brain-prose .neural-interview-ui > div > header p,
+  .brain-prose .neural-interview-ui .neural-interview-chrome {
+    margin-top: 0;
+    margin-bottom: 0;
+    opacity: 1;
+  }
+
+  .brain-prose .neural-interview-ui > div > header h2 {
+    font-size: 1.375rem;
+    line-height: 1.25;
+  }
+
+  /* Consistent Markdown typography inside Neural Interview (in-note, Study mode, Active Recall, Mock Interview) */
+  .neural-interview-markdown > * + * {
+    margin-top: 1rem;
+  }
+
+  .neural-interview-markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .neural-interview-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .neural-interview-markdown p {
+    opacity: 1;
+  }
+
+  .neural-interview-markdown ul,
+  .neural-interview-markdown ol {
+    padding-left: 1.25rem;
+  }
+
+  .neural-interview-markdown ul {
+    list-style: disc;
+  }
+
+  .neural-interview-markdown ol {
+    list-style: decimal;
+  }
+
+  .neural-interview-markdown li + li {
+    margin-top: 0.35rem;
+  }
+
+  .neural-interview-markdown li::marker {
+    color: rgb(var(--color-accent));
+  }
+
+  .neural-interview-markdown strong {
+    @apply text-ink;
+    font-weight: 600;
+  }
+
+  .neural-interview-markdown :not(pre) > code {
+    @apply font-mono;
+    font-size: 0.85em;
+    padding: 0.15em 0.4em;
+    border-radius: 6px;
+    background: rgb(var(--color-accent) / 0.1);
+    color: rgb(var(--color-accent));
+  }
+
+  .neural-interview-markdown a {
+    color: rgb(var(--color-accent));
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--color-accent) / 0.35);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 200ms ease;
+  }
+
+  .neural-interview-markdown a:hover {
+    text-decoration-color: rgb(var(--color-accent));
+  }
+
   .brain-prose p {
     @apply text-ink;
     opacity: 0.92;

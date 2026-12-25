@@ -13,6 +13,7 @@ function SafeMarkdownLink({ href, children }: { href: string; children: ReactNod
       href={safeHref}
       target={isExternal ? '_blank' : undefined}
       rel={isExternal ? 'noopener noreferrer' : undefined}
+      className="text-accent underline decoration-accent/35 underline-offset-[3px] transition-colors hover:decoration-accent"
     >
       {children}
     </a>
@@ -60,7 +61,10 @@ export function renderInline(text: string): ReactNode[] {
     const codeMatch = remaining.match(/^`([^`]+)`/);
     if (codeMatch) {
       parts.push(
-        <code key={keyIndex++} className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm text-ink">
+        <code
+          key={keyIndex++}
+          className="rounded-[6px] bg-accent/10 px-[0.4em] py-[0.15em] font-mono text-[0.85em] text-accent"
+        >
           {decodeHtmlEntities(codeMatch[1])}
         </code>
       );
@@ -72,7 +76,10 @@ export function renderInline(text: string): ReactNode[] {
     const htmlCodeMatch = remaining.match(/^<code\b[^>]*>([\s\S]*?)<\/code>/);
     if (htmlCodeMatch) {
       parts.push(
-        <code key={keyIndex++} className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm text-ink">
+        <code
+          key={keyIndex++}
+          className="rounded-[6px] bg-accent/10 px-[0.4em] py-[0.15em] font-mono text-[0.85em] text-accent"
+        >
           {decodeHtmlEntities(htmlCodeMatch[1])}
         </code>
       );
