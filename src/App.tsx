@@ -21,6 +21,7 @@ import {
   DashboardRouteFallback,
   FavoritesRouteFallback,
   NeuralGoalsRouteFallback,
+  NeuralInterviewRouteFallback,
   RecentRouteFallback,
   SettingsRouteFallback,
 } from "@/components/skeletons/RouteFallbacks";
@@ -49,6 +50,9 @@ const NeuralGoalDetailPage = lazy(() =>
 );
 const NeuralGoalEditPage = lazy(() =>
   import("@/pages/NeuralGoalEditPage").then((m) => ({ default: m.NeuralGoalEditPage })),
+);
+const NeuralInterviewPage = lazy(() =>
+  import("@/pages/NeuralInterviewPage").then((m) => ({ default: m.NeuralInterviewPage })),
 );
 const CategoryDetailPage = lazy(() =>
   import("@/pages/CategoryDetailPage").then((m) => ({
@@ -136,6 +140,14 @@ function TransitionRoutes() {
           element={
             <Suspense fallback={<NeuralGoalsRouteFallback />}>
               <NeuralGoalsPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/neural-interview"
+          element={
+            <Suspense fallback={<NeuralInterviewRouteFallback />}>
+              <NeuralInterviewPage />
             </Suspense>
           }
         />

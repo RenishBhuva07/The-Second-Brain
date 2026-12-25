@@ -9,6 +9,7 @@ import { NeuralHorizonArtwork } from '@/components/neuralGoals/NeuralHorizonArtw
 import { NeuralEchoArtwork } from '@/components/recent/NeuralEchoArtwork';
 import { NeuralControlArtwork } from '@/components/settings/NeuralControlArtwork';
 import { NeuralAtlasArtwork } from '@/components/categories/NeuralAtlasArtwork';
+import { NeuralEloquenceArtwork } from '@/components/neuralInterview/NeuralEloquenceArtwork';
 
 export const PAGE_BACKGROUND_SLOT_ID = 'dashboard-background-slot';
 
@@ -20,7 +21,8 @@ export type PageWatermarkVariant =
   | 'goals'
   | 'recent'
   | 'settings'
-  | 'atlas';
+  | 'atlas'
+  | 'eloquence';
 
 interface PageWatermarkBackgroundProps {
   variant: PageWatermarkVariant;
@@ -70,7 +72,9 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
                 ? 'neural-echo-background'
                 : variant === 'settings'
                   ? 'neural-control-background'
-                  : 'neural-atlas-background');
+                  : variant === 'eloquence'
+                    ? 'neural-eloquence-background'
+                    : 'neural-atlas-background');
 
   const atmosphereBackground =
     variant === 'bookmarks'
@@ -117,6 +121,8 @@ export const PageWatermarkBackground = memo(function PageWatermarkBackground({
           <NeuralEchoArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         ) : variant === 'settings' ? (
           <NeuralControlArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
+        ) : variant === 'eloquence' ? (
+          <NeuralEloquenceArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         ) : (
           <NeuralAtlasArtwork className="absolute top-[-2%] right-[-10%] h-auto w-[124%] max-w-none aspect-[860/770] sm:top-[-4%] sm:right-[-24px] sm:h-[90%] sm:w-auto lg:top-[-3%] lg:right-[-18px] lg:h-[98%]" />
         )}

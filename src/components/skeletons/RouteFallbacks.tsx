@@ -274,3 +274,72 @@ export function SettingsRouteFallback() {
     </div>
   );
 }
+
+/**
+ * Suspense fallback for NeuralInterviewPage.
+ * Preserves max-w-6xl layout, 3 summary metric cards, mode tabs, and topic cards.
+ */
+export function NeuralInterviewRouteFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label="Loading Neural Interview"
+      className="mx-auto max-w-6xl pb-20"
+    >
+      <span className="sr-only">Loading Neural Interview</span>
+
+      <div aria-hidden="true" className="mb-8 space-y-2.5">
+        <Skeleton className="h-9 w-64 max-w-full rounded-lg" />
+        <Skeleton className="h-4 w-72 max-w-full rounded-md" />
+      </div>
+
+      <div aria-hidden="true" className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+        {[0, 1, 2].map((idx) => (
+          <div
+            key={idx}
+            className="rounded-2xl border border-line bg-surface p-5 shadow-soft"
+          >
+            <Skeleton className="h-4 w-4 rounded-md" />
+            <Skeleton className="mt-3 h-8 w-16 rounded-md" />
+            <Skeleton className="mt-2 h-3.5 w-24 rounded-md" />
+          </div>
+        ))}
+      </div>
+
+      <div aria-hidden="true" className="mt-6 grid grid-cols-3 gap-2.5">
+        <Skeleton className="h-12 rounded-xl" />
+        <Skeleton className="h-12 rounded-xl" />
+        <Skeleton className="h-12 rounded-xl" />
+      </div>
+
+      <div aria-hidden="true" className="mt-6 space-y-3">
+        <Skeleton className="h-11 w-full rounded-xl" />
+        <div className="flex flex-wrap gap-2.5">
+          <Skeleton className="h-9 w-36 rounded-xl" />
+          <Skeleton className="h-9 w-36 rounded-xl" />
+          <Skeleton className="h-9 w-36 rounded-xl" />
+        </div>
+      </div>
+
+      <div aria-hidden="true" className="mt-6 space-y-3">
+        {[0, 1, 2].map((idx) => (
+          <div
+            key={idx}
+            className="flex items-center justify-between rounded-2xl border border-line bg-surface p-4 shadow-soft"
+          >
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-10 w-10 rounded-xl" />
+              <div className="space-y-1.5">
+                <Skeleton className="h-4 w-40 rounded-md" />
+                <Skeleton className="h-3.5 w-28 rounded-md" />
+              </div>
+            </div>
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
