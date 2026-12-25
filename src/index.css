@@ -137,11 +137,16 @@
   --ncd-atlas-secondary: rgb(128 103 245);
   --ncd-atlas-tertiary: rgb(148 163 196);
   --ncd-atlas-opacity: 0.24;
-  /* Neural Identity Panel (Classic Light) */
-  --ncd-identity-bg: linear-gradient(155deg, rgb(255 255 255) 0%, rgb(245 242 255) 100%);
-  --ncd-identity-rim: linear-gradient(145deg, rgb(184 168 255 / 0.55), rgb(218 210 245 / 0.70) 55%, rgb(128 103 245 / 0.35));
-  --ncd-identity-shadow: 0 4px 14px -8px rgb(52 42 102 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.9);
-  --ncd-identity-arc: rgb(128 103 245);
+  /* Neural Identity Panel — Neural Infinity (Classic Light) */
+  --ncd-identity-bg: radial-gradient(circle at 84% 28%, rgb(174 156 255 / 0.28) 0%, transparent 56%), linear-gradient(135deg, rgb(138 114 252) 0%, rgb(104 80 224) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(236 228 255 / 0.62), rgb(184 168 255 / 0.28) 55%, rgb(255 255 255 / 0.36));
+  --ncd-identity-shadow: 0 8px 22px -8px rgb(92 68 214 / 0.52), inset 0 1px 0 rgb(255 255 255 / 0.34);
+  --ncd-identity-arc: rgb(255 255 255);
+  --ncd-infinity-organic: rgb(255 252 245);
+  --ncd-infinity-digital: rgb(232 242 255);
+  --ncd-infinity-accent: rgb(214 203 255);
+  --ncd-infinity-glow: rgb(255 255 255);
+  --ncd-infinity-opacity: 0.44;
   /* Neural Pursuit editorial footer tokens (Classic Light) */
   --np-quote-ink: rgb(122 120 144);
   --np-quote-gradient: linear-gradient(180deg, rgb(108 105 132) 0%, rgb(122 120 144) 52%, rgb(136 133 160) 100%);
@@ -251,11 +256,16 @@
   --ncd-atlas-secondary: rgb(161 138 255);
   --ncd-atlas-tertiary: rgb(116 128 158);
   --ncd-atlas-opacity: 0.20;
-  /* Neural Identity Panel (Classic Dark) */
-  --ncd-identity-bg: linear-gradient(155deg, rgb(35 32 54) 0%, rgb(25 23 40) 100%);
-  --ncd-identity-rim: linear-gradient(145deg, rgb(161 138 255 / 0.36), rgb(62 56 92 / 0.55) 55%, rgb(161 138 255 / 0.24));
-  --ncd-identity-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --ncd-identity-arc: rgb(161 138 255);
+  /* Neural Identity Panel — Neural Infinity (Classic Dark) */
+  --ncd-identity-bg: radial-gradient(circle at 84% 28%, rgb(182 162 255 / 0.22) 0%, transparent 56%), linear-gradient(135deg, rgb(148 124 255) 0%, rgb(108 82 224) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(228 218 255 / 0.48), rgb(161 138 255 / 0.22) 55%, rgb(214 203 255 / 0.32));
+  --ncd-identity-shadow: 0 8px 24px -8px rgb(120 96 245 / 0.52), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --ncd-identity-arc: rgb(255 255 255);
+  --ncd-infinity-organic: rgb(255 252 245);
+  --ncd-infinity-digital: rgb(224 236 255);
+  --ncd-infinity-accent: rgb(214 203 255);
+  --ncd-infinity-glow: rgb(255 255 255);
+  --ncd-infinity-opacity: 0.42;
   /* Neural Pursuit editorial footer tokens (Classic Dark) */
   --np-quote-ink: rgb(126 123 152);
   --np-quote-gradient: linear-gradient(180deg, rgb(110 107 138) 0%, rgb(126 123 152) 52%, rgb(148 144 176) 100%);
@@ -366,11 +376,16 @@
   --ncd-atlas-secondary: rgb(228 0 43);
   --ncd-atlas-tertiary: rgb(142 174 198);
   --ncd-atlas-opacity: 0.24;
-  /* Neural Identity Panel (Arctic Light) */
-  --ncd-identity-bg: linear-gradient(155deg, rgb(255 255 255) 0%, rgb(240 245 249) 100%);
-  --ncd-identity-rim: linear-gradient(145deg, rgb(156 198 224 / 0.65), rgb(214 222 229 / 0.85) 55%, rgb(228 0 43 / 0.25));
-  --ncd-identity-shadow: 0 4px 14px -8px rgb(28 35 44 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.92);
-  --ncd-identity-arc: rgb(228 0 43);
+  /* Neural Identity Panel — Neural Infinity (Arctic Light) */
+  --ncd-identity-bg: radial-gradient(circle at 84% 28%, rgb(255 120 140 / 0.22) 0%, transparent 54%), linear-gradient(135deg, rgb(238 20 60) 0%, rgb(192 8 42) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(255 214 222 / 0.52), rgb(255 156 172 / 0.22) 55%, rgb(255 255 255 / 0.34));
+  --ncd-identity-shadow: 0 8px 22px -8px rgb(228 0 43 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.32);
+  --ncd-identity-arc: rgb(255 255 255);
+  --ncd-infinity-organic: rgb(255 252 246);
+  --ncd-infinity-digital: rgb(220 238 255);
+  --ncd-infinity-accent: rgb(255 186 198);
+  --ncd-infinity-glow: rgb(255 255 255);
+  --ncd-infinity-opacity: 0.44;
   /* Neural Pursuit editorial footer tokens (Arctic Light) */
   --np-quote-ink: rgb(112 125 139);
   --np-quote-gradient: linear-gradient(180deg, rgb(98 112 126) 0%, rgb(112 125 139) 52%, rgb(126 140 155) 100%);
@@ -480,11 +495,16 @@
   --ncd-atlas-secondary: rgb(244 63 88);
   --ncd-atlas-tertiary: rgb(104 128 152);
   --ncd-atlas-opacity: 0.20;
-  /* Neural Identity Panel (Arctic Dark) */
-  --ncd-identity-bg: linear-gradient(155deg, rgb(30 40 52) 0%, rgb(21 28 38) 100%);
-  --ncd-identity-rim: linear-gradient(145deg, rgb(156 198 224 / 0.34), rgb(54 70 88 / 0.55) 55%, rgb(244 63 88 / 0.28));
-  --ncd-identity-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --ncd-identity-arc: rgb(244 63 88);
+  /* Neural Identity Panel — Neural Infinity (Arctic Dark) */
+  --ncd-identity-bg: radial-gradient(circle at 84% 28%, rgb(255 128 148 / 0.20) 0%, transparent 54%), linear-gradient(135deg, rgb(244 63 88) 0%, rgb(198 26 58) 100%);
+  --ncd-identity-rim: linear-gradient(145deg, rgb(255 208 216 / 0.46), rgb(244 63 88 / 0.22) 55%, rgb(255 186 198 / 0.30));
+  --ncd-identity-shadow: 0 8px 24px -8px rgb(244 63 88 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --ncd-identity-arc: rgb(255 255 255);
+  --ncd-infinity-organic: rgb(255 252 246);
+  --ncd-infinity-digital: rgb(214 236 255);
+  --ncd-infinity-accent: rgb(255 186 198);
+  --ncd-infinity-glow: rgb(255 255 255);
+  --ncd-infinity-opacity: 0.42;
   /* Neural Pursuit editorial footer tokens (Arctic Dark) */
   --np-quote-ink: rgb(118 134 149);
   --np-quote-gradient: linear-gradient(180deg, rgb(104 120 136) 0%, rgb(118 134 149) 52%, rgb(142 158 174) 100%);
@@ -1326,6 +1346,30 @@
   animation: ncd-tooltip-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Neural Infinity branding artwork opacity & subtle logo-edge feather */
+.ncd-infinity-img {
+  opacity: var(--ncd-infinity-opacity);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 100%);
+}
+
+/* Restrained glass specular shine sweep on branding card hover */
+.ncd-brand-sheen {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgb(255 255 255 / 0.16) 48%,
+    transparent 74%
+  );
+  transform: translateX(-110%);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ncd-brand-card:hover .ncd-brand-sheen,
+.ncd-brand-card:focus-within .ncd-brand-sheen {
+  transform: translateX(110%);
+}
+
 .ncd-identity-text,
 .ncd-search-text,
 .ncd-search-kbd,
@@ -1440,6 +1484,10 @@
   .ncd-section-label,
   .ncd-tooltip-enter {
     animation: none;
+  }
+
+  .ncd-brand-sheen {
+    transition: none;
   }
 }
 

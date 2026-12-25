@@ -20,12 +20,16 @@ test('NeuralIdentityPanel preserves original logo dimensions, ReagaVintage typog
   );
   assert.match(
     identity,
-    /<span className="font-brand text-xl font-semibold tracking-wide text-ink whitespace-nowrap">\s*The Second Brain\s*<\/span>/
+    /<span className="font-brand text-xl font-semibold tracking-wide text-white whitespace-nowrap[^"]*">\s*The Second Brain\s*<\/span>/
   );
   assert.match(
     identity,
-    /<span className="mt-1 text-\[11px\] text-muted whitespace-nowrap">\s*Your Knowledge\. Your Rules\.\s*<\/span>/
+    /<span className="mt-1 text-\[11px\] text-white\/8[05] whitespace-nowrap[^"]*">\s*Your Knowledge\. Your Rules\.\s*<\/span>/
   );
+  assert.match(identity, /var\(--ncd-panel-rim\)/);
+  assert.match(identity, /var\(--ncd-panel-bg\)/);
+  assert.match(identity, /var\(--ncd-energy-border\)/);
+  assert.match(identity, /<NeuralInfinityArtwork \/>/);
   assert.match(identity, /aria-hidden="true"/);
   assert.match(identity, /pointer-events-none/);
 });
@@ -219,4 +223,25 @@ test('NeuralKnowledgePanel, NeuralAtlasArtwork, and CategoryIdentityWatermark me
     const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
     assert.equal(count, 4, `Expected ${token} in all 4 themes`);
   }
+});
+
+test('NeuralInfinityArtwork is accessible, non-interactive, and defined across all 4 themes', () => {
+  const css = readSrc('index.css');
+  const infinity = readSrc('components/layout/sidebar/NeuralInfinityArtwork.tsx');
+  assert.match(infinity, /neural-infinity\.png/);
+  assert.match(infinity, /alt=""/);
+  assert.match(infinity, /aria-hidden="true"/);
+  assert.match(infinity, /pointer-events-none/);
+  assert.doesNotMatch(infinity, /animate-/);
+  for (const token of [
+    '--ncd-infinity-organic:',
+    '--ncd-infinity-digital:',
+    '--ncd-infinity-accent:',
+    '--ncd-infinity-glow:',
+    '--ncd-infinity-opacity:',
+  ]) {
+    const count = css.match(new RegExp(token, 'g'))?.length ?? 0;
+    assert.equal(count, 4, `Expected ${token} in all 4 themes`);
+  }
+  assert.match(css, /\.ncd-infinity-img/);
 });
