@@ -7,6 +7,10 @@ import {
   formatNeuralTabsMarkdown,
   scanNeuralTabsFromLines,
 } from './neuralTabs.ts';
+import {
+  formatNeuralInterviewMarkdown,
+  normalizeInterviewQuestions,
+} from './neuralInterview.ts';
 import type { TopicMeta } from '../types/content.ts';
 import type {
   ContentBlock,
@@ -25,6 +29,7 @@ import type {
   NoteLinkBlock,
   NeuralTabItem,
   NeuralTabsBlock,
+  NeuralInterviewBlock,
   CustomBlock,
   StructuredDocument,
   CalloutVariant,
@@ -290,6 +295,19 @@ export function convertMdxToStructuredNote(source: string, filePath?: string): N
             collectStats(item.contentBlocks);
           }
         }
+      } else if (block.type === 'neuralInterview' && Array.isArray(block.questions)) {
+        for (const q of block.questions) {
+          if (q.question) plainTextParts.push(q.question);
+          if (q.answer) plainTextParts.push(q.answer);
+          if (q.explanation) plainTextParts.push(q.explanation);
+          if (q.codeExample?.code) codeExamples++;
+          if (Array.isArray(q.followUps)) {
+            for (const fu of q.followUps) {
+              if (fu.question) plainTextParts.push(fu.question);
+              if (fu.answer) plainTextParts.push(fu.answer);
+            }
+          }
+        }
       }
     }
   }
@@ -446,6 +464,11 @@ export function structuredBlocksToMarkdown(blocks: ContentBlock[]): string {
           }))
         );
         parts.push(formatted);
+        break;
+      }
+      case 'neuralInterview': {
+        const ib = block as NeuralInterviewBlock;
+        parts.push(formatNeuralInterviewMarkdown(ib.questions || [], ib.id));
         break;
       }
       case 'custom': {
@@ -992,6 +1015,20 @@ function convertJsxComponent(
         steps: Array.isArray(props.steps) ? (props.steps as StepGuideBlock['steps']) : [],
       };
       return stepGuideBlock;
+    }
+
+    case 'NeuralInterview': {
+      const questions = normalizeInterviewQuestions(props.questions);
+      const id =
+        typeof props.id === 'string' && props.id.trim().length > 0
+          ? props.id.trim()
+          : undefined;
+      const interviewBlock: NeuralInterviewBlock = {
+        type: 'neuralInterview',
+        ...(id ? { id } : {}),
+        questions,
+      };
+      return interviewBlock;
     }
 
     default: {

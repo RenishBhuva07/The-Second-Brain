@@ -139,6 +139,7 @@ export function buildContentTocFromBlocks(
   if (!Array.isArray(blocks) || blocks.length === 0) return [];
   const items: TocItem[] = [];
   let tabGroupCounter = 0;
+  let interviewCounter = 0;
 
   for (const block of blocks) {
     if (block.type === 'heading') {
@@ -148,6 +149,24 @@ export function buildContentTocFromBlocks(
           id: block.id,
           text: block.text,
           level,
+        });
+      }
+    } else if (block.type === 'neuralInterview') {
+      if (Array.isArray(block.questions) && block.questions.length > 0) {
+        interviewCounter++;
+        const anchorId =
+          block.id && block.id.trim()
+            ? block.id.trim()
+            : interviewCounter === 1
+              ? 'neural-interview'
+              : `neural-interview-${interviewCounter}`;
+        items.push({
+          id: anchorId,
+          text:
+            interviewCounter === 1
+              ? 'Neural Interview'
+              : `Neural Interview (${interviewCounter})`,
+          level: 2,
         });
       }
     } else if (block.type === 'neuralTabs' && Array.isArray(block.items)) {

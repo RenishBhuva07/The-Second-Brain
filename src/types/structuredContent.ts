@@ -247,6 +247,35 @@ export interface NeuralChallengesBlock {
   practiceProblems: NeuralChallenge[];
 }
 
+export type InterviewDifficulty = 'basic' | 'intermediate' | 'advanced';
+
+export interface NeuralInterviewFollowUp {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface NeuralInterviewCodeExample {
+  language: string;
+  code: string;
+}
+
+export interface NeuralInterviewQuestion {
+  id: string;
+  question: string;
+  answer: string;
+  difficulty?: InterviewDifficulty;
+  explanation?: string;
+  codeExample?: NeuralInterviewCodeExample;
+  followUps?: NeuralInterviewFollowUp[];
+}
+
+export interface NeuralInterviewBlock {
+  type: 'neuralInterview';
+  id?: string;
+  questions: NeuralInterviewQuestion[];
+}
+
 export interface CustomBlock {
   type: 'custom';
   componentName: string;
@@ -287,6 +316,7 @@ export type ContentBlock =
   | ImageBlock
   | NoteLinkBlock
   | NeuralChallengesBlock
+  | NeuralInterviewBlock
   | CustomBlock
   | RawFallbackBlock;
 

@@ -129,9 +129,13 @@ export function parsePropValue(raw: string): unknown {
   // Array or Object literal
   if ((val.startsWith('[') && val.endsWith(']')) || (val.startsWith('{') && val.endsWith('}'))) {
     try {
-      return JSON.parse(jsToJson(val));
+      return JSON.parse(val);
     } catch {
-      return val;
+      try {
+        return JSON.parse(jsToJson(val));
+      } catch {
+        return val;
+      }
     }
   }
 
