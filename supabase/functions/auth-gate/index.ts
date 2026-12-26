@@ -24,6 +24,7 @@ import {
   parseAuthenticatorData,
   isoBase64URL,
 } from 'npm:@simplewebauthn/server@13.1.1/helpers';
+import { logEdgeDiagnostic } from './diagnosticLogger.ts';
 import {
   buildTrustedWebAuthnAllowlist,
   isLocalSupabaseEnvironment,
@@ -102,7 +103,7 @@ Deno.serve(async (req: Request) => {
     });
 
     if (!supabaseUrl || !serviceRoleKey || !anonKey) {
-      console.error('[auth-gate] Missing critical environment variables');
+      logEdgeDiagnostic('error', 'auth-gate', 'auth.config.missing_env');
       return createErrorResponse('Server authentication configuration error', 500);
     }
 
@@ -223,7 +224,7 @@ Deno.serve(async (req: Request) => {
       });
 
       if (linkErr || !linkData?.properties?.hashed_token) {
-        console.error('[auth-gate] Failed to generate magiclink token');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.magiclink.failed', undefined, linkErr);
         throw new Error('Failed to generate secure authentication link');
       }
 
@@ -234,7 +235,7 @@ Deno.serve(async (req: Request) => {
       });
 
       if (verifyErr || !sessionData?.session) {
-        console.error('[auth-gate] Failed to mint session from token hash');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.session.mint_failed', undefined, verifyErr);
         throw new Error('Failed to establish authenticated session');
       }
 
@@ -252,11 +253,11 @@ Deno.serve(async (req: Request) => {
           // Opportunistically prune only orphaned/expired sessions no longer valid in auth.sessions
           const { error: cleanupErr } = await supabaseAdmin.rpc('cleanup_orphaned_owner_sessions');
           if (cleanupErr) {
-            console.warn('[auth-gate] Notice: orphaned session cleanup failed:', cleanupErr.message);
+            logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.orphan_cleanup_failed', undefined, cleanupErr);
           }
         }
       } catch (authSessErr) {
-        console.warn('[auth-gate] Notice: failed to register authorized session:', authSessErr);
+        logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.register_failed', undefined, authSessErr);
       }
 
       return {
@@ -374,7 +375,7 @@ Deno.serve(async (req: Request) => {
         .eq('user_id', ownerUserId);
 
       if (recoveryErr) {
-        console.error('[auth-gate] Failed to set recovery state');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.recovery.state_failed', undefined, recoveryErr);
         return createErrorResponse('Failed to initiate recovery', 500);
       }
 
@@ -398,7 +399,7 @@ Deno.serve(async (req: Request) => {
       // 1. Atomically reserve attempt and enforce lockout
       const { data: reservation, error: rpcErr } = await supabaseAdmin.rpc('reserve_pin_attempt');
       if (rpcErr || !reservation) {
-        console.error('[auth-gate] reserve_pin_attempt RPC failed');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.pin.reserve_attempt_failed', undefined, rpcErr);
         return createErrorResponse('Failed to process PIN attempt', 500);
       }
 
@@ -496,7 +497,7 @@ Deno.serve(async (req: Request) => {
             }
           }
         } catch {
-          console.warn('[auth-gate] Failed to parse JWT payload for iat verification');
+          logEdgeDiagnostic('warn', 'auth-gate', 'auth.jwt.iat_parse_failed');
         }
 
         callerJwt = authResult.jwt;
@@ -527,7 +528,7 @@ Deno.serve(async (req: Request) => {
         .eq('user_id', ownerUserId);
 
       if (updateErr) {
-        console.error('[auth-gate] Failed to persist PIN configuration');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.pin.persist_failed', undefined, updateErr);
         return createErrorResponse('Failed to persist PIN configuration', 500);
       }
 
@@ -536,7 +537,7 @@ Deno.serve(async (req: Request) => {
         try {
           await supabaseAdmin.auth.admin.signOut(callerJwt, 'others');
         } catch (revokeErr) {
-          console.warn('[auth-gate] Notice: session signout others:', revokeErr);
+          logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.revoke_others_failed', { scope: 'others' }, revokeErr);
         }
       }
 
@@ -899,7 +900,7 @@ Deno.serve(async (req: Request) => {
         .eq('credential_id', credentialId);
 
       if (delErr) {
-        console.error('[auth-gate] Failed to delete passkey');
+        logEdgeDiagnostic('error', 'auth-gate', 'auth.passkey.delete_failed', undefined, delErr);
         return createErrorResponse('Failed to remove passkey', 500);
       }
 
@@ -924,7 +925,7 @@ Deno.serve(async (req: Request) => {
       try {
         await supabaseAdmin.auth.admin.signOut(jwt, scope);
       } catch (err) {
-        console.warn('[auth-gate] Session signout notice:', err);
+        logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.signout_notice', { scope }, err);
       }
 
       // Clean up owner_authorized_sessions according to revocation scope
@@ -942,7 +943,7 @@ Deno.serve(async (req: Request) => {
           }
         }
       } catch (authSessErr) {
-        console.warn('[auth-gate] Session table cleanup notice:', authSessErr);
+        logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.cleanup_notice', { scope }, authSessErr);
       }
 
       return createJsonResponse({ success: true, message: 'Session revoked successfully' });
@@ -1009,7 +1010,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: config, error: cfgErr } = await supabaseAdmin
         .from('owner_security_config')
-        .select('pin_hash, recovery_in_progress, locked_until')
+        .select('pin_hash, recovery_in_progress')
         .eq('user_id', ownerUserId)
         .maybeSingle();
 
@@ -1034,14 +1035,6 @@ Deno.serve(async (req: Request) => {
           valid: false,
           status: 'recovery_required',
           code: 'RECOVERY_IN_PROGRESS',
-        });
-      }
-
-      if (config.locked_until && new Date(config.locked_until).getTime() > Date.now()) {
-        return createErrorResponse('Workspace is temporarily security-locked', 403, {
-          valid: false,
-          status: 'security_locked',
-          code: 'SECURITY_LOCKED',
         });
       }
 
@@ -1099,9 +1092,9 @@ Deno.serve(async (req: Request) => {
       : 'SERVER_ERROR';
 
     if (statusCode >= 500) {
-      console.error('[auth-gate] Unhandled exception:', message);
+      logEdgeDiagnostic('error', 'auth-gate', 'auth.request.unhandled_exception', { status_code: statusCode, error_category: code }, err);
     } else {
-      console.warn(`[auth-gate] Client authentication rejection (${statusCode}):`, message);
+      logEdgeDiagnostic('warn', 'auth-gate', 'auth.request.client_rejected', { status_code: statusCode, error_category: code });
     }
 
     return createErrorResponse(message, statusCode, { code });

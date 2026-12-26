@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { EyeOff, Trash2 } from 'lucide-react';
 import { useNotes } from '@/context/NotesContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { useUserData } from '@/context/UserDataContext';
 import { useRevision } from '@/context/RevisionContext';
 import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
@@ -51,7 +52,10 @@ export function DeleteNoteModal({
       }
       onClose();
     } catch (err) {
-      console.error('Failed to delete note:', err);
+      logDiagnostic('error', 'NOTE_DELETE_FAILED', 'Failed to delete note.', {
+        err,
+        meta: { resourceType: 'notes', operation: 'delete' },
+      });
       setErrorMessage(
         err instanceof Error ? err.message : 'An error occurred while deleting the note.'
       );

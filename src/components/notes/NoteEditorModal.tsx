@@ -31,6 +31,7 @@ import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
 import { useNotes } from '@/context/NotesContext';
 import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   NeuralDiffEditorSurface,
   NeuralDiffToolbar,
@@ -146,7 +147,11 @@ class PreviewErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error) {
-    console.warn('Note preview rendering error:', error);
+    logDiagnostic('warn', 'NOTE_PREVIEW_RENDER_FAILED', 'Note preview rendering encountered an error.', {
+      err: error,
+      meta: { resourceType: 'preview', operation: 'render', errorCategory: 'RENDER_ERROR' },
+      devOnly: true,
+    });
   }
 
   render() {
@@ -1109,7 +1114,10 @@ function NoteEditorModalContent({
         }
       }
     } catch (err) {
-      console.error('Failed to save note:', err);
+      logDiagnostic('error', 'NOTE_SAVE_FAILED', 'Failed to save note.', {
+        err,
+        meta: { resourceType: 'notes', operation: 'upsert' },
+      });
       setErrorMessage(
         err instanceof Error ? err.message : 'An error occurred while saving the note.'
       );

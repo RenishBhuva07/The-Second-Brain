@@ -12,6 +12,7 @@ import { normalizeSubcategory } from '../lib/classification.ts';
 import { categories } from '../data/categories.ts';
 import { BuiltinNoteRepository } from './BuiltinNoteRepository.ts';
 import type { INoteRepository } from './INoteRepository.ts';
+import { logDiagnostic } from '../lib/diagnosticLogger.ts';
 
 const categoryOrder = new Map(categories.map((category, index) => [category.slug, index]));
 
@@ -188,10 +189,10 @@ export class SupabaseNoteRepository implements INoteRepository {
         return [...mappedNotes];
       } catch (err) {
         this.lastError = err instanceof Error ? err : new Error(String(err));
-        console.warn(
-          'SupabaseNoteRepository: failed to fetch canonical notes from Supabase. Falling back to BuiltinNoteRepository.',
-          this.lastError.message
-        );
+        logDiagnostic('warn', 'CANONICAL_NOTES_FALLBACK', 'Failed to fetch canonical notes from Supabase; falling back to built-in notes.', {
+          err: this.lastError,
+          meta: { resourceType: 'notes', operation: 'fetch', fallbackUsed: true },
+        });
 
         // Fallback to local built-in notes without overwriting valid data
         const fallbackNotes = await this.fallbackRepo.getAllNotes();

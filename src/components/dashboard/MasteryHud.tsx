@@ -1,36 +1,90 @@
-import { Link } from 'react-router-dom';
-import { Brain, Flame, Library, Sparkles, TrendingUp } from 'lucide-react';
+import { Brain, Flame, Library, Sparkles } from 'lucide-react';
 import { MetricWatermark } from '@/components/ui/CardWatermark';
 import { useCategoryEvaluation } from '@/hooks/useCategoryEvaluation';
+import { formatLocalDateKey } from '@/lib/dateUtils';
+import {
+  computeNeuralStreak,
+  type NeuralStreakDay,
+  type NeuralStreakMetrics,
+} from '@/lib/neuralStreak';
 import type { LibraryReadingStats } from '@/lib/readingProgress';
 import type { RetentionMetrics } from '@/types/revision';
 
 interface MasteryHudProps {
   readingStats: LibraryReadingStats;
-  retentionMetrics: RetentionMetrics;
-  totalBookmarks: number;
-  totalRevisions: number;
+  retentionMetrics?: RetentionMetrics;
+  neuralStreak?: NeuralStreakMetrics;
+  isStreakLoading?: boolean;
+  totalBookmarks?: number;
+  totalRevisions?: number;
   isProgressLoading?: boolean;
   progressSyncError?: string | null;
   hasProgressFallback?: boolean;
   onRetryProgressSync?: () => void;
 }
 
+const WEEKDAY_FULL_NAMES = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const;
+
+function buildDayTooltip(day: NeuralStreakDay): string {
+  const weekday = WEEKDAY_FULL_NAMES[day.weekdayIndex] ?? day.shortLabel;
+  const formattedDate = formatLocalDateKey(day.date, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  if (day.isFuture) {
+    return `${weekday}, ${formattedDate} · Upcoming`;
+  }
+  if (day.isToday) {
+    return day.active
+      ? `${weekday}, ${formattedDate} · Active today`
+      : `${weekday}, ${formattedDate} · Today (not active yet)`;
+  }
+  return day.active
+    ? `${weekday}, ${formattedDate} · Active`
+    : `${weekday}, ${formattedDate} · No activity`;
+}
+
 export function MasteryHud({
   readingStats,
   retentionMetrics,
-  totalBookmarks,
-  totalRevisions,
+  neuralStreak: neuralStreakProp,
+  isStreakLoading = false,
   isProgressLoading = false,
   progressSyncError = null,
   hasProgressFallback = true,
   onRetryProgressSync,
 }: MasteryHudProps) {
   const { overallPercent, completedTopics, totalTopics } = readingStats;
-  const { streakDays } = retentionMetrics;
+  const neuralStreak =
+    neuralStreakProp ??
+    computeNeuralStreak({
+      revisions: {},
+      events: [],
+    });
+  const fallbackStreakDays = retentionMetrics?.streakDays ?? 0;
+  const displayStreak = neuralStreakProp
+    ? neuralStreak.currentStreak
+    : fallbackStreakDays;
+  const showPendingStreak =
+    isStreakLoading && displayStreak === 0 && neuralStreak.totalActiveDays === 0;
   const { global: globalEval, isLoading: isEvaluationLoading } = useCategoryEvaluation();
   const isBusy = isProgressLoading || isEvaluationLoading;
   const showUnavailableError = Boolean(!isBusy && progressSyncError && !hasProgressFallback);
+
+  const handleFocusLearningActivity = () => {
+    if (typeof document === 'undefined') return;
+    const target = document.getElementById('learning-activity-heading');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <section aria-label="Learning momentum and library stats" className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
@@ -149,34 +203,123 @@ export function MasteryHud({
         </div>
       </div>
 
-      {/* 4. Study Streak & Revisions */}
-      <Link
-        to="/bookmarks"
-        className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface p-3.5 shadow-soft transition-all hover:border-accent/40 hover:shadow-lift sm:p-5"
-      >
+      {/* 4. Neural Streak */}
+      <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface p-3.5 shadow-soft transition-all hover:border-amber-500/40 hover:shadow-lift sm:p-5">
         <MetricWatermark icon={Flame} colorClassName="text-amber-500" />
         <div className="relative z-10 flex h-full flex-col">
           <div className="flex min-h-[2rem] items-start justify-between gap-2 text-muted sm:min-h-0 sm:items-center">
-            <span className="text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted sm:text-xs sm:tracking-wider">Streak &amp; Saved</span>
-            <Flame
-              className={`h-4 w-4 shrink-0 transition-transform group-hover:scale-110 ${
-                streakDays > 0 ? 'text-amber-500' : 'text-muted'
+            <span className="text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted sm:text-xs sm:tracking-wider">
+              Neural Streak
+            </span>
+            <button
+              type="button"
+              onClick={handleFocusLearningActivity}
+              title="View Learning Activity calendar"
+              aria-label="Focus Learning Activity calendar"
+              className="rounded-md p-0.5 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Flame
+                className={`h-4 w-4 shrink-0 ${
+                  displayStreak > 0 || neuralStreak.activeToday ? 'text-amber-500' : 'text-muted'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <p className="text-2xl font-bold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums sm:text-3xl">
+                {showPendingStreak ? '—' : displayStreak}
+              </p>
+              <span className="whitespace-nowrap text-xs font-medium text-muted">
+                {displayStreak === 1 ? 'day' : 'days'} streak
+              </span>
+            </div>
+
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                showPendingStreak
+                  ? 'bg-surface-2 text-muted'
+                  : neuralStreak.status === 'active_today'
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : neuralStreak.status === 'continue_today'
+                      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                      : 'bg-surface-2 text-muted'
               }`}
-            />
-          </div>
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 sm:gap-2">
-            <p className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{streakDays}</p>
-            <span className="whitespace-nowrap text-xs font-medium text-muted">{streakDays === 1 ? 'day' : 'days'} streak</span>
-          </div>
-          <div className="mt-3 flex items-start gap-1.5 text-[11px] leading-snug text-muted sm:items-center sm:text-xs">
-            <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500 sm:mt-0" />
-            <span>
-              {totalRevisions} {totalRevisions === 1 ? 'revision' : 'revisions'} · {totalBookmarks} pinned
+            >
+              {showPendingStreak
+                ? 'Syncing…'
+                : neuralStreak.status === 'active_today'
+                  ? 'Active today'
+                  : neuralStreak.status === 'continue_today'
+                    ? 'Continue today'
+                    : 'Start today'}
             </span>
           </div>
-          <p className="mt-1 text-[11px] font-medium leading-snug text-accent group-hover:underline sm:text-xs">View bookmarks &rarr;</p>
+
+          {/* Current calendar week (Sunday -> Saturday) */}
+          <div
+            role="list"
+            aria-label="Current week learning activity"
+            className="mt-2.5 grid grid-cols-7 gap-0.5 sm:gap-1"
+          >
+            {neuralStreak.currentWeekDays.map((day) => {
+              const tooltip = buildDayTooltip(day);
+              const flameClassName = day.active
+                ? 'fill-amber-500 text-amber-600 dark:fill-amber-400 dark:text-amber-500'
+                : day.isToday
+                  ? 'fill-none text-amber-500 dark:text-amber-400'
+                  : day.isFuture
+                    ? 'fill-none text-muted/35'
+                    : 'fill-none text-muted/65';
+
+              return (
+                <div
+                  key={day.date}
+                  role="listitem"
+                  title={tooltip}
+                  aria-label={tooltip}
+                  className="flex min-w-0 flex-col items-center justify-center gap-0.5"
+                >
+                  <Flame
+                    aria-hidden="true"
+                    strokeWidth={2}
+                    className={`h-4 w-4 shrink-0 sm:h-[18px] sm:w-[18px] ${flameClassName}`}
+                  />
+                  <span
+                    className={`text-[10px] leading-none ${
+                      day.isToday
+                        ? 'font-bold text-amber-600 dark:text-amber-400'
+                        : day.isFuture
+                          ? 'font-medium text-muted/60'
+                          : 'font-medium text-muted'
+                    }`}
+                  >
+                    {day.shortLabel}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`h-0.5 w-3 rounded-full ${
+                      day.isToday ? 'bg-amber-500 dark:bg-amber-400' : 'bg-transparent'
+                    }`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-auto flex items-center justify-between gap-2 pt-2 text-[11px] leading-snug text-muted sm:text-xs">
+            <span>Personal best</span>
+            <span className="font-semibold text-ink tabular-nums">
+              {showPendingStreak
+                ? '—'
+                : `${neuralStreak.longestStreak} ${
+                    neuralStreak.longestStreak === 1 ? 'day' : 'days'
+                  }`}
+            </span>
+          </div>
         </div>
-      </Link>
+      </div>
     </section>
   );
 }

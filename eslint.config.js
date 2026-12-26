@@ -24,5 +24,15 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}', 'supabase/functions/**/*.ts'],
+    ignores: [
+      'src/lib/diagnosticLogger.ts',
+      'supabase/functions/auth-gate/diagnosticLogger.ts',
+    ],
+    rules: {
+      'no-console': 'error',
+    },
   }
 );

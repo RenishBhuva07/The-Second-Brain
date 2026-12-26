@@ -1130,7 +1130,25 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
           dueTodayCount: 1,
           overdueCount: 0,
           totalUniqueRevised: 5,
-          streakDays: 6,
+          streakDays: 11,
+        },
+        neuralStreak: {
+          currentStreak: 11,
+          longestStreak: 11,
+          activeToday: true,
+          status: "active_today",
+          totalActiveDays: 11,
+          lastActiveDate: "2026-12-25",
+          todayKey: "2026-12-25",
+          currentWeekDays: [
+            { date: "2026-12-21", weekdayIndex: 0, shortLabel: "Mo", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-22", weekdayIndex: 1, shortLabel: "Tu", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-23", weekdayIndex: 2, shortLabel: "We", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-24", weekdayIndex: 3, shortLabel: "Th", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-25", weekdayIndex: 4, shortLabel: "Fr", active: true, isToday: true, isFuture: false },
+            { date: "2026-12-26", weekdayIndex: 5, shortLabel: "Sa", active: false, isToday: false, isFuture: true },
+            { date: "2026-12-27", weekdayIndex: 6, shortLabel: "Su", active: false, isToday: false, isFuture: true },
+          ],
         },
         totalBookmarks: 8,
         totalRevisions: 19,
@@ -1138,17 +1156,27 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
     ),
   );
 
-  // Foreground metrics & navigation preserved
+  // Foreground metrics & Neural Streak preserved
   assert.ok(html.includes("Library Coverage"));
   assert.ok(html.includes("42%"));
   assert.ok(html.includes("11 of 27 notes completed"));
   assert.ok(html.includes("Library Learning"));
   assert.ok(html.includes("Schedule Adherence"));
   assert.ok(html.includes("N/A"));
-  assert.ok(html.includes("6"));
-  assert.ok(html.includes("19 revisions"));
-  assert.ok(html.includes("8 pinned"));
-  assert.ok(html.includes('href="/bookmarks"'));
+  assert.ok(html.includes("Neural Streak"));
+  assert.ok(html.includes("11"));
+  assert.ok(html.includes("days streak"));
+  assert.ok(html.includes("Active today"));
+  assert.ok(html.includes("Personal best"));
+  assert.ok(html.includes("11 days"));
+  for (const label of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
+    assert.ok(html.includes(label), `Missing weekday label ${label}`);
+  }
+  assert.ok(html.includes("fill-amber-500"));
+  assert.ok(html.includes("text-muted/35"));
+  assert.ok(!html.includes("19 revisions"));
+  assert.ok(!html.includes("8 pinned"));
+  assert.ok(!html.includes('href="/bookmarks"'));
 
   // Watermark accents & geometry
   assert.ok(
@@ -5186,4 +5214,123 @@ test("Component regression: NeuralInterviewModal preserves cleared and pasted Ma
     (globalThis as Record<string, unknown>).Element = prevElement;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
   }
+});
+
+test("Callout Multiline Acceptance Fixture: DynamicMarkdown and StructuredContentRenderer produce identical, valid markup", () => {
+  const fixture = `<Callout type="important" title="The Problem-Solving Mindset">
+
+Before implementing any sorting algorithm, ask yourself these five questions.
+
+1. What is the **fundamental idea** behind this algorithm?
+2. Which **element or position** am I processing?
+3. What portion of the array is **already organized**?
+4. What **operation** moves the array closer to being sorted?
+5. When should the algorithm **stop**?
+
+Once you understand these answers, you can reconstruct the implementation without memorizing every line of code.
+
+</Callout>`;
+
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: fixture }),
+  );
+  const blocks = parseMarkdownToStructuredBlocks(fixture);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, "callout");
+
+  const savedHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks }),
+  );
+
+  assert.equal(
+    (previewHtml.match(/role="note"/g) || []).length,
+    1,
+    "Must render exactly one Callout container",
+  );
+  assert.ok(!previewHtml.includes("&lt;/Callout&gt;") && !previewHtml.includes("</Callout>"), "Closing </Callout> must not appear as visible text");
+  assert.ok(previewHtml.includes("The Problem-Solving Mindset"));
+  assert.ok(previewHtml.includes("<p class=\"my-0 leading-relaxed text-inherit\">Before implementing any sorting algorithm"));
+  assert.ok(previewHtml.includes("<ol "));
+  assert.equal((previewHtml.match(/<li /g) || []).length, 5, "Must render 5 numbered list items");
+  assert.ok(previewHtml.includes("<strong class=\"font-semibold text-ink\">fundamental idea</strong>"));
+  assert.ok(previewHtml.includes("Once you understand these answers, you can reconstruct the implementation without memorizing every line of code."));
+
+  // Saved note rendering (StructuredContentRenderer) must match live preview (DynamicMarkdown)
+  assert.ok(savedHtml.includes(previewHtml), "Saved note Callout HTML must match live preview Callout HTML");
+});
+
+test("Callout Rich Markdown & <br />: supports <br />, nested lists, unordered lists, inline code, links, italic, strikethrough", () => {
+  const markdown = `<Callout type="tip" title="Rich Formatting">
+First paragraph with **bold**, *italic*, ~~strike~~, \`inlineCode\`, and [a link](https://example.com).
+
+Line A<br />Line B
+
+- Top bullet
+  1. Nested ordered one
+  2. Nested ordered two
+- Second bullet
+</Callout>`;
+
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: markdown }),
+  );
+  const blocks = parseMarkdownToStructuredBlocks(markdown);
+  const savedHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks }),
+  );
+
+  for (const [label, html] of [
+    ["preview", previewHtml],
+    ["saved", savedHtml],
+  ] as const) {
+    assert.equal((html.match(/role="note"/g) || []).length, 1, `${label}: <br /> must not split Callout into multiple containers`);
+    assert.ok(!html.includes("&lt;/Callout&gt;") && !html.includes("</Callout>"), `${label}: </Callout> must not appear as text`);
+    assert.ok(html.includes("<br/>") || html.includes("<br />"), `${label}: <br /> must render as a line break`);
+    assert.ok(html.includes("<strong"), `${label}: bold must render`);
+    assert.ok(html.includes("<em"), `${label}: italic must render`);
+    assert.ok(html.includes("<del"), `${label}: strikethrough must render`);
+    assert.ok(html.includes("<code"), `${label}: inline code must render`);
+    assert.ok(html.includes('href="https://example.com"'), `${label}: link must render`);
+    assert.ok(html.includes("<ul") && html.includes("<ol"), `${label}: nested ul/ol must render`);
+  }
+});
+
+test("Callout Live Editing & Variants: handles incomplete tags safely and preserves all variants and single-line callouts", () => {
+  const incomplete = `<Callout type="warning" title="Draft">\nStill typing without closing tag`;
+  const incompleteHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: incomplete }),
+  );
+  assert.ok(incompleteHtml.includes("Malformed component tag"), "Incomplete Callout during live typing should show malformed tag notice");
+
+  const variants = ["info", "success", "warning", "danger", "insight", "important", "remember", "tip", "note", "caution"] as const;
+  for (const variant of variants) {
+    const singleLine = `<Callout type="${variant}" title="T-${variant}">Single line \`code\` body.</Callout>`;
+    const html = renderToStaticMarkup(
+      React.createElement(DynamicMarkdown, { content: singleLine }),
+    );
+    assert.equal((html.match(/role="note"/g) || []).length, 1, `Variant ${variant} must render a Callout`);
+    assert.ok(html.includes(`T-${variant}`), `Variant ${variant} title must render`);
+    assert.ok(html.includes("Single line"), `Variant ${variant} body must render`);
+  }
+});
+
+test("Unrelated Components Compatibility: ChartBlock, FlowDiagram, ComparisonTable, and NeuralTabs still render in DynamicMarkdown", () => {
+  const doc = [
+    `<ChartBlock title="Throughput" type="bar" data={[{ label: "A", value: 10 }, { label: "B", value: 20 }]} />`,
+    `<FlowDiagram chart={"graph TD; A-->B;"} caption="Flow" />`,
+    `<ComparisonTable title="Compare" headers={["Feature", "X"]} rows={[{ label: "Speed", values: ["Fast"] }]} />`,
+    `<NeuralTabs>\n<TabItem label="Tab 1">\nTab body\n</TabItem>\n</NeuralTabs>`,
+  ].join("\n\n");
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      SettingsContext.Provider,
+      { value: { settings: DEFAULT_SETTINGS, resolvedTheme: "light", updateSettings: () => {} } },
+      React.createElement(DynamicMarkdown, { content: doc }),
+    ),
+  );
+  assert.ok(html.includes("Throughput"), "ChartBlock must render");
+  assert.ok(html.includes("Flow"), "FlowDiagram must render");
+  assert.ok(html.includes("Compare") && html.includes("Speed"), "ComparisonTable must render");
+  assert.ok(html.includes("Tab 1") && html.includes("Tab body"), "NeuralTabs must render");
 });

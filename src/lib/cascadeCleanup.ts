@@ -1,5 +1,6 @@
 import { readStorage, writeStorage } from './storage.ts';
 import { loadStoredFavorites, saveStoredFavorites } from './favorites.ts';
+import { logDiagnostic } from './diagnosticLogger.ts';
 
 export const USER_DATA_STORAGE_KEY = 'second-brain.user-data';
 export const READING_PROGRESS_STORAGE_KEY = 'second-brain.reading-progress';
@@ -40,7 +41,10 @@ export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
       result.removedFromFavorites = true;
     }
   } catch (err) {
-    console.error('Failed to clean up favorites for slug:', slug, err);
+    logDiagnostic('error', 'CASCADE_CLEANUP_FAVORITES_FAILED', 'Failed to clean up local favorites for deleted note.', {
+      err,
+      meta: { resourceType: 'favorites', operation: 'cleanup' },
+    });
   }
 
   // 2. Bookmarks & Recent views in User Data
@@ -64,7 +68,10 @@ export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
       writeStorage(USER_DATA_STORAGE_KEY, userData);
     }
   } catch (err) {
-    console.error('Failed to clean up user data for slug:', slug, err);
+    logDiagnostic('error', 'CASCADE_CLEANUP_USER_DATA_FAILED', 'Failed to clean up local bookmarks/recent views for deleted note.', {
+      err,
+      meta: { resourceType: 'bookmarks', operation: 'cleanup' },
+    });
   }
 
   // 3. Reading Progress
@@ -80,7 +87,10 @@ export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
       result.removedFromReadingProgress = true;
     }
   } catch (err) {
-    console.error('Failed to clean up reading progress for slug:', slug, err);
+    logDiagnostic('error', 'CASCADE_CLEANUP_PROGRESS_FAILED', 'Failed to clean up local reading progress for deleted note.', {
+      err,
+      meta: { resourceType: 'reading_progress', operation: 'cleanup' },
+    });
   }
 
   // 4. Revisions
@@ -93,7 +103,10 @@ export function cascadeCleanupNoteStorage(slug: string): CascadeCleanupResult {
       result.removedFromRevisions = true;
     }
   } catch (err) {
-    console.error('Failed to clean up revisions for slug:', slug, err);
+    logDiagnostic('error', 'CASCADE_CLEANUP_REVISIONS_FAILED', 'Failed to clean up local study revisions for deleted note.', {
+      err,
+      meta: { resourceType: 'study_reviews', operation: 'cleanup' },
+    });
   }
 
   return result;
@@ -133,7 +146,10 @@ export async function cascadeCleanupRemoteStorage(
       clearRemoteTopicStudyReviews(userId, slug),
     ]);
   } catch (err) {
-    console.warn('[cascadeCleanupRemoteStorage] Error performing remote cascade cleanup:', err);
+    logDiagnostic('warn', 'CASCADE_CLEANUP_REMOTE_FAILED', 'Remote cascade cleanup encountered an error.', {
+      err,
+      meta: { resourceType: 'notes', operation: 'cleanup' },
+    });
   }
 }
 

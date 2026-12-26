@@ -10,6 +10,7 @@ import {
 import { libraryTopics } from '../lib/contentRegistry.ts';
 import { updateSearchIndex } from '../lib/search.ts';
 import { cascadeCleanupNoteStorage, cascadeCleanupRemoteStorage } from '../lib/cascadeCleanup.ts';
+import { logDiagnostic } from '../lib/diagnosticLogger.ts';
 import {
   getDefaultNoteRepository,
   CompositeNoteRepository,
@@ -150,7 +151,10 @@ export function NotesProvider({
       if (getCurrentSyncSession().epoch !== epochAtStart) {
         return;
       }
-      console.error('Failed to load notes from repository:', err);
+      logDiagnostic('error', 'NOTES_LOAD_FAILED', 'Failed to load notes from repository.', {
+        err,
+        meta: { resourceType: 'notes', operation: 'fetch' },
+      });
       setHasAuthoritativeLoad(false);
       setHasDeletedNotesLoad(false);
       setLoadError(err instanceof Error ? err.message : 'Failed to load notes');

@@ -7,6 +7,12 @@ import {
   setRememberDevicePreference,
 } from '../src/lib/supabase/client.ts';
 import {
+  AUTH_STORAGE_MIGRATION_KEY,
+  classifyRefreshFailure,
+  evaluateIsAuthenticated,
+  isStorageRemovalFromMigration,
+} from '../src/lib/supabase/sessionLifecycle.ts';
+import {
   endSyncOperation,
   getSyncStatusDetails,
   getUnsynchronizedOpsCount,
@@ -700,4 +706,149 @@ test('11. Foreground heartbeat: activation, cleanup, background-tab exclusion, o
   });
   assert.equal(scheduled.length, 5);
   stop2();
+});
+
+function createSyntheticJwt(sessionId: string): string {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ sub: 'owner-1', session_id: sessionId })).toString('base64url');
+  return `${header}.${payload}.sig`;
+}
+
+test('12. Refresh failure classification distinguishes recoverable/concurrent errors from confirmed revocation', () => {
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' }),
+    'recoverable_unavailable'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthRetryableFetchError', status: 503, message: 'Service Unavailable' }),
+    'recoverable_unavailable'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthApiError', status: 429, code: 'over_request_rate_limit', message: 'Rate limit' }),
+    'recoverable_unavailable'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthRefreshDiscardedError', status: 409, message: 'Discarded' }),
+    'discarded_concurrent'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthSessionMissingError', status: 400, message: 'Auth session missing!' }),
+    'confirmed_revoked'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'AuthApiError', status: 400, code: 'refresh_token_not_found', message: 'Invalid Refresh Token' }),
+    'confirmed_revoked'
+  );
+  assert.equal(
+    classifyRefreshFailure({ name: 'Error', message: 'Unexpected opaque error' }),
+    'unknown_transient'
+  );
+});
+
+test('13. evaluateIsAuthenticated: never defaults has_pin to true for unverified tokens, preserves verified continuity', () => {
+  const sessionId = '11111111-1111-4111-8111-111111111111';
+  const session = {
+    user: { id: 'owner-1' },
+    access_token: createSyntheticJwt(sessionId),
+  } as Parameters<typeof evaluateIsAuthenticated>[0]['session'];
+
+  assert.equal(
+    evaluateIsAuthenticated({
+      session,
+      isDeviceLocked: false,
+      authLifecycleState: 'offline_unverified',
+      authStatus: null,
+      verifiedSecurityState: null,
+    }),
+    false
+  );
+
+  assert.equal(
+    evaluateIsAuthenticated({
+      session,
+      isDeviceLocked: false,
+      authLifecycleState: 'offline_unverified',
+      authStatus: null,
+      verifiedSecurityState: {
+        userId: 'owner-1',
+        sessionId: '22222222-2222-4222-8222-222222222222',
+        hasPin: true,
+        recoveryInProgress: false,
+        verifiedAt: Date.now(),
+      },
+    }),
+    false
+  );
+
+  assert.equal(
+    evaluateIsAuthenticated({
+      session,
+      isDeviceLocked: false,
+      authLifecycleState: 'offline_unverified',
+      authStatus: null,
+      verifiedSecurityState: {
+        userId: 'owner-1',
+        sessionId,
+        hasPin: true,
+        recoveryInProgress: false,
+        verifiedAt: Date.now(),
+      },
+    }),
+    true
+  );
+
+  assert.equal(
+    evaluateIsAuthenticated({
+      session,
+      isDeviceLocked: false,
+      authLifecycleState: 'authorized',
+      authStatus: { has_pin: true, recovery_in_progress: true },
+      verifiedSecurityState: {
+        userId: 'owner-1',
+        sessionId,
+        hasPin: true,
+        recoveryInProgress: false,
+        verifiedAt: Date.now(),
+      },
+    }),
+    false
+  );
+});
+
+test('14. Remember This Device storage migration is distinguished from actual cross-tab logout', () => {
+  const store = setupMockWindowStorage();
+
+  assert.equal(isStorageRemovalFromMigration(window.localStorage, 10_000), false);
+
+  store.set(AUTH_STORAGE_MIGRATION_KEY, '9500');
+  assert.equal(isStorageRemovalFromMigration(window.localStorage, 10_000), true);
+
+  assert.equal(isStorageRemovalFromMigration(window.localStorage, 20_000), false);
+});
+
+test('15. evaluateIsAuthenticated rejects null session_id matching when authStatus is unavailable', () => {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url');
+  const tokenWithoutSessionId = `${header}.${payload}.sig`;
+  const session = {
+    user: { id: 'owner-1' },
+    access_token: tokenWithoutSessionId,
+  } as Parameters<typeof evaluateIsAuthenticated>[0]['session'];
+
+  assert.equal(
+    evaluateIsAuthenticated({
+      session,
+      isDeviceLocked: false,
+      authLifecycleState: 'offline_unverified',
+      authStatus: null,
+      verifiedSecurityState: {
+        userId: 'owner-1',
+        sessionId: null,
+        hasPin: true,
+        recoveryInProgress: false,
+        verifiedAt: Date.now(),
+      },
+    }),
+    false
+  );
 });

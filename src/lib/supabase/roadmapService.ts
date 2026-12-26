@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './client.ts';
+import { logDiagnostic } from '../diagnosticLogger.ts';
 import {
   beginSyncOperation,
   endSyncOperation,
@@ -279,7 +280,10 @@ export async function fetchCachedCategoryRoadmap(
     const cached = await db.getCategoryRoadmap(userId, categoryId);
     return applyPendingOpsToRoadmap(cached, userId, categoryId);
   } catch (err) {
-    console.warn('[RoadmapService] Failed to read cached roadmap:', err);
+    logDiagnostic('warn', 'ROADMAP_CACHE_READ_FAILED', 'Failed to read cached category roadmap.', {
+      err,
+      meta: { resourceType: 'roadmap', operation: 'fetch' },
+    });
     return null;
   }
 }
@@ -331,7 +335,10 @@ export async function fetchCategoryRoadmap(
     }
 
     if (error) {
-      console.warn('[RoadmapService] Failed to fetch remote roadmap:', error.message);
+      logDiagnostic('warn', 'ROADMAP_FETCH_FAILED', 'Failed to fetch remote category roadmap.', {
+        err: error,
+        meta: { resourceType: 'roadmap', operation: 'fetch', fallbackUsed: true },
+      });
       endSyncOperation(true, false, error.message);
       const cached = await fetchCachedCategoryRoadmap(userId, categoryId, db);
       return {
@@ -348,7 +355,10 @@ export async function fetchCategoryRoadmap(
 
     if (roadmap) {
       await db.putCategoryRoadmap(roadmap).catch((cacheErr) => {
-        console.warn('[RoadmapService] Failed to update IndexedDB roadmap cache:', cacheErr);
+        logDiagnostic('warn', 'ROADMAP_CACHE_WRITE_FAILED', 'Failed to update IndexedDB roadmap cache.', {
+          err: cacheErr,
+          meta: { resourceType: 'roadmap', operation: 'persist' },
+        });
       });
     } else {
       await db.deleteCategoryRoadmap(userId, categoryId).catch(() => {});
@@ -364,7 +374,10 @@ export async function fetchCategoryRoadmap(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to load roadmap.';
-    console.warn('[RoadmapService] Error fetching roadmap:', err);
+    logDiagnostic('warn', 'ROADMAP_FETCH_ERROR', 'Error fetching category roadmap.', {
+      err,
+      meta: { resourceType: 'roadmap', operation: 'fetch', fallbackUsed: true },
+    });
     endSyncOperation(true, false, msg);
     const cached = await fetchCachedCategoryRoadmap(userId, categoryId, db);
     return {
@@ -897,7 +910,10 @@ if (typeof window !== 'undefined') {
     const { userId } = getCurrentSyncSession();
     if (userId && isPersonalDataSyncEnabled() && !isSyncSessionRevoked()) {
       retryPendingRoadmapOperations(userId).catch((err) => {
-        console.warn('[RoadmapService] Auto-retry on reconnect failed:', err);
+        logDiagnostic('warn', 'ROADMAP_ONLINE_RETRY_FAILED', 'Auto-retry on reconnect failed for roadmap operations.', {
+          err,
+          meta: { resourceType: 'roadmap', operation: 'sync' },
+        });
       });
     }
   });

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   convertMdxToStructuredNote,
+  parseMarkdownToStructuredBlocks,
   scanJsxElement,
+  structuredBlocksToMarkdown,
 } from '../src/lib/mdxConverter.ts';
 
 test('Regression 1: Lowercase <code> at line start does not cause infinite loop', () => {
@@ -213,4 +215,27 @@ random text %^&*()
 
   assert.ok(elapsed < 100, `Expected instant processing, took ${elapsed}ms`);
   assert.ok(result.document.blocks.length >= 1);
+});
+
+test('Regression 9: Multiline Callout with lists, <br />, and paragraphs round-trips cleanly', () => {
+  const markdown = `<Callout type="important" title="The Problem-Solving Mindset">
+
+Before implementing any sorting algorithm, ask yourself these five questions.
+
+1. What is the **fundamental idea** behind this algorithm?
+2. Which **element or position** am I processing?
+
+Line A<br />Line B
+
+Once you understand these answers, you can reconstruct the implementation without memorizing every line of code.
+
+</Callout>`;
+
+  const blocks1 = parseMarkdownToStructuredBlocks(markdown);
+  assert.equal(blocks1.length, 1);
+  assert.equal(blocks1[0].type, 'callout');
+
+  const roundTripped = structuredBlocksToMarkdown(blocks1);
+  const blocks2 = parseMarkdownToStructuredBlocks(roundTripped);
+  assert.deepEqual(blocks2, blocks1);
 });

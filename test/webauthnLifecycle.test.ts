@@ -70,6 +70,9 @@ class InMemoryWebAuthnRepo implements WebAuthnRepository {
       };
     }
     this.failedAttempts += 1;
+    if (this.failedAttempts >= 5) {
+      this.lockedUntil = new Date(this.nowMs + 15 * 60 * 1000).toISOString();
+    }
     return { allowed: true };
   }
 
@@ -976,4 +979,87 @@ test('9. Existing localhost passkeys remain preserved and compatible alongside p
   });
   assert.equal(crossDomainAttempt.status, 403);
   assert.equal(crossDomainAttempt.body.code, 'RP_ID_MISMATCH');
+});
+
+test('10. Non-credential passkey failures do not trigger false lockout, while cryptographic failures still count', async () => {
+  const repo = new InMemoryWebAuthnRepo();
+  const prodConfig = { origin: PROD_ORIGIN, rpId: PROD_RP_ID };
+  const prodPasskey = createSimulatedClientPasskey(prodConfig);
+
+  repo.passkeys.set(prodPasskey.credentialId, {
+    id: crypto.randomUUID(),
+    credential_id: prodPasskey.credentialId,
+    public_key: prodPasskey.publicKeyBase64Url,
+    counter: 0,
+    transports: ['internal'],
+    rp_id: PROD_RP_ID,
+  });
+
+  // 6 expired challenges must NOT increment failedAttempts or trigger lockout
+  for (let i = 0; i < 6; i++) {
+    const ch = await issueWebAuthnChallenge({
+      repo,
+      crypto: realCryptoAdapter,
+      purpose: 'authentication',
+      ownerUserId: OWNER_ID,
+      ownerEmail: OWNER_EMAIL,
+      sessionId: null,
+      originConfig: prodConfig,
+      nowMs: 1_000_000,
+    });
+    const row = repo.challenges.get(String(ch.body.challenge_id))!;
+    row.expires_at = new Date(Date.now() - 60_000).toISOString();
+
+    const res = await completePasskeyAuthentication({
+      repo,
+      crypto: realCryptoAdapter,
+      ownerUserId: OWNER_ID,
+      originConfig: prodConfig,
+      challengeId: String(ch.body.challenge_id),
+      credential: prodPasskey.buildAuthenticationResponse(String(ch.body.challenge), 0),
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, 'CHALLENGE_EXPIRED');
+    assert.equal(repo.failedAttempts, 0);
+    assert.equal(repo.lockedUntil, null);
+  }
+
+  // 5 genuine cryptographic signature failures MUST still lock out
+  for (let i = 0; i < 5; i++) {
+    const ch = await issueWebAuthnChallenge({
+      repo,
+      crypto: realCryptoAdapter,
+      purpose: 'authentication',
+      ownerUserId: OWNER_ID,
+      ownerEmail: OWNER_EMAIL,
+      sessionId: null,
+      originConfig: prodConfig,
+    });
+    const badAssertion = prodPasskey.buildAuthenticationResponse('wrong-challenge', 0);
+    const res = await completePasskeyAuthentication({
+      repo,
+      crypto: realCryptoAdapter,
+      ownerUserId: OWNER_ID,
+      originConfig: prodConfig,
+      challengeId: String(ch.body.challenge_id),
+      credential: badAssertion,
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.body.code, 'WEBAUTHN_VERIFICATION_FAILED');
+  }
+
+  assert.equal(repo.failedAttempts, 5);
+  assert.ok(repo.lockedUntil !== null);
+
+  // 6th attempt is blocked with 429
+  const lockedChallenge = await issueWebAuthnChallenge({
+    repo,
+    crypto: realCryptoAdapter,
+    purpose: 'authentication',
+    ownerUserId: OWNER_ID,
+    ownerEmail: OWNER_EMAIL,
+    sessionId: null,
+    originConfig: prodConfig,
+  });
+  assert.equal(lockedChallenge.status, 429);
 });

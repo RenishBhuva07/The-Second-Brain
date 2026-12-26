@@ -88,7 +88,7 @@ export function Callout({ type = 'info', title, children }: CalloutProps) {
       </div>
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-sm font-semibold text-ink">{title ?? style.label}</p>
-        <div className="text-[0.95rem] leading-relaxed text-ink/90 [&>p]:m-0">{children}</div>
+        <div className="space-y-2.5 text-[0.95rem] leading-relaxed text-ink/90 [&>p]:my-0 [&>ul]:my-0 [&>ol]:my-0">{children}</div>
       </div>
     </aside>
   );

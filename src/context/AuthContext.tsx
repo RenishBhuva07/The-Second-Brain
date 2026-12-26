@@ -14,6 +14,7 @@ import {
   setRememberDevicePreference,
   supabase,
 } from '@/lib/supabase/client';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   authenticateWithPasskey,
   getAuthStatus,
@@ -38,8 +39,20 @@ import {
   setActiveSyncSession,
 } from '@/lib/supabase/personalDataService';
 import { startForegroundHeartbeat } from '@/lib/supabase/sessionHeartbeat';
+import {
+  AUTH_STORAGE_MIGRATION_KEY,
+  STORAGE_MIGRATION_WINDOW_MS,
+  classifyRefreshFailure,
+  evaluateIsAuthenticated,
+  extractSessionIdFromJwt,
+  isStorageRemovalFromMigration,
+  readVerifiedSecurityState,
+  writeVerifiedSecurityState,
+  type VerifiedSecurityState,
+} from '@/lib/supabase/sessionLifecycle';
 
 const DEVICE_LOCKED_STORAGE_KEY = 'second-brain.device-locked';
+const AUTH_BROADCAST_CHANNEL = 'second-brain.auth-lifecycle';
 const OWNER_EMAIL = 'renish.bhuva.07@gmail.com';
 const VERIFY_COOLDOWN_MS = 20_000;
 const URGENT_VERIFY_COOLDOWN_MS = 3_000;
@@ -104,6 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Remember This Device preference (unified via client.ts, default: true)
   const [rememberDevice, setRememberDeviceState] = useState<boolean>(() => isRememberDeviceEnabled());
+  const [verifiedSecurityState, setVerifiedSecurityState] = useState<VerifiedSecurityState | null>(() =>
+    typeof window !== 'undefined' ? readVerifiedSecurityState(window.localStorage) : null
+  );
 
   // Concurrency & generation guards: prevent stale revocation/cleanup from affecting a newer session
   const authSessionGenRef = useRef(0);
@@ -114,21 +130,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sessionRef = useRef<Session | null>(null);
   const isDeviceLockedRef = useRef(isDeviceLocked);
   const authLifecycleStateRef = useRef<AuthLifecycleState>(authLifecycleState);
+  const isMountedRef = useRef(true);
+  const sessionEstablishedAtRef = useRef(0);
 
   sessionRef.current = session;
   isDeviceLockedRef.current = isDeviceLocked;
   authLifecycleStateRef.current = authLifecycleState;
+
+  const updateVerifiedSecurityState = useCallback((next: VerifiedSecurityState | null) => {
+    setVerifiedSecurityState(next);
+    if (typeof window !== 'undefined') {
+      writeVerifiedSecurityState(window.localStorage, next);
+    }
+  }, []);
+
+  const broadcastAuthEvent = useCallback(
+    (
+      payload:
+        | { type: 'remember-device-changed'; remember: boolean }
+        | {
+            type: 'auth-terminated';
+            state: 'signed_out' | 'locked' | 'revoked';
+            scope: 'local' | 'global';
+            sessionId: string | null;
+            sentAt: number;
+          }
+    ) => {
+      if (typeof BroadcastChannel === 'undefined') return;
+      try {
+        const ch = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+        ch.postMessage(payload);
+        ch.close();
+      } catch {
+        // BroadcastChannel unavailable
+      }
+    },
+    []
+  );
 
   const clearError = useCallback(() => setError(null), []);
 
   const refreshAuthStatus = useCallback(async () => {
     try {
       const status = await getAuthStatus();
+      if (!isMountedRef.current) return;
       setAuthStatus(status);
+      const currentSession = sessionRef.current;
+      if (currentSession?.user?.id) {
+        updateVerifiedSecurityState({
+          userId: currentSession.user.id,
+          sessionId: extractSessionIdFromJwt(currentSession.access_token),
+          hasPin: status.has_pin,
+          recoveryInProgress: status.recovery_in_progress,
+          verifiedAt: Date.now(),
+        });
+      }
     } catch (err) {
-      console.warn('[AuthProvider] Notice: could not fetch auth status', err);
+      logDiagnostic('warn', 'AUTH_STATUS_FETCH_FAILED', 'Unable to fetch authentication status.', {
+        err,
+        meta: { resourceType: 'auth', operation: 'fetch' },
+      });
     }
-  }, []);
+  }, [updateVerifiedSecurityState]);
 
   const applyConfirmedRevocation = useCallback(
     async (options: {
@@ -152,12 +215,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // Storage unavailable
       }
+      updateVerifiedSecurityState(null);
 
-      setIsDeviceLocked(false);
-      setSession(null);
-      setUser(null);
-      setAuthLifecycleState('revoked');
-      setError(msg);
+      const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
+      if (isMountedRef.current) {
+        setIsDeviceLocked(false);
+        setSession(null);
+        setUser(null);
+        setAuthLifecycleState('revoked');
+        setError(msg);
+      }
+      broadcastAuthEvent({
+        type: 'auth-terminated',
+        state: 'revoked',
+        scope: options.globalRevoked ? 'global' : 'local',
+        sessionId: terminatedSessionId,
+        sentAt: Date.now(),
+      });
+      logDiagnostic('warn', 'AUTH_SESSION_CONFIRMED_REVOKED', 'Session terminated after confirmed server revocation.', {
+        meta: { resourceType: 'session', operation: 'signout', errorCategory: 'AUTH_UNAUTHORIZED' },
+      });
 
       // Local auth cleanup — failures must never reopen the protected workspace
       try {
@@ -167,7 +244,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       await refreshAuthStatus();
     },
-    [refreshAuthStatus]
+    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
   );
 
   // Deduplicated, cooldown-aware server-side session verification
@@ -219,24 +296,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return Boolean(sessionRef.current && !isDeviceLockedRef.current);
           }
 
-          // If access JWT expired, attempt a single refresh before declaring invalid
+          // If access JWT expired, first check if autoRefreshToken already rotated it in storage
           if (result.status === 'expired') {
             try {
-              const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+              const { data: latestData } = await supabase.auth.getSession();
               if (authSessionGenRef.current !== genAtStart) {
                 return Boolean(sessionRef.current && !isDeviceLockedRef.current);
               }
-              if (!refreshErr && refreshed.session?.access_token) {
-                setSession(refreshed.session);
-                setUser(refreshed.session.user);
-                result = await verifySession(refreshed.session.access_token);
+
+              const latestToken = latestData?.session?.access_token;
+              if (latestData?.session && latestToken && latestToken !== activeToken) {
+                setSession(latestData.session);
+                setUser(latestData.session.user);
+                sessionRef.current = latestData.session;
+                result = await verifySession(latestToken);
               } else {
-                result = {
-                  valid: false,
-                  status: 'revoked',
-                  code: 'SESSION_REVOKED',
-                  globalRevoked: false,
-                };
+                const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+                if (authSessionGenRef.current !== genAtStart) {
+                  return Boolean(sessionRef.current && !isDeviceLockedRef.current);
+                }
+                if (!refreshErr && refreshed.session?.access_token) {
+                  setSession(refreshed.session);
+                  setUser(refreshed.session.user);
+                  sessionRef.current = refreshed.session;
+                  result = await verifySession(refreshed.session.access_token);
+                } else {
+                  const refreshClass = classifyRefreshFailure(refreshErr);
+                  if (refreshClass === 'confirmed_revoked') {
+                    const isMissingErr =
+                      refreshErr &&
+                      typeof refreshErr === 'object' &&
+                      (refreshErr as { name?: unknown }).name === 'AuthSessionMissingError';
+                    const migrating =
+                      typeof window !== 'undefined' &&
+                      isStorageRemovalFromMigration(window.localStorage);
+                    if (isMissingErr && migrating) {
+                      result = { valid: false, status: 'unavailable' };
+                    } else {
+                      result = {
+                        valid: false,
+                        status: 'revoked',
+                        code: 'SESSION_REVOKED',
+                        globalRevoked: false,
+                      };
+                    }
+                  } else if (refreshClass === 'discarded_concurrent') {
+                    const { data: postConcurrent } = await supabase.auth.getSession();
+                    if (postConcurrent?.session?.access_token) {
+                      setSession(postConcurrent.session);
+                      setUser(postConcurrent.session.user);
+                      sessionRef.current = postConcurrent.session;
+                      result = await verifySession(postConcurrent.session.access_token);
+                    } else {
+                      result = { valid: false, status: 'unavailable' };
+                    }
+                  } else {
+                    // Recoverable network, server 5xx, SDK cooldown, or unknown transient failure:
+                    // preserve session as offline_unverified rather than destroying it.
+                    if (unavailableStreakRef.current === 0) {
+                      logDiagnostic('warn', 'AUTH_SESSION_REFRESH_RECOVERABLE_FAILURE', 'Token refresh encountered a recoverable failure; preserving session.', {
+                        err: refreshErr,
+                        meta: { resourceType: 'session', operation: 'restore', fallbackUsed: true },
+                      });
+                    }
+                    result = {
+                      valid: false,
+                      status: 'unavailable',
+                    };
+                  }
+                }
               }
             } catch {
               result = {
@@ -253,11 +381,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (result.valid) {
             const wasUnverified = authLifecycleStateRef.current !== 'authorized';
             lastVerifiedAtRef.current = Date.now();
+            sessionEstablishedAtRef.current = sessionEstablishedAtRef.current || Date.now();
             unavailableStreakRef.current = 0;
             revokedSessionConfirmedRef.current = false;
             authLifecycleStateRef.current = 'authorized';
-            setAuthLifecycleState('authorized');
-            if (wasUnverified && sessionRef.current?.user?.id) {
+            if (isMountedRef.current) {
+              setAuthLifecycleState('authorized');
+            }
+            const verifiedUserId = sessionRef.current?.user?.id;
+            if (verifiedUserId) {
+              updateVerifiedSecurityState({
+                userId: verifiedUserId,
+                sessionId: extractSessionIdFromJwt(sessionRef.current?.access_token),
+                hasPin: true,
+                recoveryInProgress: false,
+                verifiedAt: Date.now(),
+              });
+            }
+            if (wasUnverified && verifiedUserId) {
               void recoverPendingSynchronization();
             }
             return true;
@@ -282,6 +423,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Temporary server/network unavailability: preserve offline-first access
           // while keeping authLifecycleStateRef as 'offline_unverified' so empty RLS
           // responses cannot be accepted as an authoritative empty library.
+          if (unavailableStreakRef.current === 0) {
+            logDiagnostic('warn', 'AUTH_SESSION_VALIDATION_DEGRADED', 'Session verification temporarily unavailable; entering offline_unverified.', {
+              meta: { resourceType: 'session', operation: 'fetch', offline: true, fallbackUsed: true },
+            });
+          }
           unavailableStreakRef.current = Math.min(unavailableStreakRef.current + 1, 3);
           authLifecycleStateRef.current = 'offline_unverified';
           setAuthLifecycleState((prev) =>
@@ -292,14 +438,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return true;
         } finally {
           inFlightVerifyRef.current = null;
-          setIsVerifying(false);
+          if (isMountedRef.current) {
+            setIsVerifying(false);
+          }
         }
       })();
 
       inFlightVerifyRef.current = promise;
       return promise;
     },
-    [applyConfirmedRevocation]
+    [applyConfirmedRevocation, updateVerifiedSecurityState]
   );
 
   // Helper: Handle revoked or expired sessions gracefully from auth-gate calls
@@ -325,12 +473,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 1. Initial Authentication & Session Boot
   useEffect(() => {
     let isMounted = true;
+    isMountedRef.current = true;
 
     async function initializeAuth() {
+      const initGen = authSessionGenRef.current;
       setAuthLifecycleState('initializing');
       try {
         const { data: { session: initialSession } } = await supabase.auth.getSession();
-        if (!isMounted) return;
+        if (!isMounted || authSessionGenRef.current !== initGen) return;
 
         const locked = localStorage.getItem(DEVICE_LOCKED_STORAGE_KEY) === 'true';
         if (locked) {
@@ -362,7 +512,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           invalidateSyncSession();
         }
       } catch (err) {
-        console.warn('[AuthProvider] Session retrieval error:', err);
+        logDiagnostic('warn', 'AUTH_SESSION_RETRIEVAL_FAILED', 'Failed to retrieve active session.', {
+          err,
+          meta: { resourceType: 'session', operation: 'fetch' },
+        });
         if (isMounted) {
           setAuthLifecycleState('signed_out');
         }
@@ -386,6 +539,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (event === 'SIGNED_OUT') {
           authSessionGenRef.current += 1;
           invalidateSyncSession();
+          updateVerifiedSecurityState(null);
           setSession(null);
           setUser(null);
           setAuthLifecycleState((prev) => (prev === 'revoked' ? 'revoked' : locked ? 'locked' : 'signed_out'));
@@ -400,8 +554,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(newSession);
             setUser(newSession.user);
             sessionRef.current = newSession;
+            sessionEstablishedAtRef.current = sessionEstablishedAtRef.current || Date.now();
             setActiveSyncSession(newSession.user.id);
             setAuthLifecycleState('authorized');
+            updateVerifiedSecurityState({
+              userId: newSession.user.id,
+              sessionId: extractSessionIdFromJwt(newSession.access_token),
+              hasPin: true,
+              recoveryInProgress: false,
+              verifiedAt: Date.now(),
+            });
             if (event === 'SIGNED_IN') {
               setTimeout(() => {
                 if (isMounted) void recoverPendingSynchronization();
@@ -454,9 +616,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       isMounted = false;
+      isMountedRef.current = false;
       subscription.unsubscribe();
     };
-  }, [refreshAuthStatus, verifyActiveSession, applyConfirmedRevocation]);
+  }, [refreshAuthStatus, verifyActiveSession, applyConfirmedRevocation, updateVerifiedSecurityState]);
 
   // 2b. Event-driven cross-device & cross-tab session verification
   useEffect(() => {
@@ -508,18 +671,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (e.key === DEVICE_LOCKED_STORAGE_KEY && e.newValue === 'true') {
         authSessionGenRef.current += 1;
         invalidateSyncSession();
+        updateVerifiedSecurityState(null);
         setIsDeviceLocked(true);
         setSession(null);
         setUser(null);
         setAuthLifecycleState('locked');
       } else if (e.key && e.key.startsWith('sb-') && e.key.includes('auth-token') && e.newValue === null) {
+        if (isStorageRemovalFromMigration(window.localStorage)) {
+          setRememberDeviceState(isRememberDeviceEnabled());
+          return;
+        }
         authSessionGenRef.current += 1;
         invalidateSyncSession();
+        updateVerifiedSecurityState(null);
         setSession(null);
         setUser(null);
         setAuthLifecycleState('signed_out');
       }
     };
+
+    let authChannel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        authChannel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+        authChannel.addEventListener('message', (event: MessageEvent) => {
+          const data = event.data as
+            | {
+                type?: string;
+                remember?: boolean;
+                state?: 'signed_out' | 'locked' | 'revoked';
+                scope?: 'local' | 'global';
+                sessionId?: string | null;
+                sentAt?: number;
+              }
+            | undefined;
+          if (!data?.type) return;
+          if (data.type === 'remember-device-changed' && typeof data.remember === 'boolean') {
+            setRememberDeviceState(data.remember);
+          } else if (data.type === 'auth-terminated' && data.state) {
+            if (typeof data.sentAt === 'number' && data.sentAt < sessionEstablishedAtRef.current) {
+              return;
+            }
+            const currentSessId = extractSessionIdFromJwt(sessionRef.current?.access_token);
+            if (
+              data.scope === 'local' &&
+              data.sessionId &&
+              currentSessId &&
+              data.sessionId !== currentSessId
+            ) {
+              return;
+            }
+            authSessionGenRef.current += 1;
+            invalidateSyncSession(
+              data.state === 'revoked' ? { revoked: true, errorMessage: GENERIC_REVOKED_MESSAGE } : undefined
+            );
+            updateVerifiedSecurityState(null);
+            setIsDeviceLocked(data.state === 'locked');
+            setSession(null);
+            setUser(null);
+            setAuthLifecycleState(data.state);
+          }
+        });
+      } catch {
+        // BroadcastChannel unavailable
+      }
+    }
 
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocus);
@@ -531,6 +747,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       registerAuthErrorHandler(null);
       registerSessionVerifier(null);
+      authChannel?.close();
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -538,7 +755,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.removeEventListener('storage', handleStorageChange);
       }
     };
-  }, [verifyActiveSession]);
+  }, [verifyActiveSession, updateVerifiedSecurityState]);
 
   // 2c. Bounded foreground heartbeat (60s base, exponential backoff on unavailable,
   //     active only while authenticated, visible, and online)
@@ -547,8 +764,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       Boolean(session?.user) &&
       !isDeviceLocked &&
       (authLifecycleState === 'authorized' || authLifecycleState === 'offline_unverified') &&
-      Boolean(authStatus?.has_pin) &&
-      !authStatus?.recovery_in_progress;
+      (authStatus ? Boolean(authStatus.has_pin && !authStatus.recovery_in_progress) : Boolean(verifiedSecurityState?.hasPin && !verifiedSecurityState?.recoveryInProgress));
 
     if (!active || typeof window === 'undefined') {
       return;
@@ -568,8 +784,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session?.user,
     isDeviceLocked,
     authLifecycleState,
-    authStatus?.has_pin,
-    authStatus?.recovery_in_progress,
+    authStatus,
+    verifiedSecurityState,
     verifyActiveSession,
   ]);
 
@@ -596,6 +812,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authSessionGenRef.current += 1;
         revokedSessionConfirmedRef.current = false;
         lastVerifiedAtRef.current = Date.now();
+        sessionEstablishedAtRef.current = Date.now();
         localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
         setIsDeviceLocked(false);
         setSession(sessionData.session);
@@ -603,6 +820,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionRef.current = sessionData.session;
         setAuthLifecycleState('authorized');
         if (sessionData.user?.id) {
+          updateVerifiedSecurityState({
+            userId: sessionData.user.id,
+            sessionId: extractSessionIdFromJwt(sessionData.session?.access_token),
+            hasPin: true,
+            recoveryInProgress: false,
+            verifiedAt: Date.now(),
+          });
           setActiveSyncSession(sessionData.user.id);
           void recoverPendingSynchronization();
         }
@@ -614,7 +838,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refreshAuthStatus();
       return result;
     },
-    [refreshAuthStatus]
+    [refreshAuthStatus, updateVerifiedSecurityState]
   );
 
   // 4. Unlock with WebAuthn Passkey (Touch ID / Face ID)
@@ -637,6 +861,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authSessionGenRef.current += 1;
       revokedSessionConfirmedRef.current = false;
       lastVerifiedAtRef.current = Date.now();
+      sessionEstablishedAtRef.current = Date.now();
       localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
       setIsDeviceLocked(false);
       setSession(sessionData.session);
@@ -644,7 +869,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionRef.current = sessionData.session;
       setAuthLifecycleState('authorized');
       if (sessionData.user?.id) {
+        updateVerifiedSecurityState({
+          userId: sessionData.user.id,
+          sessionId: extractSessionIdFromJwt(sessionData.session?.access_token),
+          hasPin: true,
+          recoveryInProgress: false,
+          verifiedAt: Date.now(),
+        });
         setActiveSyncSession(sessionData.user.id);
+        void recoverPendingSynchronization();
       }
       await refreshAuthStatus();
       return { success: true, session: result.session };
@@ -653,7 +886,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(result.error || 'Biometric authentication failed');
     await refreshAuthStatus();
     return result;
-  }, [refreshAuthStatus]);
+  }, [refreshAuthStatus, updateVerifiedSecurityState]);
 
   // 5. Send Magic Link for Initial Setup or Recovery
   const sendMagicLink = useCallback(
@@ -689,7 +922,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { success: false, error: msg };
       }
     },
-    [refreshAuthStatus]
+    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
   );
 
   // 6. Setup or Recover PIN via Authenticated Magic Link
@@ -707,7 +940,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [refreshAuthStatus]
+    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
   );
 
   // 7. Change PIN (Authenticated in Settings)
@@ -764,9 +997,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 10. Device-Specific Manual Lock
   const lockWorkspace = useCallback(async (): Promise<void> => {
+    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
     authSessionGenRef.current += 1;
     lastVerifiedAtRef.current = 0;
+    updateVerifiedSecurityState(null);
     try {
+      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
       // 0. Safely flush any pending debounced writes before session invalidation
       await flushPendingSyncOperations();
       invalidateSyncSession();
@@ -775,6 +1011,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(DEVICE_LOCKED_STORAGE_KEY, 'true');
       setIsDeviceLocked(true);
       setAuthLifecycleState('locked');
+      broadcastAuthEvent({
+        type: 'auth-terminated',
+        state: 'locked',
+        scope: 'local',
+        sessionId: terminatedSessionId,
+        sentAt: Date.now(),
+      });
 
       // 2. Revoke session server-side for this local device
       await revokeSession('local');
@@ -782,7 +1025,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 3. Clear in-memory / Supabase client session
       await supabase.auth.signOut({ scope: 'local' });
     } catch (err) {
-      console.warn('[AuthProvider] Lock workspace error:', err);
+      logDiagnostic('warn', 'AUTH_LOCK_WORKSPACE_FAILED', 'Error while locking workspace.', {
+        err,
+        meta: { resourceType: 'session', operation: 'lock' },
+      });
     } finally {
       setSession(null);
       setUser(null);
@@ -790,13 +1036,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthLifecycleState('locked');
       await refreshAuthStatus();
     }
-  }, [refreshAuthStatus]);
+  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
 
   // 11. Secure Sign Out (Preserves all local unmigrated notes & IndexedDB)
   const signOut = useCallback(async (): Promise<void> => {
+    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
     authSessionGenRef.current += 1;
     lastVerifiedAtRef.current = 0;
+    updateVerifiedSecurityState(null);
     try {
+      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
       // 0. Safely flush any pending debounced writes before session invalidation
       await flushPendingSyncOperations();
       invalidateSyncSession();
@@ -804,24 +1053,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
       setIsDeviceLocked(false);
       setAuthLifecycleState('signed_out');
+      broadcastAuthEvent({
+        type: 'auth-terminated',
+        state: 'signed_out',
+        scope: 'local',
+        sessionId: terminatedSessionId,
+        sentAt: Date.now(),
+      });
       await revokeSession('local');
       await supabase.auth.signOut({ scope: 'local' });
     } catch (err) {
-      console.warn('[AuthProvider] Signout error:', err);
+      logDiagnostic('warn', 'AUTH_SIGNOUT_FAILED', 'Error during local sign-out.', {
+        err,
+        meta: { resourceType: 'session', operation: 'signout' },
+      });
     } finally {
       setSession(null);
       setUser(null);
       setAuthLifecycleState('signed_out');
       await refreshAuthStatus();
     }
-  }, [refreshAuthStatus]);
+  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
 
   // 11b. Sign Out All Devices (Global Session Revocation)
   const signOutAllDevices = useCallback(async (): Promise<void> => {
+    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
     authSessionGenRef.current += 1;
     revokedSessionConfirmedRef.current = true;
     lastVerifiedAtRef.current = 0;
+    updateVerifiedSecurityState(null);
     try {
+      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
       // 0. Safely flush any pending debounced writes before session invalidation
       await flushPendingSyncOperations();
       invalidateSyncSession();
@@ -829,17 +1091,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
       setIsDeviceLocked(false);
       setAuthLifecycleState('signed_out');
+      broadcastAuthEvent({
+        type: 'auth-terminated',
+        state: 'signed_out',
+        scope: 'global',
+        sessionId: terminatedSessionId,
+        sentAt: Date.now(),
+      });
       await revokeSession('global');
       await supabase.auth.signOut({ scope: 'global' });
     } catch (err) {
-      console.warn('[AuthProvider] Global signout error:', err);
+      logDiagnostic('warn', 'AUTH_GLOBAL_SIGNOUT_FAILED', 'Error during global sign-out.', {
+        err,
+        meta: { resourceType: 'session', operation: 'signout' },
+      });
     } finally {
       setSession(null);
       setUser(null);
       setAuthLifecycleState('signed_out');
       await refreshAuthStatus();
     }
-  }, [refreshAuthStatus]);
+  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
 
   // 12. Remember This Device Toggle (Authoritative via client.ts)
   const setRememberDevice = useCallback((remember: boolean) => {
@@ -847,6 +1119,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setRememberDevicePreference(remember);
       if (!remember) {
+        // Mark migration window so other tabs do not misinterpret key removal as logout
+        localStorage.setItem(AUTH_STORAGE_MIGRATION_KEY, String(Date.now()));
+        setTimeout(() => {
+          try {
+            localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
+          } catch {
+            // Storage unavailable
+          }
+        }, STORAGE_MIGRATION_WINDOW_MS);
+
         // Move Supabase auth keys from localStorage to sessionStorage
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const key = localStorage.key(i);
@@ -871,23 +1153,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+      broadcastAuthEvent({ type: 'remember-device-changed', remember });
     } catch {
       // Storage unavailable
     }
-  }, []);
+  }, [broadcastAuthEvent]);
 
   // Evaluated authenticated state: Valid session present, authorized/offline-unverified,
   // device unlocked, PIN initialized, and no recovery in progress
   const isAuthenticated = useMemo(
     () =>
-      Boolean(
-        session?.user &&
-          !isDeviceLocked &&
-          (authLifecycleState === 'authorized' || authLifecycleState === 'offline_unverified') &&
-          authStatus?.has_pin &&
-          !authStatus?.recovery_in_progress
-      ),
-    [session, isDeviceLocked, authLifecycleState, authStatus?.has_pin, authStatus?.recovery_in_progress]
+      evaluateIsAuthenticated({
+        session,
+        isDeviceLocked,
+        authLifecycleState,
+        authStatus,
+        verifiedSecurityState,
+      }),
+    [session, isDeviceLocked, authLifecycleState, authStatus, verifiedSecurityState]
   );
 
   const value = useMemo<AuthContextValue>(

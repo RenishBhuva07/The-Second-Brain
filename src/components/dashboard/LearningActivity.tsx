@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import { getCategory } from '@/data/categories';
 import { useNotes } from '@/context/NotesContext';
-import { useLearningActivity } from '@/hooks/useLearningActivity';
+import {
+  useLearningActivity,
+  type UseLearningActivityResult,
+} from '@/hooks/useLearningActivity';
 import { formatDateTime } from '@/lib/format';
 import { formatLocalDateKey, type LocalDateKey } from '@/lib/dateUtils';
 import type {
@@ -55,9 +58,14 @@ function formatRangeSummaryLabel(
   return `in ${period}`;
 }
 
-export function LearningActivity() {
+interface LearningActivityProps {
+  activity?: UseLearningActivityResult;
+}
+
+export function LearningActivity({ activity }: LearningActivityProps = {}) {
   const { getNoteById, getNoteBySlug } = useNotes();
-  const { calendar, period, setPeriod, loading } = useLearningActivity();
+  const fallbackActivity = useLearningActivity({ autoHydrate: !activity });
+  const { calendar, period, setPeriod, loading } = activity ?? fallbackActivity;
   const [selectedDateKey, setSelectedDateKey] = useState<LocalDateKey | null>(null);
   const [visibleSlice, setVisibleSlice] = useState<VisibleCalendarSlice | null>(null);
 

@@ -37,6 +37,7 @@ import type { Topic } from '@/types/content';
 import { MasteryHud } from '@/components/dashboard/MasteryHud';
 import { TodaysFocus } from '@/components/dashboard/TodaysFocus';
 import { LearningActivity } from '@/components/dashboard/LearningActivity';
+import { useLearningActivity } from '@/hooks/useLearningActivity';
 import { NeuralKnowledgeGraph } from '@/components/dashboard/NeuralKnowledgeGraph';
 import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
 import { RetentionQueue } from '@/components/dashboard/RetentionQueue';
@@ -126,6 +127,7 @@ export function DashboardPage() {
     getTopicRevisions,
     isNoteLearned,
   } = useRevision();
+  const learningActivity = useLearningActivity();
   const { openSearch } = useSearch();
 
   const [greetingFlow, setGreetingFlow] = useState<GreetingFlowInfo>(() => getGreetingFlow());
@@ -365,6 +367,8 @@ export function DashboardPage() {
       <MasteryHud
         readingStats={readingStats}
         retentionMetrics={retentionMetrics}
+        neuralStreak={learningActivity.neuralStreak}
+        isStreakLoading={learningActivity.loading}
         totalBookmarks={bookmarks.length}
         totalRevisions={overviewStats.totalRevisions}
         isProgressLoading={isProgressLoading}
@@ -481,7 +485,7 @@ export function DashboardPage() {
           </section>
 
           {/* Phase 2: Learning Activity Heatmap */}
-          <LearningActivity />
+          <LearningActivity activity={learningActivity} />
 
           {/* 4. Recently Added Topics */}
           <section aria-labelledby="recently-added-heading">

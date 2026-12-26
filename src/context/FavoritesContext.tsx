@@ -16,6 +16,7 @@ import {
   removeFavoriteSlug,
 } from '@/lib/favorites';
 import { AuthContext } from './AuthContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   clearAllRemoteFavorites,
   deleteRemoteFavorite,
@@ -111,7 +112,10 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         setIsHydrated(true);
       })
       .catch((err) => {
-        console.warn('[FavoritesContext] Notice: Remote favorites hydration skipped:', err);
+        logDiagnostic('warn', 'FAVORITES_HYDRATION_SKIPPED', 'Remote favorites hydration skipped; using local cache.', {
+          err,
+          meta: { resourceType: 'favorites', operation: 'hydrate', fallbackUsed: true },
+        });
         if (isMounted && activeRequestIdRef.current === requestId) {
           setIsHydrated(true);
         }
@@ -153,10 +157,16 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
 
         action.then((success) => {
           if (!success) {
-            console.warn('[FavoritesContext] Remote write deferred to offline retry queue.');
+            logDiagnostic('warn', 'FAVORITES_WRITE_DEFERRED', 'Remote favorite write deferred to offline retry queue.', {
+              meta: { resourceType: 'favorites', operation: 'upsert', retryQueued: true },
+              devOnly: true,
+            });
           }
         }).catch((err) => {
-          console.error('[FavoritesContext] Remote favorite error:', err);
+          logDiagnostic('error', 'FAVORITES_REMOTE_WRITE_FAILED', 'Failed to update remote favorite.', {
+            err,
+            meta: { resourceType: 'favorites', operation: 'upsert' },
+          });
           setFavorites(previousFavorites);
         });
       }
@@ -174,7 +184,10 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         if (isAuthenticated && userId) {
           upsertRemoteFavorite(userId, slug, noteId).then((success) => {
             if (!success) {
-              console.warn('[FavoritesContext] Remote add favorite queued for retry.');
+              logDiagnostic('warn', 'FAVORITES_ADD_QUEUED', 'Remote add favorite queued for retry.', {
+                meta: { resourceType: 'favorites', operation: 'upsert', retryQueued: true },
+                devOnly: true,
+              });
             }
           }).catch(() => {
             setFavorites(previousFavorites);
@@ -195,7 +208,10 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         if (isAuthenticated && userId) {
           deleteRemoteFavorite(userId, slug).then((success) => {
             if (!success) {
-              console.warn('[FavoritesContext] Remote remove favorite queued for retry.');
+              logDiagnostic('warn', 'FAVORITES_REMOVE_QUEUED', 'Remote remove favorite queued for retry.', {
+                meta: { resourceType: 'favorites', operation: 'delete', retryQueued: true },
+                devOnly: true,
+              });
             }
           }).catch(() => {
             setFavorites(previousFavorites);

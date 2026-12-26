@@ -54,6 +54,36 @@ export type LearningActivityEventType =
   | 'note_created'
   | 'note_refactored';
 
+export const LEARNING_ACTIVITY_EVENT_TYPES: readonly LearningActivityEventType[] = [
+  'reading_session',
+  'note_completed',
+  'topic_learned',
+  'topic_revised',
+  'note_created',
+  'note_refactored',
+] as const;
+
+const LEARNING_ACTIVITY_EVENT_TYPE_SET = new Set<string>(LEARNING_ACTIVITY_EVENT_TYPES);
+
+export function isValidLearningActivityEventType(
+  value: unknown
+): value is LearningActivityEventType {
+  return typeof value === 'string' && LEARNING_ACTIVITY_EVENT_TYPE_SET.has(value);
+}
+
+const VALID_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidLocalDateKey(value: unknown): value is LocalDateKey {
+  if (typeof value !== 'string' || !VALID_DATE_KEY_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 export interface LearningActivityEvent {
   id: string;
   noteId: string;
@@ -185,9 +215,126 @@ interface DayBucket {
   readingByNoteId: Map<string, LearningActivityEvent>;
   completionByNoteId: Map<string, LearningActivityEvent>;
   learnedByNoteId: Map<string, LearningActivityEvent>;
+  revisedByNoteId: Map<string, LearningActivityEvent>;
   createdByNoteId: Map<string, LearningActivityEvent>;
   refactoredByNoteId: Map<string, LearningActivityEvent>;
   revisions: ActivityDayItem[];
+}
+
+/**
+ * Shared canonical daily activity aggregation over all valid Learning Activity
+ * events and revision history up to `todayKey`. Used by both the Learning Activity
+ * heatmap and Neural Streak so they share a single source of truth.
+ */
+export function buildCanonicalActivityBuckets(params: {
+  revisions: RevisionStore;
+  events: LearningActivityEvent[];
+  todayKey: LocalDateKey;
+  timeZone?: string;
+}): Map<LocalDateKey, DayBucket> {
+  const { revisions, events, todayKey, timeZone } = params;
+  const buckets = new Map<LocalDateKey, DayBucket>();
+
+  const ensureBucket = (dateKey: LocalDateKey): DayBucket => {
+    let b = buckets.get(dateKey);
+    if (!b) {
+      b = {
+        readingByNoteId: new Map(),
+        completionByNoteId: new Map(),
+        learnedByNoteId: new Map(),
+        revisedByNoteId: new Map(),
+        createdByNoteId: new Map(),
+        refactoredByNoteId: new Map(),
+        revisions: [],
+      };
+      buckets.set(dateKey, b);
+    }
+    return b;
+  };
+
+  for (const event of events) {
+    if (!event.noteId || !isValidLocalDateKey(event.activityDate)) continue;
+    if (!isValidLearningActivityEventType(event.eventType)) continue;
+    if (event.activityDate > todayKey) continue; // Future dates never qualify
+    const bucket = ensureBucket(event.activityDate);
+
+    if (event.eventType === 'reading_session') {
+      if (!bucket.readingByNoteId.has(event.noteId)) {
+        bucket.readingByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'note_completed') {
+      if (!bucket.completionByNoteId.has(event.noteId)) {
+        bucket.completionByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'topic_learned') {
+      if (!bucket.learnedByNoteId.has(event.noteId)) {
+        bucket.learnedByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'topic_revised') {
+      if (!bucket.revisedByNoteId.has(event.noteId)) {
+        bucket.revisedByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'note_created') {
+      if (!bucket.createdByNoteId.has(event.noteId)) {
+        bucket.createdByNoteId.set(event.noteId, event);
+      }
+    } else if (event.eventType === 'note_refactored') {
+      if (!bucket.refactoredByNoteId.has(event.noteId)) {
+        bucket.refactoredByNoteId.set(event.noteId, event);
+      }
+    }
+  }
+
+  for (const [slug, records] of Object.entries(revisions)) {
+    if (!records || records.length === 0) continue;
+    for (const record of records) {
+      if (typeof record.revisedAt !== 'number' || !Number.isFinite(record.revisedAt)) continue;
+      const dateKey = toLocalDateKey(record.revisedAt, timeZone);
+      if (!isValidLocalDateKey(dateKey) || dateKey > todayKey) continue;
+      const bucket = ensureBucket(dateKey);
+      bucket.revisions.push({
+        id: record.id,
+        kind: 'revision',
+        noteId: record.noteId ?? slugToUUID(slug),
+        slug,
+        occurredAt: record.revisedAt,
+        remarks: record.remarks,
+      });
+    }
+  }
+
+  return buckets;
+}
+
+/**
+ * Extracts the canonical set of active `YYYY-MM-DD` calendar dates across all
+ * qualifying Learning Activity event types and revision history.
+ */
+export function extractCanonicalActiveDateKeys(params: {
+  revisions: RevisionStore;
+  events: LearningActivityEvent[];
+  todayKey: LocalDateKey;
+  timeZone?: string;
+}): Set<LocalDateKey> {
+  const buckets = buildCanonicalActivityBuckets(params);
+  const activeDates = new Set<LocalDateKey>();
+
+  for (const [dateKey, bucket] of buckets.entries()) {
+    const hasActivity =
+      bucket.readingByNoteId.size > 0 ||
+      bucket.completionByNoteId.size > 0 ||
+      bucket.learnedByNoteId.size > 0 ||
+      bucket.revisedByNoteId.size > 0 ||
+      bucket.createdByNoteId.size > 0 ||
+      bucket.refactoredByNoteId.size > 0 ||
+      bucket.revisions.length > 0;
+
+    if (hasActivity) {
+      activeDates.add(dateKey);
+    }
+  }
+
+  return activeDates;
 }
 
 export interface VisibleCalendarSlice {
@@ -405,67 +552,12 @@ export function buildActivityCalendar(params: {
   }
 
   // Bucket events by local calendar date, ignoring future dates strictly
-  const buckets = new Map<LocalDateKey, DayBucket>();
-  const ensureBucket = (dateKey: LocalDateKey): DayBucket => {
-    let b = buckets.get(dateKey);
-    if (!b) {
-      b = {
-        readingByNoteId: new Map(),
-        completionByNoteId: new Map(),
-        learnedByNoteId: new Map(),
-        createdByNoteId: new Map(),
-        refactoredByNoteId: new Map(),
-        revisions: [],
-      };
-      buckets.set(dateKey, b);
-    }
-    return b;
-  };
-
-  for (const event of events) {
-    if (!event.noteId || !event.activityDate) continue;
-    if (event.activityDate > todayKey) continue; // Future dates never display activity
-    const bucket = ensureBucket(event.activityDate);
-
-    if (event.eventType === 'reading_session') {
-      if (!bucket.readingByNoteId.has(event.noteId)) {
-        bucket.readingByNoteId.set(event.noteId, event);
-      }
-    } else if (event.eventType === 'note_completed') {
-      if (!bucket.completionByNoteId.has(event.noteId)) {
-        bucket.completionByNoteId.set(event.noteId, event);
-      }
-    } else if (event.eventType === 'topic_learned') {
-      if (!bucket.learnedByNoteId.has(event.noteId)) {
-        bucket.learnedByNoteId.set(event.noteId, event);
-      }
-    } else if (event.eventType === 'note_created') {
-      if (!bucket.createdByNoteId.has(event.noteId)) {
-        bucket.createdByNoteId.set(event.noteId, event);
-      }
-    } else if (event.eventType === 'note_refactored') {
-      if (!bucket.refactoredByNoteId.has(event.noteId)) {
-        bucket.refactoredByNoteId.set(event.noteId, event);
-      }
-    }
-  }
-
-  for (const [slug, records] of Object.entries(revisions)) {
-    if (!records || records.length === 0) continue;
-    for (const record of records) {
-      const dateKey = toLocalDateKey(record.revisedAt, timeZone);
-      if (dateKey > todayKey) continue; // Future dates never display activity
-      const bucket = ensureBucket(dateKey);
-      bucket.revisions.push({
-        id: record.id,
-        kind: 'revision',
-        noteId: record.noteId ?? slugToUUID(slug),
-        slug,
-        occurredAt: record.revisedAt,
-        remarks: record.remarks,
-      });
-    }
-  }
+  const buckets = buildCanonicalActivityBuckets({
+    revisions,
+    events,
+    todayKey,
+    timeZone,
+  });
 
   const buildDaySummary = (dateKey: LocalDateKey): ActivityDaySummary => {
     const isFuture = dateKey > todayKey;

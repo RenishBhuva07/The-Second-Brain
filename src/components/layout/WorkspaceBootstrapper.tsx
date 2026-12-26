@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase/client';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   checkRemoteMigrationStatus,
   executeMigration,
@@ -68,7 +69,10 @@ export function WorkspaceBootstrapper({ children }: WorkspaceBootstrapperProps) 
           setIsReady(true);
         }
       } catch (err: unknown) {
-        console.error('[WorkspaceBootstrapper] Bootstrap failed:', err);
+        logDiagnostic('error', 'WORKSPACE_BOOTSTRAP_FAILED', 'Workspace synchronization bootstrap failed.', {
+          err,
+          meta: { resourceType: 'migration', operation: 'sync' },
+        });
         if (isMounted) {
           setIsReady(false);
           setBootstrapError(

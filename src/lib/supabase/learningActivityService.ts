@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './client.ts';
+import { logDiagnostic } from '../diagnosticLogger.ts';
 import type { Database } from '../../types/database.ts';
 import {
   beginSyncOperation,
@@ -12,9 +13,11 @@ import {
   updateExternalPendingCount,
 } from './personalDataService.ts';
 import { toLocalDateKey, type LocalDateKey } from '../dateUtils.ts';
-import type {
-  LearningActivityEvent,
-  LearningActivityEventType,
+import {
+  isValidLearningActivityEventType,
+  isValidLocalDateKey,
+  type LearningActivityEvent,
+  type LearningActivityEventType,
 } from '../learningActivity.ts';
 import { generateRandomUUID } from '../uuid.ts';
 
@@ -112,9 +115,8 @@ export function loadLocalLearningActivityEvents(userId?: string | null): Learnin
       !candidate.noteId.trim() ||
       typeof candidate.slug !== 'string' ||
       !candidate.slug.trim() ||
-      (candidate.eventType !== 'reading_session' && candidate.eventType !== 'note_completed') ||
-      typeof candidate.activityDate !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(candidate.activityDate)
+      !isValidLearningActivityEventType(candidate.eventType) ||
+      !isValidLocalDateKey(candidate.activityDate)
     ) {
       continue;
     }
@@ -225,7 +227,10 @@ export async function ensureReadingTrackingStartDate(
 
     if (error) {
       if (!isMissingSchemaObjectError(error)) {
-        console.warn('[LearningActivity] Failed to read tracking start date:', error.message);
+        logDiagnostic('warn', 'ACTIVITY_START_DATE_READ_FAILED', 'Failed to read learning activity tracking start date.', {
+          err: error,
+          meta: { resourceType: 'learning_activity', operation: 'fetch' },
+        });
       }
       const resolved = localStored ?? todayKey;
       saveLocalReadingTrackingStartDate(userId, resolved);
@@ -313,7 +318,10 @@ export async function ensureReadingTrackingStartDate(
     }
 
     if (persistErr && !isMissingSchemaObjectError(persistErr)) {
-      console.warn('[LearningActivity] Failed to persist tracking start date:', persistErr.message);
+      logDiagnostic('warn', 'ACTIVITY_START_DATE_WRITE_FAILED', 'Failed to persist learning activity tracking start date.', {
+        err: persistErr,
+        meta: { resourceType: 'learning_activity', operation: 'persist' },
+      });
     }
 
     if (persistedDate && /^\d{4}-\d{2}-\d{2}$/.test(persistedDate)) {
@@ -404,7 +412,10 @@ export async function fetchRemoteLearningActivityEvents(
     if (error) {
       const schemaMissing = isMissingSchemaObjectError(error);
       if (!schemaMissing) {
-        console.warn('[LearningActivity] Failed to fetch remote activity events:', error.message);
+        logDiagnostic('warn', 'ACTIVITY_EVENTS_FETCH_FAILED', 'Failed to fetch remote learning activity events.', {
+          err: error,
+          meta: { resourceType: 'learning_activity', operation: 'fetch', fallbackUsed: true },
+        });
       }
       endSyncOperation(!schemaMissing, false, schemaMissing ? null : error.message, false);
       return localEvents;
@@ -426,7 +437,10 @@ export async function fetchRemoteLearningActivityEvents(
     endSyncOperation(false);
     return merged;
   } catch (err) {
-    console.warn('[LearningActivity] Error querying user_learning_activity_events:', err);
+    logDiagnostic('warn', 'ACTIVITY_EVENTS_QUERY_ERROR', 'Error querying learning activity events.', {
+      err,
+      meta: { resourceType: 'learning_activity', operation: 'query', fallbackUsed: true },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch learning activity');
     return localEvents;
   }
@@ -461,7 +475,10 @@ export async function upsertRemoteLearningActivityEvent(
     if (error) {
       const schemaMissing = isMissingSchemaObjectError(error);
       if (!schemaMissing) {
-        console.warn('[LearningActivity] Remote upsert failed, queued for retry:', error.message);
+        logDiagnostic('warn', 'ACTIVITY_EVENT_UPSERT_QUEUED', 'Learning activity event upsert failed; queued for retry.', {
+          err: error,
+          meta: { resourceType: 'learning_activity', operation: 'upsert', retryQueued: true },
+        });
       }
       enqueuePendingActivityEvent(userId, event);
       // Do not raise global error state when migration table is not yet deployed
@@ -472,7 +489,10 @@ export async function upsertRemoteLearningActivityEvent(
     endSyncOperation(false);
     return { synced: true };
   } catch (err) {
-    console.warn('[LearningActivity] Error syncing learning activity event:', err);
+    logDiagnostic('warn', 'ACTIVITY_EVENT_SYNC_ERROR', 'Error syncing learning activity event; queued for retry.', {
+      err,
+      meta: { resourceType: 'learning_activity', operation: 'sync', retryQueued: true },
+    });
     enqueuePendingActivityEvent(userId, event);
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to sync learning activity');
     return { synced: false };
@@ -600,7 +620,10 @@ if (typeof window !== 'undefined') {
     const activeUserId = getCurrentSyncSession().userId;
     if (activeUserId && isPersonalDataSyncEnabled() && !isSyncSessionRevoked()) {
       retryPendingLearningActivityEvents(activeUserId).catch((err) =>
-        console.warn('[LearningActivity] Auto-retry on online failed:', err)
+        logDiagnostic('warn', 'ACTIVITY_ONLINE_RETRY_FAILED', 'Auto-retry on online failed for learning activity.', {
+          err,
+          meta: { resourceType: 'learning_activity', operation: 'sync' },
+        })
       );
     }
   });
