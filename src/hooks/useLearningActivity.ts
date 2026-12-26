@@ -1,7 +1,7 @@
-import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from '@/context/AuthContext';
 import { useRevision } from '@/context/RevisionContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { msUntilNextLocalMidnight, toLocalDateKey, type LocalDateKey } from '@/lib/dateUtils';
 import {
   buildActivityCalendar,
@@ -9,6 +9,10 @@ import {
   type ActivityPeriodSelection,
   type LearningActivityEvent,
 } from '@/lib/learningActivity';
+import {
+  computeNeuralStreak,
+  type NeuralStreakMetrics,
+} from '@/lib/neuralStreak';
 import {
   ensureReadingTrackingStartDate,
   fetchRemoteLearningActivityEvents,
@@ -18,8 +22,13 @@ import {
   subscribeLearningActivity,
 } from '@/lib/supabase/learningActivityService';
 
+export interface UseLearningActivityOptions {
+  autoHydrate?: boolean;
+}
+
 export interface UseLearningActivityResult {
   calendar: ActivityCalendarData;
+  neuralStreak: NeuralStreakMetrics;
   period: ActivityPeriodSelection;
   setPeriod: (period: ActivityPeriodSelection) => void;
   loading: boolean;
@@ -28,7 +37,10 @@ export interface UseLearningActivityResult {
   completedReadingTodayNoteIds: ReadonlySet<string>;
 }
 
-export function useLearningActivity(): UseLearningActivityResult {
+export function useLearningActivity(
+  options: UseLearningActivityOptions = {}
+): UseLearningActivityResult {
+  const { autoHydrate = true } = options;
   const auth = useContext(AuthContext);
   const isAuthenticated = auth?.isAuthenticated ?? false;
   const userId = auth?.user?.id ?? null;
@@ -61,7 +73,7 @@ export function useLearningActivity(): UseLearningActivityResult {
 
   // Hydrate remote events and tracking start date when authenticated
   useEffect(() => {
-    if (!isAuthenticated || !userId) return;
+    if (!autoHydrate || !isAuthenticated || !userId) return;
 
     let isMounted = true;
     setLoading(true);
@@ -77,7 +89,10 @@ export function useLearningActivity(): UseLearningActivityResult {
         return retryPendingLearningActivityEvents(userId);
       })
       .catch((err) => {
-        logDiagnostic('warn', 'LEARNING_ACTIVITY_HYDRATION_SKIPPED', 'Learning activity hydration skipped; using local data.', { err, meta: { resourceType: 'learning_activity', operation: 'hydrate', fallbackUsed: true } });
+        logDiagnostic('warn', 'LEARNING_ACTIVITY_HYDRATION_SKIPPED', 'Learning activity hydration skipped; using local data.', {
+          err,
+          meta: { resourceType: 'learning_activity', operation: 'hydrate', fallbackUsed: true },
+        });
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -86,7 +101,7 @@ export function useLearningActivity(): UseLearningActivityResult {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, userId]);
+  }, [autoHydrate, isAuthenticated, userId]);
 
   // Keep todayKey updated across local midnight
   useEffect(() => {
@@ -126,6 +141,16 @@ export function useLearningActivity(): UseLearningActivityResult {
     });
   }, [revisions, events, trackingStartedAt, period, todayKey]);
 
+  const neuralStreak = useMemo<NeuralStreakMetrics>(
+    () =>
+      computeNeuralStreak({
+        revisions,
+        events,
+        todayKey,
+      }),
+    [revisions, events, todayKey]
+  );
+
   const completedReadingTodayNoteIds = useMemo<ReadonlySet<string>>(() => {
     const set = new Set<string>();
     for (const evt of events) {
@@ -138,6 +163,7 @@ export function useLearningActivity(): UseLearningActivityResult {
 
   return {
     calendar,
+    neuralStreak,
     period,
     setPeriod,
     loading,

@@ -1130,7 +1130,25 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
           dueTodayCount: 1,
           overdueCount: 0,
           totalUniqueRevised: 5,
-          streakDays: 6,
+          streakDays: 11,
+        },
+        neuralStreak: {
+          currentStreak: 11,
+          longestStreak: 11,
+          activeToday: true,
+          status: "active_today",
+          totalActiveDays: 11,
+          lastActiveDate: "2026-12-25",
+          todayKey: "2026-12-25",
+          currentWeekDays: [
+            { date: "2026-12-21", weekdayIndex: 0, shortLabel: "Mo", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-22", weekdayIndex: 1, shortLabel: "Tu", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-23", weekdayIndex: 2, shortLabel: "We", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-24", weekdayIndex: 3, shortLabel: "Th", active: true, isToday: false, isFuture: false },
+            { date: "2026-12-25", weekdayIndex: 4, shortLabel: "Fr", active: true, isToday: true, isFuture: false },
+            { date: "2026-12-26", weekdayIndex: 5, shortLabel: "Sa", active: false, isToday: false, isFuture: true },
+            { date: "2026-12-27", weekdayIndex: 6, shortLabel: "Su", active: false, isToday: false, isFuture: true },
+          ],
         },
         totalBookmarks: 8,
         totalRevisions: 19,
@@ -1138,17 +1156,27 @@ test("14. Rendering Compatibility: Dashboard MasteryHud renders metric watermark
     ),
   );
 
-  // Foreground metrics & navigation preserved
+  // Foreground metrics & Neural Streak preserved
   assert.ok(html.includes("Library Coverage"));
   assert.ok(html.includes("42%"));
   assert.ok(html.includes("11 of 27 notes completed"));
   assert.ok(html.includes("Library Learning"));
   assert.ok(html.includes("Schedule Adherence"));
   assert.ok(html.includes("N/A"));
-  assert.ok(html.includes("6"));
-  assert.ok(html.includes("19 revisions"));
-  assert.ok(html.includes("8 pinned"));
-  assert.ok(html.includes('href="/bookmarks"'));
+  assert.ok(html.includes("Neural Streak"));
+  assert.ok(html.includes("11"));
+  assert.ok(html.includes("days streak"));
+  assert.ok(html.includes("Active today"));
+  assert.ok(html.includes("Personal best"));
+  assert.ok(html.includes("11 days"));
+  for (const label of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
+    assert.ok(html.includes(label), `Missing weekday label ${label}`);
+  }
+  assert.ok(html.includes("fill-amber-500"));
+  assert.ok(html.includes("text-muted/35"));
+  assert.ok(!html.includes("19 revisions"));
+  assert.ok(!html.includes("8 pinned"));
+  assert.ok(!html.includes('href="/bookmarks"'));
 
   // Watermark accents & geometry
   assert.ok(
