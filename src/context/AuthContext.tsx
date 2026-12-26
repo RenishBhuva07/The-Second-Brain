@@ -37,6 +37,7 @@ import {
   registerSessionVerifier,
   setActiveSyncSession,
 } from '@/lib/supabase/personalDataService';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { startForegroundHeartbeat } from '@/lib/supabase/sessionHeartbeat';
 
 const DEVICE_LOCKED_STORAGE_KEY = 'second-brain.device-locked';
@@ -126,7 +127,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const status = await getAuthStatus();
       setAuthStatus(status);
     } catch (err) {
-      console.warn('[AuthProvider] Notice: could not fetch auth status', err);
+      logDiagnostic('warn', 'AUTH_STATUS_FETCH_FAILED', 'Unable to fetch authentication status.', {
+        err,
+        meta: { resourceType: 'auth', operation: 'fetch' },
+      });
     }
   }, []);
 
@@ -362,7 +366,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           invalidateSyncSession();
         }
       } catch (err) {
-        console.warn('[AuthProvider] Session retrieval error:', err);
+        logDiagnostic('warn', 'AUTH_SESSION_RETRIEVAL_FAILED', 'Failed to retrieve active session.', {
+          err,
+          meta: { resourceType: 'session', operation: 'fetch' },
+        });
         if (isMounted) {
           setAuthLifecycleState('signed_out');
         }
@@ -782,7 +789,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 3. Clear in-memory / Supabase client session
       await supabase.auth.signOut({ scope: 'local' });
     } catch (err) {
-      console.warn('[AuthProvider] Lock workspace error:', err);
+      logDiagnostic('warn', 'AUTH_LOCK_WORKSPACE_FAILED', 'Error while locking workspace.', {
+        err,
+        meta: { resourceType: 'session', operation: 'lock' },
+      });
     } finally {
       setSession(null);
       setUser(null);
@@ -807,7 +817,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await revokeSession('local');
       await supabase.auth.signOut({ scope: 'local' });
     } catch (err) {
-      console.warn('[AuthProvider] Signout error:', err);
+      logDiagnostic('warn', 'AUTH_SIGNOUT_FAILED', 'Error during local sign-out.', {
+        err,
+        meta: { resourceType: 'session', operation: 'signout' },
+      });
     } finally {
       setSession(null);
       setUser(null);
@@ -832,7 +845,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await revokeSession('global');
       await supabase.auth.signOut({ scope: 'global' });
     } catch (err) {
-      console.warn('[AuthProvider] Global signout error:', err);
+      logDiagnostic('warn', 'AUTH_GLOBAL_SIGNOUT_FAILED', 'Error during global sign-out.', {
+        err,
+        meta: { resourceType: 'session', operation: 'signout' },
+      });
     } finally {
       setSession(null);
       setUser(null);

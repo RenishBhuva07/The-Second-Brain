@@ -6,6 +6,8 @@
 // consumption, session binding, domain scoping, and safe diagnostic logging.
 // ==============================================================================
 
+import { categorizeEdgeError, logEdgeDiagnostic } from './diagnosticLogger.ts';
+
 export const WEBAUTHN_CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -187,29 +189,12 @@ function normalizeTransports(transports?: unknown): string[] {
   return ['internal'];
 }
 
-function summarizeId(id: string | null | undefined): string | null {
-  if (!id) return null;
-  return id.length > 8 ? `${id.slice(0, 8)}...` : id;
-}
-
 export function defaultDiagnosticLogger(
   level: DiagnosticLevel,
   event: string,
   meta: Record<string, unknown>
 ): void {
-  const payload = JSON.stringify({
-    scope: 'auth-gate.webauthn',
-    event,
-    timestamp: new Date().toISOString(),
-    ...meta,
-  });
-  if (level === 'error') {
-    console.error(payload);
-  } else if (level === 'warn') {
-    console.warn(payload);
-  } else {
-    console.info(payload);
-  }
+  logEdgeDiagnostic(level, 'auth-gate.webauthn', event, meta);
 }
 
 export async function issueWebAuthnChallenge(params: {
@@ -309,12 +294,9 @@ export async function issueWebAuthnChallenge(params: {
 
     log('info', 'webauthn.challenge.generated', {
       purpose,
-      rp_id: originConfig.rpId,
-      origin: originConfig.origin,
-      user_id: summarizeId(ownerUserId),
-      session_id: summarizeId(sessionId),
+      has_user_id: Boolean(ownerUserId),
+      has_session_id: Boolean(sessionId),
       excluded_count: domainPasskeys.length,
-      expires_at: expiresAt,
     });
 
     try {
@@ -402,11 +384,8 @@ export async function issueWebAuthnChallenge(params: {
 
   log('info', 'webauthn.challenge.generated', {
     purpose: 'authentication',
-    rp_id: originConfig.rpId,
-    origin: originConfig.origin,
-    user_id: summarizeId(ownerUserId),
+    has_user_id: Boolean(ownerUserId),
     allowed_count: domainPasskeys.length,
-    expires_at: expiresAt,
   });
 
   try {
@@ -535,11 +514,9 @@ export async function completePasskeyRegistration(params: {
   }
 
   log('info', 'webauthn.challenge.lookup', {
-    challenge_id: challengeId,
     purpose: 'registration',
-    rp_id: originConfig.rpId,
-    origin: originConfig.origin,
-    session_id: summarizeId(sessionId),
+    has_challenge_id: Boolean(challengeId),
+    has_session_id: Boolean(sessionId),
   });
 
   let consumed: ConsumeChallengeResult;
@@ -692,10 +669,9 @@ export async function completePasskeyRegistration(params: {
     const isOriginOrRpMismatch =
       errMsg.toLowerCase().includes('origin') || errMsg.toLowerCase().includes('rp id');
     log('warn', 'webauthn.registration.verify_failed', {
-      challenge_id: consumed.id,
-      rp_id: originConfig.rpId,
-      origin: originConfig.origin,
-      reason: errMsg,
+      purpose: 'registration',
+      reason: isOriginOrRpMismatch ? 'origin_or_rp_id_mismatch' : 'verified_false',
+      error_category: categorizeEdgeError(verifyErr),
     });
     return {
       status: isOriginOrRpMismatch ? 403 : 400,
@@ -748,15 +724,13 @@ export async function completePasskeyRegistration(params: {
     });
 
     log('info', 'webauthn.passkey.persisted', {
-      rp_id: originConfig.rpId,
-      origin: originConfig.origin,
-      device_label: deviceLabel.trim(),
+      purpose: 'registration',
+      has_device_label: Boolean(deviceLabel.trim()),
     });
   } catch (insertErr) {
     log('error', 'webauthn.passkey.persist_failed', {
-      rp_id: originConfig.rpId,
-      origin: originConfig.origin,
-      message: insertErr instanceof Error ? insertErr.message : 'Database insert failed',
+      purpose: 'registration',
+      error_category: categorizeEdgeError(insertErr),
     });
     return {
       status: 500,
@@ -991,6 +965,7 @@ export async function completePasskeyAuthentication(params: {
     };
   }
 
+
   let verification: Awaited<ReturnType<WebAuthnCryptoAdapter['verifyAuthenticationResponse']>>;
   try {
     verification = await crypto.verifyAuthenticationResponse({
@@ -1012,10 +987,9 @@ export async function completePasskeyAuthentication(params: {
     const isOriginOrRpMismatch =
       errMsg.toLowerCase().includes('origin') || errMsg.toLowerCase().includes('rp id');
     log('warn', 'webauthn.auth.verify_failed', {
-      challenge_id: consumed.id,
-      rp_id: originConfig.rpId,
-      origin: originConfig.origin,
-      reason: errMsg,
+      purpose: 'authentication',
+      reason: isOriginOrRpMismatch ? 'origin_or_rp_id_mismatch' : 'verified_false',
+      error_category: categorizeEdgeError(verifyErr),
     });
     return {
       status: isOriginOrRpMismatch ? 403 : 401,
