@@ -14,6 +14,7 @@ import {
   stripNeuralChallengesBlocks,
 } from '../lib/neuralChallenges.ts';
 import { generateRandomUUID } from '../lib/uuid.ts';
+import { logDiagnostic } from '../lib/diagnosticLogger.ts';
 import { normalizeSubcategory, resolveDbSubcategoryPatch } from '../lib/classification.ts';
 import {
   beginSyncOperation,
@@ -1357,7 +1358,10 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       .order('version', { ascending: false });
 
     if (fetchErr) {
-      console.warn('[SupabasePersonalNoteRepository] Failed to fetch note versions:', fetchErr.message);
+      logDiagnostic('warn', 'NOTE_VERSIONS_FETCH_FAILED', 'Failed to fetch note version history.', {
+        err: fetchErr,
+        meta: { resourceType: 'note_versions', operation: 'fetch' },
+      });
       return [];
     }
     return rows || [];

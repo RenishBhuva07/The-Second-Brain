@@ -3,6 +3,7 @@ import { categories } from '../data/categories.ts';
 import type { Topic, TopicMeta, NoteMeta } from '../types/content.ts';
 import { countCodeExamples, extractHeadings, toPlainText } from './noteUtils.ts';
 import { slugToUUID } from './uuid.ts';
+import { logDiagnostic } from './diagnosticLogger.ts';
 
 interface TopicModule {
   default: ComponentType;
@@ -56,7 +57,10 @@ function resolveSource(value: string | { default: string } | undefined): string 
 const loadedTopics: Topic[] = Object.entries(topicModules).flatMap(([path, module]) => {
   const meta: Partial<TopicMeta> | undefined = module.meta;
   if (!isTopicMeta(meta)) {
-    console.warn(`The Second Brain: skipped ${path} because its meta export is incomplete or has an unknown category.`);
+    logDiagnostic('warn', 'CONTENT_META_INCOMPLETE', 'Skipped local content module with incomplete metadata.', {
+      meta: { resourceType: 'content_registry', operation: 'hydrate' },
+      devOnly: true,
+    });
     return [];
   }
   const source = resolveSource(topicSources[path]);

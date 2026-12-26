@@ -6,6 +6,7 @@ import type { RecentView } from '../../context/UserDataContext.tsx';
 import type { RevisionRecord } from '../../types/revision.ts';
 import type { RevisionStore } from '../revisionService.ts';
 import { slugToUUID } from '../uuid.ts';
+import { logDiagnostic } from '../diagnosticLogger.ts';
 
 // Storage keys controlling activation and migration status
 export const MIGRATION_COMPLETED_KEY = 'second-brain.migration.completed';
@@ -487,7 +488,10 @@ function saveUnsynchronizedQueue(queue: UnsynchronizedOp[]): void {
       localStorage.setItem(UNSYNCHRONIZED_OPS_STORAGE_KEY, JSON.stringify(queue));
     }
   } catch (err) {
-    console.warn('[PersonalDataService] Failed to persist unsynchronized queue to localStorage:', err);
+    logDiagnostic('warn', 'SYNC_QUEUE_PERSIST_FAILED', 'Failed to persist unsynchronized sync queue.', {
+      err,
+      meta: { resourceType: 'sync_queue', operation: 'persist' },
+    });
   }
   notifySyncStatusChange();
 }
@@ -961,7 +965,10 @@ export async function recoverPendingSynchronization(options?: {
       try {
         await handler(sessionAtStart.userId, client);
       } catch (err) {
-        console.warn('[PersonalDataService] External queue recovery error:', err);
+        logDiagnostic('warn', 'SYNC_EXTERNAL_RECOVERY_FAILED', 'External sync queue recovery encountered an error.', {
+          err,
+          meta: { resourceType: 'sync_queue', operation: 'sync' },
+        });
       }
     }
   };
@@ -985,8 +992,11 @@ if (typeof window !== 'undefined') {
     notifySyncStatusChange();
     if (isPersonalDataSyncEnabled()) {
       recoverPendingSynchronization().catch((err) =>
-        console.warn('[PersonalDataService] Auto-retry on online failed:', err)
-      );
+        logDiagnostic('warn', 'SYNC_ONLINE_RETRY_FAILED', 'Auto-retry on online event failed.', {
+          err,
+          meta: { resourceType: 'sync_queue', operation: 'sync' },
+        })
+      );;
     }
   });
   window.addEventListener('offline', () => {
@@ -1162,7 +1172,10 @@ export async function fetchRemoteFavorites(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote favorites:', error.message);
+      logDiagnostic('warn', 'SYNC_FAVORITES_FETCH_FAILED', 'Failed to fetch remote favorites.', {
+        err: error,
+        meta: { resourceType: 'favorites', operation: 'fetch' },
+      });
       endSyncOperation(true, false, error.message);
       return [];
     }
@@ -1170,7 +1183,10 @@ export async function fetchRemoteFavorites(
     endSyncOperation(false);
     return (data || []).map((row) => row.slug);
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_favorites:', err);
+    logDiagnostic('warn', 'SYNC_FAVORITES_QUERY_ERROR', 'Error querying remote favorites.', {
+      err,
+      meta: { resourceType: 'favorites', operation: 'query' },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch favorites');
     return [];
   }
@@ -1197,7 +1213,10 @@ export async function upsertRemoteFavorite(
     );
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to upsert remote favorite:', error.message);
+      logDiagnostic('warn', 'SYNC_FAVORITE_UPSERT_FAILED', 'Failed to upsert remote favorite.', {
+        err: error,
+        meta: { resourceType: 'favorites', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('favorite_upsert', userId, { slug, noteId });
@@ -1208,7 +1227,10 @@ export async function upsertRemoteFavorite(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving remote favorite:', err);
+    logDiagnostic('warn', 'SYNC_FAVORITE_SAVE_ERROR', 'Error saving remote favorite.', {
+      err,
+      meta: { resourceType: 'favorites', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('favorite_upsert', userId, { slug, noteId });
@@ -1234,7 +1256,10 @@ export async function deleteRemoteFavorite(
       .eq('slug', slug);
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to delete remote favorite:', error.message);
+      logDiagnostic('warn', 'SYNC_FAVORITE_DELETE_FAILED', 'Failed to delete remote favorite.', {
+        err: error,
+        meta: { resourceType: 'favorites', operation: 'delete', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('favorite_delete', userId, { slug });
@@ -1245,7 +1270,10 @@ export async function deleteRemoteFavorite(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error deleting remote favorite:', err);
+    logDiagnostic('warn', 'SYNC_FAVORITE_DELETE_ERROR', 'Error deleting remote favorite.', {
+      err,
+      meta: { resourceType: 'favorites', operation: 'delete', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('favorite_delete', userId, { slug });
@@ -1267,12 +1295,18 @@ export async function clearAllRemoteFavorites(
       .eq('user_id', userId);
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to clear remote favorites:', error.message);
+      logDiagnostic('warn', 'SYNC_FAVORITES_CLEAR_FAILED', 'Failed to clear remote favorites.', {
+        err: error,
+        meta: { resourceType: 'favorites', operation: 'clear' },
+      });
       return false;
     }
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error clearing remote favorites:', err);
+    logDiagnostic('warn', 'SYNC_FAVORITES_CLEAR_ERROR', 'Error clearing remote favorites.', {
+      err,
+      meta: { resourceType: 'favorites', operation: 'clear' },
+    });
     return false;
   }
 }
@@ -1300,7 +1334,10 @@ export async function fetchRemoteBookmarks(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote bookmarks:', error.message);
+      logDiagnostic('warn', 'SYNC_BOOKMARKS_FETCH_FAILED', 'Failed to fetch remote bookmarks.', {
+        err: error,
+        meta: { resourceType: 'bookmarks', operation: 'fetch' },
+      });
       endSyncOperation(true, false, error.message);
       return [];
     }
@@ -1308,7 +1345,10 @@ export async function fetchRemoteBookmarks(
     endSyncOperation(false);
     return (data || []).map((row) => row.slug);
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_bookmarks:', err);
+    logDiagnostic('warn', 'SYNC_BOOKMARKS_QUERY_ERROR', 'Error querying remote bookmarks.', {
+      err,
+      meta: { resourceType: 'bookmarks', operation: 'query' },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch bookmarks');
     return [];
   }
@@ -1335,7 +1375,10 @@ export async function upsertRemoteBookmark(
     );
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to upsert remote bookmark:', error.message);
+      logDiagnostic('warn', 'SYNC_BOOKMARK_UPSERT_FAILED', 'Failed to upsert remote bookmark.', {
+        err: error,
+        meta: { resourceType: 'bookmarks', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
@@ -1346,7 +1389,10 @@ export async function upsertRemoteBookmark(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving remote bookmark:', err);
+    logDiagnostic('warn', 'SYNC_BOOKMARK_SAVE_ERROR', 'Error saving remote bookmark.', {
+      err,
+      meta: { resourceType: 'bookmarks', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('bookmark_upsert', userId, { slug, noteId });
@@ -1372,7 +1418,10 @@ export async function deleteRemoteBookmark(
       .eq('slug', slug);
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to delete remote bookmark:', error.message);
+      logDiagnostic('warn', 'SYNC_BOOKMARK_DELETE_FAILED', 'Failed to delete remote bookmark.', {
+        err: error,
+        meta: { resourceType: 'bookmarks', operation: 'delete', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('bookmark_delete', userId, { slug });
@@ -1383,7 +1432,10 @@ export async function deleteRemoteBookmark(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error deleting remote bookmark:', err);
+    logDiagnostic('warn', 'SYNC_BOOKMARK_DELETE_ERROR', 'Error deleting remote bookmark.', {
+      err,
+      meta: { resourceType: 'bookmarks', operation: 'delete', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('bookmark_delete', userId, { slug });
@@ -1422,7 +1474,10 @@ export async function fetchRemoteRecentViews(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote recent views:', error.message);
+      logDiagnostic('warn', 'SYNC_RECENT_VIEWS_FETCH_FAILED', 'Failed to fetch remote recent views.', {
+        err: error,
+        meta: { resourceType: 'recent_views', operation: 'fetch' },
+      });
       endSyncOperation(true, false, error.message);
       return [];
     }
@@ -1434,7 +1489,10 @@ export async function fetchRemoteRecentViews(
       noteId: row.note_id ?? undefined,
     }));
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_recent_views:', err);
+    logDiagnostic('warn', 'SYNC_RECENT_VIEWS_QUERY_ERROR', 'Error querying remote recent views.', {
+      err,
+      meta: { resourceType: 'recent_views', operation: 'query' },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch recent views');
     return [];
   }
@@ -1478,7 +1536,10 @@ async function executeUpsertRecentViewOutcome(
         endSyncOperation(true, false, error.message);
         return 'retryable_failure';
       }
-      console.warn('[PersonalDataService] Failed to record remote recent view:', error.message);
+      logDiagnostic('warn', 'SYNC_RECENT_VIEW_UPSERT_FAILED', 'Failed to record remote recent view.', {
+        err: error,
+        meta: { resourceType: 'recent_views', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
@@ -1489,7 +1550,10 @@ async function executeUpsertRecentViewOutcome(
     endSyncOperation(false);
     return 'succeeded';
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving remote recent view:', err);
+    logDiagnostic('warn', 'SYNC_RECENT_VIEW_SAVE_ERROR', 'Error saving remote recent view.', {
+      err,
+      meta: { resourceType: 'recent_views', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('recent_view_upsert', userId, { slug, viewedAt: viewedAtMs, noteId });
@@ -1533,14 +1597,20 @@ export async function deleteRemoteRecentView(
       .eq('slug', slug);
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to delete remote recent view:', error.message);
+      logDiagnostic('warn', 'SYNC_RECENT_VIEW_DELETE_FAILED', 'Failed to delete remote recent view.', {
+        err: error,
+        meta: { resourceType: 'recent_views', operation: 'delete' },
+      });
       endSyncOperation(true);
       return false;
     }
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error deleting remote recent view:', err);
+    logDiagnostic('warn', 'SYNC_RECENT_VIEW_DELETE_ERROR', 'Error deleting remote recent view.', {
+      err,
+      meta: { resourceType: 'recent_views', operation: 'delete' },
+    });
     endSyncOperation(true);
     return false;
   }
@@ -1582,7 +1652,10 @@ export async function fetchRemoteReadingProgressRecords(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote reading progress:', error.message);
+      logDiagnostic('warn', 'SYNC_PROGRESS_FETCH_FAILED', 'Failed to fetch remote reading progress.', {
+        err: error,
+        meta: { resourceType: 'reading_progress', operation: 'fetch' },
+      });
       endSyncOperation(true, false, error.message);
       return { records: [], failed: true, errorMessage: error.message };
     }
@@ -1597,7 +1670,10 @@ export async function fetchRemoteReadingProgressRecords(
     return { records, failed: false };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to fetch reading progress';
-    console.warn('[PersonalDataService] Error querying user_reading_progress:', err);
+    logDiagnostic('warn', 'SYNC_PROGRESS_QUERY_ERROR', 'Error querying remote reading progress.', {
+      err,
+      meta: { resourceType: 'reading_progress', operation: 'query' },
+    });
     endSyncOperation(true, false, message);
     return { records: [], failed: true, errorMessage: message };
   }
@@ -1652,7 +1728,10 @@ async function executeUpsertReadingProgress(
           rpcError.code !== '42883' &&
           !rpcError.message?.includes('upsert_reading_progress')
         ) {
-          console.warn('[PersonalDataService] Failed to save reading progress via RPC:', rpcError.message);
+          logDiagnostic('warn', 'SYNC_PROGRESS_RPC_FAILED', 'Failed to save reading progress via RPC.', {
+            err: rpcError,
+            meta: { resourceType: 'reading_progress', operation: 'rpc', retryQueued: !skipQueue },
+          });
           void reportAuthOrRlsError(rpcError);
           if (!skipQueue) {
             queueFailedOperation('reading_progress_upsert', userId, { slug, progress: clampedProgress, noteId: resolvedId });
@@ -1663,7 +1742,10 @@ async function executeUpsertReadingProgress(
       } catch (rpcErr: unknown) {
         const msg = rpcErr instanceof Error ? rpcErr.message : String(rpcErr ?? '');
         if (!msg.includes('PGRST202') && !msg.includes('42883') && !msg.includes('upsert_reading_progress')) {
-          console.warn('[PersonalDataService] RPC reading progress error:', rpcErr);
+          logDiagnostic('warn', 'SYNC_PROGRESS_RPC_ERROR', 'Reading progress RPC threw an error.', {
+            err: rpcErr,
+            meta: { resourceType: 'reading_progress', operation: 'rpc', retryQueued: !skipQueue },
+          });
           void reportAuthOrRlsError(rpcErr);
           if (!skipQueue) {
             queueFailedOperation('reading_progress_upsert', userId, { slug, progress: clampedProgress, noteId: resolvedId });
@@ -1711,7 +1793,10 @@ async function executeUpsertReadingProgress(
         .eq('slug', existingRow.slug);
 
       if (renameErr) {
-        console.warn('[PersonalDataService] Failed to migrate renamed reading progress:', renameErr.message);
+        logDiagnostic('warn', 'SYNC_PROGRESS_RENAME_FAILED', 'Failed to migrate renamed reading progress.', {
+          err: renameErr,
+          meta: { resourceType: 'reading_progress', operation: 'upsert' },
+        });
         void reportAuthOrRlsError(renameErr);
         if (!skipQueue) {
           queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
@@ -1745,7 +1830,10 @@ async function executeUpsertReadingProgress(
     );
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to save reading progress:', error.message);
+      logDiagnostic('warn', 'SYNC_PROGRESS_SAVE_FAILED', 'Failed to save reading progress.', {
+        err: error,
+        meta: { resourceType: 'reading_progress', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('reading_progress_upsert', userId, { slug, progress: monotonicProgress, noteId: resolvedId });
@@ -1757,7 +1845,10 @@ async function executeUpsertReadingProgress(
       return monotonicProgress;
     }
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving reading progress:', err);
+    logDiagnostic('warn', 'SYNC_PROGRESS_SAVE_ERROR', 'Error saving reading progress.', {
+      err,
+      meta: { resourceType: 'reading_progress', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('reading_progress_upsert', userId, { slug, progress, noteId });
@@ -1909,12 +2000,18 @@ export async function deleteRemoteReadingProgress(
       .eq('slug', slug);
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to delete remote reading progress:', error.message);
+      logDiagnostic('warn', 'SYNC_PROGRESS_DELETE_FAILED', 'Failed to delete remote reading progress.', {
+        err: error,
+        meta: { resourceType: 'reading_progress', operation: 'delete' },
+      });
       return false;
     }
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error deleting reading progress:', err);
+    logDiagnostic('warn', 'SYNC_PROGRESS_DELETE_ERROR', 'Error deleting remote reading progress.', {
+      err,
+      meta: { resourceType: 'reading_progress', operation: 'delete' },
+    });
     return false;
   }
 }
@@ -1942,7 +2039,10 @@ export async function fetchRemoteStudyReviews(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote study reviews:', error.message);
+      logDiagnostic('warn', 'SYNC_REVIEWS_FETCH_FAILED', 'Failed to fetch remote study reviews.', {
+        err: error,
+        meta: { resourceType: 'study_reviews', operation: 'fetch' },
+      });
       endSyncOperation(true, false, error.message);
       return {};
     }
@@ -1974,7 +2074,10 @@ export async function fetchRemoteStudyReviews(
     endSyncOperation(false);
     return store;
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_note_revisions:', err);
+    logDiagnostic('warn', 'SYNC_REVIEWS_QUERY_ERROR', 'Error querying remote study reviews.', {
+      err,
+      meta: { resourceType: 'study_reviews', operation: 'query' },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch note revisions');
     return {};
   }
@@ -2003,7 +2106,10 @@ export async function upsertRemoteStudyReview(
     );
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to upsert remote study review:', error.message);
+      logDiagnostic('warn', 'SYNC_REVIEW_UPSERT_FAILED', 'Failed to upsert remote study review.', {
+        err: error,
+        meta: { resourceType: 'study_reviews', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('study_review_upsert', userId, { record });
@@ -2014,7 +2120,10 @@ export async function upsertRemoteStudyReview(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving study review:', err);
+    logDiagnostic('warn', 'SYNC_REVIEW_SAVE_ERROR', 'Error saving remote study review.', {
+      err,
+      meta: { resourceType: 'study_reviews', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('study_review_upsert', userId, { record });
@@ -2039,7 +2148,10 @@ export async function deleteRemoteStudyReview(
     });
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to delete remote study review:', error.message);
+      logDiagnostic('warn', 'SYNC_REVIEW_DELETE_FAILED', 'Failed to delete remote study review.', {
+        err: error,
+        meta: { resourceType: 'study_reviews', operation: 'delete', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('study_review_delete', userId, { revisionId });
@@ -2050,7 +2162,10 @@ export async function deleteRemoteStudyReview(
     endSyncOperation(false);
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error deleting study review:', err);
+    logDiagnostic('warn', 'SYNC_REVIEW_DELETE_ERROR', 'Error deleting remote study review.', {
+      err,
+      meta: { resourceType: 'study_reviews', operation: 'delete', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('study_review_delete', userId, { revisionId });
@@ -2073,12 +2188,18 @@ export async function clearRemoteTopicStudyReviews(
     });
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to clear remote topic reviews:', error.message);
+      logDiagnostic('warn', 'SYNC_REVIEWS_CLEAR_FAILED', 'Failed to clear remote topic study reviews.', {
+        err: error,
+        meta: { resourceType: 'study_reviews', operation: 'clear' },
+      });
       return false;
     }
     return true;
   } catch (err) {
-    console.warn('[PersonalDataService] Error clearing topic reviews:', err);
+    logDiagnostic('warn', 'SYNC_REVIEWS_CLEAR_ERROR', 'Error clearing remote topic study reviews.', {
+      err,
+      meta: { resourceType: 'study_reviews', operation: 'clear' },
+    });
     return false;
   }
 }
@@ -2137,7 +2258,10 @@ export async function fetchRemoteUserSettings(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to fetch remote user settings:', error.message);
+      logDiagnostic('warn', 'SYNC_SETTINGS_FETCH_FAILED', 'Failed to fetch remote user settings.', {
+        err: error,
+        meta: { resourceType: 'settings', operation: 'fetch' },
+      });
       void reportAuthOrRlsError(error);
       endSyncOperation(true, false, error.message);
       return null;
@@ -2163,7 +2287,10 @@ export async function fetchRemoteUserSettings(
       updatedAt: data.updated_at,
     };
   } catch (err) {
-    console.warn('[PersonalDataService] Error querying user_settings:', err);
+    logDiagnostic('warn', 'SYNC_SETTINGS_QUERY_ERROR', 'Error querying remote user settings.', {
+      err,
+      meta: { resourceType: 'settings', operation: 'query' },
+    });
     endSyncOperation(true, false, err instanceof Error ? err.message : 'Failed to fetch user settings');
     return null;
   }
@@ -2211,7 +2338,10 @@ async function executeUpsertUserSettings(
     }
 
     if (error) {
-      console.warn('[PersonalDataService] Failed to save user settings:', error.message);
+      logDiagnostic('warn', 'SYNC_SETTINGS_SAVE_FAILED', 'Failed to save remote user settings.', {
+        err: error,
+        meta: { resourceType: 'settings', operation: 'upsert', retryQueued: !skipQueue },
+      });
       void reportAuthOrRlsError(error);
       if (!skipQueue) {
         queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });
@@ -2223,7 +2353,10 @@ async function executeUpsertUserSettings(
       return true;
     }
   } catch (err) {
-    console.warn('[PersonalDataService] Error saving user settings:', err);
+    logDiagnostic('warn', 'SYNC_SETTINGS_SAVE_ERROR', 'Error saving remote user settings.', {
+      err,
+      meta: { resourceType: 'settings', operation: 'upsert', retryQueued: !skipQueue },
+    });
     void reportAuthOrRlsError(err);
     if (!skipQueue) {
       queueFailedOperation('settings_upsert', userId, { settings, sidebarExpandedCategories });

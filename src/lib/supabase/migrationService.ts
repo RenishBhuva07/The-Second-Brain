@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './client.ts';
+import { logDiagnostic } from '../diagnosticLogger.ts';
 import type { Database, Json } from '../../types/database.ts';
 import { asLegacySupabaseClient } from '../../types/legacyDatabase.ts';
 import type { NoteTombstone, StoredUserNote } from '../../types/content.ts';
@@ -496,7 +497,10 @@ export async function executeMigration(
     });
     if (lockError) {
       if (lockError.code === 'PGRST202' || lockError.code === '42883') {
-        console.warn('[MigrationService] Notice: Lock RPC not available, proceeding with local guard.');
+        logDiagnostic('warn', 'MIGRATION_LOCK_RPC_FALLBACK', 'Migration lock RPC unavailable; proceeding with local guard.', {
+          err: lockError,
+          meta: { resourceType: 'migration', operation: 'rpc', fallbackUsed: true },
+        });
       } else {
         throw new Error(`Failed to acquire migration lock [${lockError.code}]: ${lockError.message}`);
       }
@@ -512,7 +516,10 @@ export async function executeMigration(
       throw err;
     }
     // If table or RPC does not exist (pre-migration testing), proceed with local lock guard
-    console.warn('[MigrationService] Notice: Lock acquisition fallback:', err);
+    logDiagnostic('warn', 'MIGRATION_LOCK_FALLBACK', 'Migration lock acquisition fell back to local guard.', {
+      err,
+      meta: { resourceType: 'migration', operation: 'lock', fallbackUsed: true },
+    });
   }
 
   try {
@@ -1079,7 +1086,10 @@ export async function executeMigration(
         p_counts: migratedCounts as any,
       });
     } catch (err) {
-      console.warn('[MigrationService] Notice: Server-side completion RPC fallback:', err);
+      logDiagnostic('warn', 'MIGRATION_COMPLETION_RPC_FALLBACK', 'Migration completion RPC fell back to local flags.', {
+        err,
+        meta: { resourceType: 'migration', operation: 'rpc', fallbackUsed: true },
+      });
     }
 
     // Activate both persistence layers together

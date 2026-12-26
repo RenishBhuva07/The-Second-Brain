@@ -9,6 +9,7 @@ import type { INoteRepository } from './INoteRepository.ts';
 import { LocalNoteRepository } from './LocalNoteRepository.ts';
 import { SupabaseNoteRepository } from './SupabaseNoteRepository.ts';
 import { SupabasePersonalNoteRepository } from './SupabasePersonalNoteRepository.ts';
+import { logDiagnostic } from '../lib/diagnosticLogger.ts';
 import {
   isPotentialAuthOrRlsError,
   isPhase5MigrationCompleted,
@@ -66,7 +67,10 @@ export class CompositeNoteRepository implements INoteRepository {
         if (isSyncSessionRevoked() || isPotentialAuthOrRlsError(err) || (err instanceof Error && err.message.toLowerCase().includes('unauthorized'))) {
           throw err;
         }
-        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+        logDiagnostic('warn', 'COMPOSITE_NOTES_FETCH_FALLBACK', 'Remote notes fetch failed; falling back to local cache.', {
+          err,
+          meta: { resourceType: 'notes', operation: 'fetch', fallbackUsed: true },
+        });
         if (isPhase5MigrationCompleted() && isRemoteNotePersistenceEnabled()) {
           const cachedNotes = await this.localRepo.getAllNotes();
           return cachedNotes.filter((n) => !n.meta.isArchived);
@@ -129,7 +133,10 @@ export class CompositeNoteRepository implements INoteRepository {
       try {
         return await this.remotePersonalRepo.getNoteBySlug(slug);
       } catch (err) {
-        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+        logDiagnostic('warn', 'COMPOSITE_NOTE_SLUG_FALLBACK', 'Remote note lookup failed; falling back to local cache.', {
+          err,
+          meta: { resourceType: 'notes', operation: 'fetch', fallbackUsed: true },
+        });
       }
     }
 
@@ -150,7 +157,10 @@ export class CompositeNoteRepository implements INoteRepository {
       try {
         return await this.remotePersonalRepo.getNoteById(id);
       } catch (err) {
-        console.warn('[CompositeNoteRepository] Remote fetch failed, falling back to local:', err);
+        logDiagnostic('warn', 'COMPOSITE_NOTE_ID_FALLBACK', 'Remote note lookup failed; falling back to local cache.', {
+          err,
+          meta: { resourceType: 'notes', operation: 'fetch', fallbackUsed: true },
+        });
       }
     }
 
