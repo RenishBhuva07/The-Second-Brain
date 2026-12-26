@@ -1010,7 +1010,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: config, error: cfgErr } = await supabaseAdmin
         .from('owner_security_config')
-        .select('pin_hash, recovery_in_progress, locked_until')
+        .select('pin_hash, recovery_in_progress')
         .eq('user_id', ownerUserId)
         .maybeSingle();
 
@@ -1035,14 +1035,6 @@ Deno.serve(async (req: Request) => {
           valid: false,
           status: 'recovery_required',
           code: 'RECOVERY_IN_PROGRESS',
-        });
-      }
-
-      if (config.locked_until && new Date(config.locked_until).getTime() > Date.now()) {
-        return createErrorResponse('Workspace is temporarily security-locked', 403, {
-          valid: false,
-          status: 'security_locked',
-          code: 'SECURITY_LOCKED',
         });
       }
 

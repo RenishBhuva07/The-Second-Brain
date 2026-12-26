@@ -795,16 +795,16 @@ export async function completePasskeyAuthentication(params: {
     };
   }
 
-  const reservation = await repo.reserveAuthAttempt();
-  if (!reservation.allowed) {
+  // Check lockout status first without consuming an attempt on non-credential errors
+  const lockStatus = await repo.isLockedOut(ownerUserId);
+  if (lockStatus.locked) {
     return {
       status: 429,
       body: {
         success: false,
-        error:
-          reservation.error || 'Account is temporarily locked due to too many failed attempts',
-        locked_until: reservation.lockedUntil,
-        remaining_seconds: reservation.remainingSeconds,
+        error: 'Account is temporarily locked due to too many failed attempts',
+        locked_until: lockStatus.lockedUntil,
+        remaining_seconds: lockStatus.remainingSeconds,
       },
     };
   }
@@ -965,6 +965,21 @@ export async function completePasskeyAuthentication(params: {
     };
   }
 
+  // Reserve an attempt only now that challenge, origin/RP ID, and passkey lookup
+  // succeeded; non-credential ceremony errors must never trigger false lockouts.
+  const reservation = await repo.reserveAuthAttempt();
+  if (!reservation.allowed) {
+    return {
+      status: 429,
+      body: {
+        success: false,
+        error:
+          reservation.error || 'Account is temporarily locked due to too many failed attempts',
+        locked_until: reservation.lockedUntil,
+        remaining_seconds: reservation.remainingSeconds,
+      },
+    };
+  }
 
   let verification: Awaited<ReturnType<WebAuthnCryptoAdapter['verifyAuthenticationResponse']>>;
   try {
