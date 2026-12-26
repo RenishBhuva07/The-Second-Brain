@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNotes } from '@/context/NotesContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   checkRemoteMigrationStatus,
   createBackupArchive,
@@ -76,7 +77,10 @@ export function DataMigrationSection() {
         if (isMounted) setInspection(data);
       })
       .catch((err) => {
-        console.warn('[DataMigrationSection] Local inspection failed:', err);
+        logDiagnostic('warn', 'MIGRATION_LOCAL_INSPECT_FAILED', 'Failed to inspect local data for migration.', {
+          err,
+          meta: { resourceType: 'migration', operation: 'query' },
+        });
       })
       .finally(() => {
         if (isMounted) setIsLoadingInspection(false);
@@ -147,7 +151,10 @@ export function DataMigrationSection() {
       setIsMigrated(true);
       await refreshNotes();
     } catch (err) {
-      console.error('[DataMigrationSection] Migration failed:', err);
+      logDiagnostic('error', 'MIGRATION_EXECUTION_FAILED', 'Cloud data migration failed.', {
+        err,
+        meta: { resourceType: 'migration', operation: 'sync' },
+      });
       setMigrationError(
         err instanceof Error
           ? err.message

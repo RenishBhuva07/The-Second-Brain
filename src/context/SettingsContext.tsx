@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { readStorage, writeStorage } from '@/lib/storage';
 import { AuthContext } from './AuthContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   fetchRemoteUserSettings,
   isPersonalDataSyncEnabled,
@@ -199,7 +200,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         });
       })
       .catch((err) => {
-        console.warn('[SettingsContext] Notice: Remote settings hydration failed:', err);
+        logDiagnostic('warn', 'SETTINGS_HYDRATION_FAILED', 'Remote settings hydration failed; retaining local settings.', {
+          err,
+          meta: { resourceType: 'settings', operation: 'hydrate', fallbackUsed: true },
+        });
       })
       .finally(() => {
         if (isMounted) setIsSyncing(false);

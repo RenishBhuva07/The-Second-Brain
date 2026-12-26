@@ -22,6 +22,7 @@ import {
 } from '@/lib/readingProgress';
 import { AuthContext } from './AuthContext';
 import { NotesContext } from './NotesContext';
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   cancelPendingSyncOperations,
   deleteRemoteBookmark,
@@ -298,7 +299,10 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch((err) => {
-        console.warn('[UserDataContext] Remote user data hydration failed:', err);
+        logDiagnostic('warn', 'USER_DATA_HYDRATION_FAILED', 'Remote user data hydration failed; checking local fallback.', {
+          err,
+          meta: { resourceType: 'reading_progress', operation: 'hydrate', fallbackUsed: true },
+        });
         if (isCancelled) return;
         const fallbackExists = hasReadingProgressCache(userId);
         if (fallbackExists) {
@@ -500,7 +504,10 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
           : deleteRemoteBookmark(userId, slug);
 
         action.catch((err) => {
-          console.error('[UserDataContext] Remote bookmark error:', err);
+          logDiagnostic('error', 'USER_DATA_BOOKMARK_FAILED', 'Failed to persist remote bookmark.', {
+            err,
+            meta: { resourceType: 'bookmarks', operation: 'upsert' },
+          });
           setData(previousData);
         });
       }

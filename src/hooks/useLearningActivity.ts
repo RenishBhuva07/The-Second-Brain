@@ -1,3 +1,4 @@
+import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from '@/context/AuthContext';
 import { useRevision } from '@/context/RevisionContext';
@@ -76,7 +77,7 @@ export function useLearningActivity(): UseLearningActivityResult {
         return retryPendingLearningActivityEvents(userId);
       })
       .catch((err) => {
-        console.warn('[useLearningActivity] Hydration skipped:', err);
+        logDiagnostic('warn', 'LEARNING_ACTIVITY_HYDRATION_SKIPPED', 'Learning activity hydration skipped; using local data.', { err, meta: { resourceType: 'learning_activity', operation: 'hydrate', fallbackUsed: true } });
       })
       .finally(() => {
         if (isMounted) setLoading(false);
