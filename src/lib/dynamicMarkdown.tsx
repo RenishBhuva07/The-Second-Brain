@@ -8,6 +8,7 @@ import {
   computeCleanedLineOffset,
   renderInlineWithDiff,
 } from './neuralDiff/previewDiffMapper.tsx';
+import { scanJsxElement } from './mdxConverter.ts';
 import { scanNeuralTabsFromLines } from './neuralTabs.ts';
 import { parsePropsString, sanitizeUrl } from './propParser.ts';
 import { createHeadingIdGenerator } from './text.ts';
@@ -301,13 +302,14 @@ function parseMarkdownList(
 function renderParsedList(
   node: ParsedListNode,
   key: string | number,
-  variant: 'default' | 'neuralIQ' | 'neuralInterview',
+  variant: 'default' | 'neuralIQ' | 'neuralInterview' | 'callout',
   depth = 0,
   previewDiff?: PreviewDiffContext,
   lineOffset = 0
 ): ReactNode {
   const isNeuralIQ = variant === 'neuralIQ';
   const isNeuralInterview = variant === 'neuralInterview';
+  const isCallout = variant === 'callout';
   const Tag = node.ordered ? 'ol' : 'ul';
   const listClass = isNeuralIQ
     ? `${depth === 0 ? 'my-3 first:mt-0 last:mb-0' : 'mt-1.5 mb-0.5'} ${
@@ -317,9 +319,13 @@ function renderParsedList(
       ? `${depth === 0 ? 'my-4 first:mt-0 last:mb-0' : 'mt-1.5 mb-0.5'} ${
           node.ordered ? 'list-decimal' : 'list-disc'
         } space-y-1.5 pl-5 text-sm leading-relaxed text-inherit marker:text-accent`
-      : `${depth === 0 ? 'my-4' : 'mt-1.5 mb-0.5'} ${
-          node.ordered ? 'list-decimal' : 'list-disc'
-        } space-y-1.5 pl-6 text-muted`;
+      : isCallout
+        ? `${depth === 0 ? 'my-0' : 'mt-1.5 mb-0.5'} ${
+            node.ordered ? 'list-decimal' : 'list-disc'
+          } space-y-1.5 pl-5 text-inherit marker:text-accent`
+        : `${depth === 0 ? 'my-4' : 'mt-1.5 mb-0.5'} ${
+            node.ordered ? 'list-decimal' : 'list-disc'
+          } space-y-1.5 pl-6 text-muted`;
 
   const activeDiff = previewDiff?.enabled ? previewDiff.diff : undefined;
 
@@ -388,7 +394,7 @@ export interface DynamicMarkdownProps {
   content: string;
   allowNeuralTabs?: boolean;
   allowComponents?: boolean;
-  variant?: 'default' | 'neuralIQ' | 'neuralInterview';
+  variant?: 'default' | 'neuralIQ' | 'neuralInterview' | 'callout';
   fixedHeadingIds?: string[];
   isNestedTab?: boolean;
   previewDiff?: PreviewDiffContext;
@@ -409,7 +415,8 @@ export function DynamicMarkdown({
 }: DynamicMarkdownProps) {
   const isNeuralIQ = variant === 'neuralIQ';
   const isNeuralInterview = variant === 'neuralInterview';
-  const isScopedMarkdown = isNeuralIQ || isNeuralInterview;
+  const isCallout = variant === 'callout';
+  const isScopedMarkdown = isNeuralIQ || isNeuralInterview || isCallout;
   const effectiveAllowComponents = isScopedMarkdown ? false : allowComponents;
   const effectiveAllowTabs = isScopedMarkdown ? false : allowNeuralTabs;
 
@@ -658,21 +665,16 @@ export function DynamicMarkdown({
         continue;
       }
 
-      // Check if self-closing on a single line or multi-line
-      let tagBuffer = '';
-      while (i < lines.length) {
-        tagBuffer += (tagBuffer ? '\n' : '') + lines[i];
-        if (tagBuffer.includes('/>') || tagBuffer.includes(`</${componentName}>`)) {
-          i++;
-          break;
-        }
-        i++;
-      }
+      const scanned = scanJsxElement(lines, i);
+      const isClosedSelfClosing =
+        Boolean(scanned?.isSelfClosing) && (scanned?.endLineIndex ?? lines.length) < lines.length;
+      const isClosedPaired =
+        Boolean(scanned) &&
+        !scanned!.isSelfClosing &&
+        scanned!.rawJsx.includes(`</${componentName}>`);
 
-      // Check self-closing: <Component ... />
-      const selfCloseMatch = tagBuffer.match(new RegExp(`^<${componentName}\\b([\\s\\S]*?)\\/>`));
-      if (selfCloseMatch) {
-        const props = parsePropsString(selfCloseMatch[1]);
+      if (scanned && isClosedSelfClosing) {
+        const props = parsePropsString(scanned.attrString);
         if ('src' in props) props.src = sanitizeUrl(props.src);
         if ('href' in props) props.href = sanitizeUrl(props.href);
         const blockKey = elementKey++;
@@ -682,26 +684,32 @@ export function DynamicMarkdown({
               <ComponentToRender {...props} />
             </ComponentErrorBoundary>,
             loopStartI,
-            i - 1,
+            scanned.endLineIndex,
             blockKey
           )
         );
+        i = scanned.endLineIndex + 1;
         continue;
       }
 
-      // Paired tag: <Component ...>children</Component>
-      const pairedMatch = tagBuffer.match(
-        new RegExp(`^<${componentName}\\b([\\s\\S]*?)>([\\s\\S]*?)<\\/${componentName}>`)
-      );
-      if (pairedMatch) {
-        const props = parsePropsString(pairedMatch[1]);
+      if (scanned && isClosedPaired) {
+        const props = parsePropsString(scanned.attrString);
         if ('src' in props) props.src = sanitizeUrl(props.src);
         if ('href' in props) props.href = sanitizeUrl(props.href);
-        const innerContent = pairedMatch[2];
+        const innerContent = scanned.innerChildren;
         const childrenToRender =
           componentName === 'CodeBlock'
             ? innerContent.replace(/^\r?\n/, '').replace(/\r?\n\s*$/, '')
-            : renderInline(innerContent.trim());
+            : componentName === 'Callout'
+              ? (
+                <DynamicMarkdown
+                  content={innerContent}
+                  variant="callout"
+                  allowComponents={false}
+                  allowNeuralTabs={false}
+                />
+              )
+              : renderInline(innerContent.trim());
         const blockKey = elementKey++;
         elements.push(
           wrapDiff(
@@ -709,14 +717,16 @@ export function DynamicMarkdown({
               <ComponentToRender {...props}>{childrenToRender}</ComponentToRender>
             </ComponentErrorBoundary>,
             loopStartI,
-            i - 1,
+            scanned.endLineIndex,
             blockKey
           )
         );
+        i = scanned.endLineIndex + 1;
         continue;
       }
 
-      // Fallback if tag was unclosed or malformed
+      // Fallback if tag was unclosed or malformed during live editing
+      i = scanned ? Math.min(scanned.endLineIndex + 1, lines.length) : i + 1;
       elements.push(
         <div key={elementKey++} className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-600">
           Malformed component tag &lt;{componentName}&gt;
@@ -1124,7 +1134,9 @@ export function DynamicMarkdown({
                 ? 'my-3 first:mt-0 last:mb-0 text-sm leading-relaxed text-[#E5E5E5] sm:text-[15px]'
                 : isNeuralInterview
                   ? 'my-2.5 first:mt-0 last:mb-0 whitespace-pre-line text-sm leading-relaxed text-inherit'
-                  : 'my-4 text-base leading-relaxed text-muted'
+                  : isCallout
+                    ? 'my-0 leading-relaxed text-inherit'
+                    : 'my-4 text-base leading-relaxed text-muted'
             }
           >
             {oldParaText

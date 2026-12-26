@@ -2,6 +2,7 @@ import React, { useContext, type ComponentType, type ReactNode } from 'react';
 import { SettingsContext, DEFAULT_SETTINGS } from '../../context/SettingsContext.tsx';
 import { resolveContentHeadingId, slugify } from '../../lib/text.ts';
 import { renderInline } from '../../lib/inlineRenderer.tsx';
+import { DynamicMarkdown } from '../../lib/dynamicMarkdown.tsx';
 import { parsePropsString, extractJsxElement } from '../../lib/propParser.ts';
 import { Callout, type CalloutType } from './Callout.tsx';
 import { CodeBlock } from './CodeBlock.tsx';
@@ -179,7 +180,12 @@ function BlockRenderer({
       const b = block as CalloutBlock;
       return (
         <Callout type={b.variant as CalloutType} title={b.title ? renderInline(b.title) : undefined}>
-          {renderInline(b.content)}
+          <DynamicMarkdown
+            content={b.content}
+            variant="callout"
+            allowComponents={false}
+            allowNeuralTabs={false}
+          />
         </Callout>
       );
     }
