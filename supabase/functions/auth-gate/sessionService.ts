@@ -352,3 +352,100 @@ export async function cleanupPinChangeSessions(params: {
     dbCleanupOk,
   };
 }
+
+export interface PinVerificationRepository {
+  reservePinAttempt(): Promise<{
+    allowed: boolean;
+    pin_hash?: string | null;
+    remaining_attempts?: number;
+    locked_until?: string | null;
+    remaining_seconds?: number;
+    error?: string;
+  }>;
+  resetPinAttempts(): Promise<{ error: unknown | null }>;
+  issueOwnerSession(): Promise<Record<string, unknown>>;
+}
+
+/**
+ * Executes atomic PIN attempt reservation, constant-time/bcrypt comparison,
+ * explicit reset_pin_attempts() verification, and session issuance.
+ * Never issues an authorized session if resetPinAttempts() fails.
+ */
+export async function verifyPinAndResetAttempts(params: {
+  repo: PinVerificationRepository;
+  verifyPinHash: (pin: string, pinHash: string) => boolean;
+  logger?: SessionDiagnosticLogger;
+  pin: string;
+}): Promise<SessionServiceResponse> {
+  const log = params.logger ?? defaultSessionLogger;
+  const cleanPin = String(params.pin || '').trim();
+
+  if (!/^\d{6}$/.test(cleanPin)) {
+    return {
+      status: 400,
+      body: { success: false, error: 'PIN must be exactly 6 numeric digits' },
+    };
+  }
+
+  let reservation: Awaited<ReturnType<PinVerificationRepository['reservePinAttempt']>>;
+  try {
+    reservation = await params.repo.reservePinAttempt();
+  } catch (err) {
+    log('error', 'auth.pin.reserve_attempt_failed', undefined, err);
+    return {
+      status: 500,
+      body: { success: false, error: 'Failed to process PIN attempt' },
+    };
+  }
+
+  if (!reservation.allowed) {
+    return {
+      status: 429,
+      body: {
+        success: false,
+        error: reservation.error || 'Account is temporarily locked due to failed attempts',
+        locked_until: reservation.locked_until,
+        remaining_seconds: reservation.remaining_seconds,
+      },
+    };
+  }
+
+  if (!reservation.pin_hash) {
+    return {
+      status: 400,
+      body: { success: false, error: 'Owner PIN has not been initialized' },
+    };
+  }
+
+  const isMatch = params.verifyPinHash(cleanPin, reservation.pin_hash);
+  if (!isMatch) {
+    return {
+      status: 401,
+      body: {
+        success: false,
+        error: 'Incorrect PIN',
+        remaining_attempts: reservation.remaining_attempts,
+        locked_until: reservation.locked_until,
+      },
+    };
+  }
+
+  const { error: resetErr } = await params.repo.resetPinAttempts();
+  if (resetErr) {
+    log('error', 'auth.pin.reset_attempts_failed', { error_category: 'DATABASE_ERROR' });
+    return {
+      status: 500,
+      body: {
+        success: false,
+        code: 'RESET_ATTEMPTS_FAILED',
+        error: 'Failed to finalize authentication state. Please try again.',
+      },
+    };
+  }
+
+  const session = await params.repo.issueOwnerSession();
+  return {
+    status: 200,
+    body: { success: true, session },
+  };
+}

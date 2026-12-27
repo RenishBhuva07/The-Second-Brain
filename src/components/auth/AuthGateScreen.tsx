@@ -130,6 +130,7 @@ export function AuthGateScreen() {
   const [mode, setMode] = useState<ScreenMode>('unlock');
   const [pin, setPin] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [isAwakened, setIsAwakened] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
@@ -228,8 +229,9 @@ export function AuthGateScreen() {
   // PIN Unlock Submission
   const handlePinSubmit = useCallback(
     async (submittedPin: string) => {
-      if (isSubmitting || isLockedOut || isAwakened) return;
+      if (isSubmittingRef.current || isSubmitting || isLockedOut || isAwakened) return;
 
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
       setErrorMessage(null);
       clearError();
@@ -255,6 +257,7 @@ export function AuthGateScreen() {
         setShakeKey((k) => k + 1);
         setPin('');
       } finally {
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
       }
     },

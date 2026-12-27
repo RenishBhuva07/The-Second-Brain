@@ -1059,7 +1059,21 @@ export async function completePasskeyAuthentication(params: {
     new_counter: verification.newCounter,
   });
 
-  await repo.resetAuthAttempts();
+  try {
+    await repo.resetAuthAttempts();
+  } catch {
+    log('error', 'webauthn.auth.reset_attempts_failed', {
+      error_category: 'DATABASE_ERROR',
+    });
+    return {
+      status: 500,
+      body: {
+        success: false,
+        code: 'RESET_ATTEMPTS_FAILED',
+        error: 'Failed to finalize authentication state. Please try again.',
+      },
+    };
+  }
 
   return {
     status: 200,

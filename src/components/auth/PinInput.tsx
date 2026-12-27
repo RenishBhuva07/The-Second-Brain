@@ -51,6 +51,7 @@ export function PinInput({
   }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (disabled) return;
     const raw = e.target.value;
     const digitsOnly = raw.replace(/\D/g, '').slice(0, 6);
 
