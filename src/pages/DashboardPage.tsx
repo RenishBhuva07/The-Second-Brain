@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Bookmark,
   Compass,
+  History,
   Moon,
   Search,
   Shuffle,
@@ -37,6 +38,7 @@ import type { Topic } from '@/types/content';
 import { MasteryHud } from '@/components/dashboard/MasteryHud';
 import { TodaysFocus } from '@/components/dashboard/TodaysFocus';
 import { LearningActivity } from '@/components/dashboard/LearningActivity';
+import { AccessibleTooltip } from '@/components/dashboard/NeuralChronicle';
 import { useLearningActivity } from '@/hooks/useLearningActivity';
 import { NeuralKnowledgeGraph } from '@/components/dashboard/NeuralKnowledgeGraph';
 import { ResumeHeroCard } from '@/components/dashboard/ResumeHeroCard';
@@ -260,9 +262,9 @@ export function DashboardPage() {
       <NeuralConsciousnessBackground />
       <div className="relative z-10 mx-auto max-w-7xl pb-16">
       {/* Page Header */}
-      <header className="mb-7 flex flex-col gap-5 sm:mb-10 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <div className="min-w-0 flex-1 sm:[container-type:inline-size]">
-          <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
+      <header className="mb-7 sm:mb-10">
+        <div className="mb-2.5 flex items-center justify-between gap-4">
+          <div className="min-w-0 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tracking-[0.12em] sm:inline-flex sm:text-xs sm:tracking-[0.16em]">
               <span className="whitespace-nowrap">{todayLabel()}</span>
               <span className="hidden h-1 w-1 rounded-full bg-accent/60 sm:inline-block" aria-hidden="true" />
@@ -272,6 +274,22 @@ export function DashboardPage() {
               </span>
             </span>
           </div>
+
+          <AccessibleTooltip label="Neural Chronicle">
+            <button
+              type="button"
+              onClick={() => navigate('/chronicle')}
+              aria-label="Open Neural Chronicle"
+              data-testid="dashboard-chronicle-button"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/40 text-muted transition hover:border-accent/40 hover:bg-surface-2 hover:text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:w-9 cursor-pointer"
+            >
+              <History className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+            </button>
+          </AccessibleTooltip>
+        </div>
+
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1 sm:[container-type:inline-size]">
 
           <h1 className="font-bold tracking-tight text-ink">
             {/* Mobile: preserved Option 4 Accent Signature two-line greeting */}
@@ -360,6 +378,7 @@ export function DashboardPage() {
               <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Link>
           </div>
+        </div>
         </div>
       </header>
 

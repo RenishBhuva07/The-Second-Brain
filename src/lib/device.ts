@@ -229,3 +229,66 @@ export function classifySessionStatus(params: {
   }
   return 'Authorized';
 }
+
+export function formatFallbackDeviceName(meta: {
+  browser_family?: string | null;
+  os_family?: string | null;
+}): string {
+  const browser =
+    meta.browser_family && meta.browser_family !== 'Unknown' ? meta.browser_family : null;
+  const os = meta.os_family && meta.os_family !== 'Unknown' ? meta.os_family : null;
+
+  if (browser && os) return `${browser} on ${os}`;
+  if (browser) return `${browser} browser`;
+  if (os) return `${os} device`;
+  return 'Unknown device';
+}
+
+export function formatBrowserOsLabel(meta: {
+  browser_family?: string | null;
+  os_family?: string | null;
+}): string {
+  const browser =
+    meta.browser_family && meta.browser_family !== 'Unknown' ? meta.browser_family : null;
+  const os = meta.os_family && meta.os_family !== 'Unknown' ? meta.os_family : null;
+  if (browser && os) return `${browser} · ${os}`;
+  return browser || os || 'Browser';
+}
+
+export function formatLastActiveLabel(
+  iso: string | null | undefined,
+  nowMs: number = Date.now()
+): string {
+  if (!iso) return 'Activity unavailable';
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return 'Activity unavailable';
+
+  const diffMs = Math.max(0, nowMs - ts);
+  const diffMins = Math.floor(diffMs / 60_000);
+  if (diffMins < 1) return 'Last active just now';
+  if (diffMins === 1) return 'Last active 1 minute ago';
+  if (diffMins < 60) return `Last active ${diffMins} minutes ago`;
+
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours === 1) return 'Last active 1 hour ago';
+  if (diffHours < 24) return `Last active ${diffHours} hours ago`;
+
+  const today = new Date(nowMs);
+  const yesterday = new Date(nowMs - 86_400_000);
+  const target = new Date(ts);
+  if (
+    target.getFullYear() === yesterday.getFullYear() &&
+    target.getMonth() === yesterday.getMonth() &&
+    target.getDate() === yesterday.getDate() &&
+    (target.getFullYear() !== today.getFullYear() ||
+      target.getMonth() !== today.getMonth() ||
+      target.getDate() !== today.getDate())
+  ) {
+    return 'Last active yesterday';
+  }
+
+  return `Last active ${target.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  })}`;
+}

@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  Archive,
   ArchiveRestore,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Laptop,
   Loader2,
+  LogOut,
   Monitor,
   Pencil,
   RefreshCw,
@@ -18,7 +24,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import {
-  archiveDevice,
   assignSessionToDevice,
   listDevicesAndSessions,
   registerDevice,
@@ -28,8 +33,10 @@ import {
   type OwnerDeviceInfo,
 } from '@/lib/supabase/authGate';
 import {
-  classifySessionStatus,
   detectCoarseDeviceMetadata,
+  formatBrowserOsLabel,
+  formatFallbackDeviceName,
+  formatLastActiveLabel,
   suggestDeviceName,
   type DeviceClass,
 } from '@/lib/device';
@@ -37,28 +44,8 @@ import { extractSessionIdFromJwt } from '@/lib/supabase/sessionLifecycle';
 import { logDiagnostic } from '@/lib/diagnosticLogger';
 import { SettingCard } from '@/components/settings/SettingCard';
 import { NeuralModal } from '@/components/ui/NeuralModal';
-
-function formatCompactTimestamp(iso: string | null | undefined): string {
-  if (!iso) return 'Never';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Unknown';
-
-  const diffMs = Date.now() - date.getTime();
-  if (diffMs >= 0 && diffMs < 60_000) return 'Just now';
-  if (diffMs >= 0 && diffMs < 3_600_000) {
-    return `${Math.floor(diffMs / 60_000)}m ago`;
-  }
-  if (diffMs >= 0 && diffMs < 86_400_000) {
-    return `${Math.floor(diffMs / 3_600_000)}h ago`;
-  }
-
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NeuralConfirmDialog } from '@/components/ui/NeuralConfirmDialog';
 
 function getDeviceIcon(deviceClass: DeviceClass | string | null | undefined, deviceName?: string) {
   if (deviceClass === 'mobile') return Smartphone;
@@ -78,19 +65,160 @@ function getDeviceIcon(deviceClass: DeviceClass | string | null | undefined, dev
   return Monitor;
 }
 
-function formatBrowserOs(session: {
-  browser_family?: string | null;
-  os_family?: string | null;
-}): string {
-  const browser =
-    session.browser_family && session.browser_family !== 'Unknown' ? session.browser_family : null;
-  const os = session.os_family && session.os_family !== 'Unknown' ? session.os_family : null;
-  if (browser && os) return `${browser} · ${os}`;
-  return browser || os || 'Browser';
+interface IconTooltipButtonProps {
+  label: string;
+  tooltip: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  destructive?: boolean;
+  children: ReactNode;
+  testId?: string;
 }
 
+function IconTooltipButton({
+  label,
+  tooltip,
+  onClick,
+  disabled = false,
+  loading = false,
+  destructive = false,
+  children,
+  testId,
+}: IconTooltipButtonProps) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; ready: boolean }>({
+    top: 0,
+    left: 0,
+    ready: false,
+  });
+
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+
+  const updatePosition = useCallback(() => {
+    if (!anchorRef.current || !tooltipRef.current || typeof window === 'undefined') return;
+    const rect = anchorRef.current.getBoundingClientRect();
+    const tw = tooltipRef.current.offsetWidth || 100;
+    const th = tooltipRef.current.offsetHeight || 28;
+    const gap = 8;
+
+    let left = rect.left + rect.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+
+    let top = rect.top - th - gap;
+    if (top < 8) {
+      top = Math.min(window.innerHeight - th - 8, rect.bottom + gap);
+    }
+
+    setPos({ top, left, ready: true });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    updatePosition();
+  }, [open, tooltip, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const toneClasses = destructive
+    ? 'border-line bg-surface-2/40 text-rose-600 dark:text-rose-400 hover:border-rose-500/35 hover:bg-rose-500/10'
+    : 'border-line bg-surface-2/40 text-muted hover:bg-surface-2 hover:text-ink';
+
+  return (
+    <>
+      <span
+        ref={anchorRef}
+        className="inline-flex"
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            onClick?.();
+          }}
+          disabled={disabled || loading}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          aria-label={label}
+          aria-describedby={open ? tooltipId : undefined}
+          data-testid={testId}
+          className={`inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${toneClasses}`}
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : children}
+        </button>
+      </span>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            style={{
+              position: 'fixed',
+              top: `${pos.top}px`,
+              left: `${pos.left}px`,
+              visibility: pos.ready ? 'visible' : 'hidden',
+            }}
+            className="pointer-events-none z-50 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink shadow-soft whitespace-nowrap"
+          >
+            {tooltip}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+interface UnifiedDeviceRow {
+  id: string;
+  kind: 'registered' | 'unnamed';
+  displayName: string;
+  browserOs: string;
+  lastActiveIso: string | null;
+  deviceClass: DeviceClass | string | null;
+  isCurrent: boolean;
+  sessionCount: number;
+  device?: OwnerDeviceInfo;
+  sessions: AuthorizedSessionInfo[];
+}
+
+type NameModalState =
+  | {
+      kind: 'name-current-session';
+      session: AuthorizedSessionInfo;
+      browserOs: string;
+    }
+  | {
+      kind: 'rename-device';
+      device: OwnerDeviceInfo;
+    }
+  | null;
+
 export function NeuralDevicesSection() {
-  const { session, isAuthenticated } = useAuth();
+  const { session, isAuthenticated, isTerminating, signOut } = useAuth();
   const clientSessionId = useMemo(
     () => extractSessionIdFromJwt(session?.access_token),
     [session?.access_token]
@@ -104,32 +232,34 @@ export function NeuralDevicesSection() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  // Setup modal state
-  const [setupModalOpen, setSetupModalOpen] = useState(false);
+  // Naming / renaming modal state
+  const [nameModal, setNameModal] = useState<NameModalState>(null);
   const [setupMode, setSetupMode] = useState<'new' | 'existing'>('new');
-  const [newDeviceName, setNewDeviceName] = useState(() =>
-    suggestDeviceName(detectCoarseDeviceMetadata())
-  );
+  const [deviceNameInput, setDeviceNameInput] = useState('');
   const [selectedExistingId, setSelectedExistingId] = useState('');
   const [pendingRetryDevice, setPendingRetryDevice] = useState<OwnerDeviceInfo | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // Row / contextual action state
-  const [expandedDeviceId, setExpandedDeviceId] = useState<string | null>(null);
-  const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [isMutating, setIsMutating] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  // Sign-out confirmation modal state
+  const [signOutRow, setSignOutRow] = useState<UnifiedDeviceRow | null>(null);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
-  const setupTitleId = useId();
-  const setupDescId = useId();
+  // Inline row detail disclosure (only when a registered device has multiple sessions)
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [mutatingRowId, setMutatingRowId] = useState<string | null>(null);
+  const [isModalSubmitting, setIsModalSubmitting] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  const modalTitleId = useId();
+  const modalDescId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const loadDevices = useCallback(async () => {
     if (!isAuthenticated) return;
     setLoading(true);
     setLoadFailed(false);
+    setBannerError(null);
     try {
       const res = await listDevicesAndSessions();
       if (!res.success) {
@@ -160,69 +290,160 @@ export function NeuralDevicesSection() {
 
   const effectiveCurrentSessionId = serverCurrentSessionId ?? clientSessionId;
 
-  const currentSession = useMemo(
-    () =>
-      sessions.find(
-        (s) =>
-          s.is_current || (effectiveCurrentSessionId && s.session_id === effectiveCurrentSessionId)
-      ) ?? null,
-    [sessions, effectiveCurrentSessionId]
-  );
-
   const activeDevices = useMemo(() => devices.filter((d) => !d.is_archived), [devices]);
   const archivedDevices = useMemo(() => devices.filter((d) => d.is_archived), [devices]);
 
-  const sessionsByDeviceId = useMemo(() => {
-    const map = new Map<string, AuthorizedSessionInfo[]>();
+  const unifiedRows = useMemo<UnifiedDeviceRow[]>(() => {
+    const isSessionCurrent = (s: AuthorizedSessionInfo) =>
+      Boolean(s.is_current || (effectiveCurrentSessionId && s.session_id === effectiveCurrentSessionId));
+
+    const sessionsByDevice = new Map<string, AuthorizedSessionInfo[]>();
+    const unnamedSessions: AuthorizedSessionInfo[] = [];
+
     for (const s of sessions) {
-      if (!s.device_id) continue;
-      const list = map.get(s.device_id) ?? [];
-      list.push(s);
-      map.set(s.device_id, list);
+      if (s.device_id) {
+        const list = sessionsByDevice.get(s.device_id) ?? [];
+        list.push(s);
+        sessionsByDevice.set(s.device_id, list);
+      } else {
+        unnamedSessions.push(s);
+      }
     }
-    return map;
-  }, [sessions]);
 
-  const otherUnlinkedSessions = useMemo(
-    () =>
-      sessions.filter(
-        (s) =>
-          !s.device_id &&
-          !s.is_current &&
-          (!effectiveCurrentSessionId || s.session_id !== effectiveCurrentSessionId)
-      ),
-    [sessions, effectiveCurrentSessionId]
-  );
+    const rows: UnifiedDeviceRow[] = [];
 
-  const currentAssignedDevice = useMemo(
-    () =>
-      currentSession?.device_id
-        ? devices.find((d) => d.id === currentSession.device_id) ?? null
-        : null,
-    [currentSession?.device_id, devices]
-  );
+    // 1. Registered devices with at least one authorized session (grouped into one row)
+    for (const device of devices) {
+      const deviceSessions = sessionsByDevice.get(device.id) ?? [];
+      if (deviceSessions.length === 0) continue;
 
-  const showNotice = (type: 'success' | 'error', message: string) => {
-    setNotice({ type, message });
-    if (type === 'success') {
-      setTimeout(() => setNotice(null), 3500);
+      const currentSess = deviceSessions.find(isSessionCurrent);
+      const sortedSessions = [...deviceSessions].sort((a, b) => {
+        const aTime = Date.parse(a.last_active_at ?? a.created_at) || 0;
+        const bTime = Date.parse(b.last_active_at ?? b.created_at) || 0;
+        return bTime - aTime;
+      });
+      const primarySession = currentSess ?? sortedSessions[0];
+      const latestActivity =
+        primarySession?.last_active_at ?? device.last_seen_at ?? primarySession?.created_at ?? null;
+
+      rows.push({
+        id: `device:${device.id}`,
+        kind: 'registered',
+        displayName: device.device_name,
+        browserOs: formatBrowserOsLabel({
+          browser_family: primarySession?.browser_family ?? (currentSess ? localMeta.browser_family : null),
+          os_family: primarySession?.os_family ?? (currentSess ? localMeta.os_family : null),
+        }),
+        lastActiveIso: latestActivity,
+        deviceClass: primarySession?.device_class ?? (currentSess ? localMeta.device_class : null),
+        isCurrent: Boolean(currentSess),
+        sessionCount: deviceSessions.length,
+        device,
+        sessions: sortedSessions,
+      });
+    }
+
+    // 2. Unnamed (unassigned) authorized sessions rendered directly in the same list
+    for (const sess of unnamedSessions) {
+      const current = isSessionCurrent(sess);
+      const meta = {
+        browser_family: sess.browser_family ?? (current ? localMeta.browser_family : null),
+        os_family: sess.os_family ?? (current ? localMeta.os_family : null),
+      };
+
+      rows.push({
+        id: `session:${sess.session_id}`,
+        kind: 'unnamed',
+        displayName: formatFallbackDeviceName(meta),
+        browserOs: formatBrowserOsLabel(meta),
+        lastActiveIso: sess.last_active_at ?? sess.created_at ?? null,
+        deviceClass: sess.device_class ?? (current ? localMeta.device_class : null),
+        isCurrent: current,
+        sessionCount: 1,
+        sessions: [sess],
+      });
+    }
+
+    // Sort: Current session first, then by most recent observed activity
+    rows.sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      const aTs = a.lastActiveIso ? Date.parse(a.lastActiveIso) || 0 : 0;
+      const bTs = b.lastActiveIso ? Date.parse(b.lastActiveIso) || 0 : 0;
+      return bTs - aTs;
+    });
+
+    return rows;
+  }, [devices, sessions, effectiveCurrentSessionId, localMeta]);
+
+  const openNameModalForRow = (row: UnifiedDeviceRow) => {
+    if (loadFailed || !hasLoaded || isModalSubmitting) return;
+    setModalError(null);
+    setPendingRetryDevice(null);
+
+    if (row.kind === 'registered' && row.device) {
+      setDeviceNameInput(row.device.device_name);
+      setNameModal({ kind: 'rename-device', device: row.device });
+      return;
+    }
+
+    if (row.kind === 'unnamed' && row.isCurrent && row.sessions[0]) {
+      setSetupMode('new');
+      setDeviceNameInput(suggestDeviceName(localMeta));
+      setSelectedExistingId(activeDevices[0]?.id ?? '');
+      setNameModal({
+        kind: 'name-current-session',
+        session: row.sessions[0],
+        browserOs: row.browserOs,
+      });
     }
   };
 
-  const openSetupModal = () => {
-    if (loadFailed || !hasLoaded) return;
+  const openSetupForEmpty = () => {
+    if (loadFailed || !hasLoaded || isModalSubmitting) return;
     setModalError(null);
     setPendingRetryDevice(null);
     setSetupMode('new');
-    setNewDeviceName(suggestDeviceName(localMeta));
+    setDeviceNameInput(suggestDeviceName(localMeta));
     setSelectedExistingId(activeDevices[0]?.id ?? '');
-    setSetupModalOpen(true);
+    setNameModal({
+      kind: 'name-current-session',
+      session: sessions[0] ?? {
+        session_id: effectiveCurrentSessionId || '',
+        device_id: null,
+        auth_method: 'pin',
+        os_family: localMeta.os_family,
+        browser_family: localMeta.browser_family,
+        device_class: localMeta.device_class,
+        created_at: new Date().toISOString(),
+        last_active_at: new Date().toISOString(),
+        is_current: true,
+      },
+      browserOs: formatBrowserOsLabel(localMeta),
+    });
   };
 
-  const handleSetupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isMutating || loadFailed || !hasLoaded) return;
+  const handleRetryAssign = async (device: OwnerDeviceInfo) => {
+    if (isModalSubmitting) return;
+    setIsModalSubmitting(true);
+    setModalError(null);
+    try {
+      const res = await assignSessionToDevice(device.id);
+      if (res.success) {
+        setPendingRetryDevice(null);
+        setNameModal(null);
+        await loadDevices();
+      } else {
+        setModalError('Unable to finish linking this device. Please try again.');
+      }
+    } finally {
+      setIsModalSubmitting(false);
+    }
+  };
 
+  const handleNameModalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nameModal || isModalSubmitting) return;
     setModalError(null);
 
     if (pendingRetryDevice) {
@@ -230,28 +451,62 @@ export function NeuralDevicesSection() {
       return;
     }
 
-    if (setupMode === 'new') {
-      const trimmed = newDeviceName.trim();
+    if (nameModal.kind === 'rename-device') {
+      const trimmed = deviceNameInput.trim();
       if (!trimmed) {
         setModalError('Enter a device name.');
         return;
       }
-      setIsMutating(true);
+      if (trimmed === nameModal.device.device_name) {
+        setNameModal(null);
+        return;
+      }
+
+      setIsModalSubmitting(true);
+      setMutatingRowId(`device:${nameModal.device.id}`);
+      try {
+        const res = await renameDevice(nameModal.device.id, trimmed);
+        if (res.success) {
+          setNameModal(null);
+          await loadDevices();
+        } else if (res.code === 'DUPLICATE_DEVICE_NAME') {
+          setModalError('Another active device already uses this name.');
+        } else {
+          setModalError('Unable to rename this device. Please try again.');
+        }
+      } finally {
+        setIsModalSubmitting(false);
+        setMutatingRowId(null);
+      }
+      return;
+    }
+
+    // Naming current unnamed session
+    if (setupMode === 'new') {
+      const trimmed = deviceNameInput.trim();
+      if (!trimmed) {
+        setModalError('Enter a device name.');
+        return;
+      }
+      setIsModalSubmitting(true);
+      setMutatingRowId(`session:${nameModal.session.session_id}`);
       try {
         const res = await registerDevice(trimmed);
         if (res.success) {
-          setSetupModalOpen(false);
-          showNotice('success', `Linked to "${res.device?.device_name || trimmed}".`);
+          setNameModal(null);
           await loadDevices();
         } else if (res.device_registered && !res.session_assigned && res.device) {
           setPendingRetryDevice(res.device);
-          setModalError('Device was created, but this browser could not be linked. Retry linking.');
+          setModalError('Device was saved, but this browser could not be linked yet.');
           await loadDevices();
+        } else if (res.code === 'DUPLICATE_DEVICE_NAME') {
+          setModalError('An active device with this name already exists.');
         } else {
-          setModalError(res.error || 'Could not set up this device.');
+          setModalError('Unable to save this device. Please try again.');
         }
       } finally {
-        setIsMutating(false);
+        setIsModalSubmitting(false);
+        setMutatingRowId(null);
       }
       return;
     }
@@ -261,106 +516,53 @@ export function NeuralDevicesSection() {
       return;
     }
 
-    setIsMutating(true);
+    setIsModalSubmitting(true);
+    setMutatingRowId(`session:${nameModal.session.session_id}`);
     try {
       const res = await assignSessionToDevice(selectedExistingId);
       if (res.success) {
-        setSetupModalOpen(false);
-        showNotice('success', `Linked to "${res.device?.device_name || 'device'}".`);
+        setNameModal(null);
         await loadDevices();
       } else {
-        setModalError(res.error || 'Could not link this browser.');
+        setModalError('Unable to link this browser to the selected device.');
       }
     } finally {
-      setIsMutating(false);
+      setIsModalSubmitting(false);
+      setMutatingRowId(null);
     }
   };
 
-  const handleRetryAssign = async (device: OwnerDeviceInfo) => {
-    if (isMutating) return;
-    setIsMutating(true);
-    setModalError(null);
+  const handleConfirmSignOut = async () => {
+    if (!signOutRow || !signOutRow.isCurrent || isTerminating) return;
+    setSignOutError(null);
+    setMutatingRowId(signOutRow.id);
     try {
-      const res = await assignSessionToDevice(device.id);
-      if (res.success) {
-        setPendingRetryDevice(null);
-        setSetupModalOpen(false);
-        showNotice('success', `Linked to "${res.device?.device_name || device.device_name}".`);
-        await loadDevices();
-      } else {
-        setModalError(res.error || 'Could not link this browser. Please try again.');
-      }
+      await signOut();
+      setSignOutRow(null);
+    } catch {
+      setSignOutError('Unable to sign out right now. Please try again.');
     } finally {
-      setIsMutating(false);
-    }
-  };
-
-  const handleRenameSubmit = async (deviceId: string) => {
-    const trimmed = editingName.trim();
-    if (!trimmed || isMutating) return;
-    setIsMutating(true);
-    setNotice(null);
-
-    try {
-      const res = await renameDevice(deviceId, trimmed);
-      if (res.success) {
-        setEditingDeviceId(null);
-        showNotice('success', `Renamed to "${res.device?.device_name || trimmed}".`);
-        await loadDevices();
-      } else {
-        showNotice('error', res.error || 'Could not rename device.');
-      }
-    } finally {
-      setIsMutating(false);
-    }
-  };
-
-  const handleArchiveDevice = async (device: OwnerDeviceInfo) => {
-    if (isMutating) return;
-    setIsMutating(true);
-    setNotice(null);
-
-    try {
-      const res = await archiveDevice(device.id);
-      if (res.success) {
-        if (expandedDeviceId === device.id) setExpandedDeviceId(null);
-        showNotice('success', `Archived "${device.device_name}".`);
-        await loadDevices();
-      } else {
-        showNotice('error', res.error || 'Could not archive device.');
-      }
-    } finally {
-      setIsMutating(false);
+      setMutatingRowId(null);
     }
   };
 
   const handleRestoreDevice = async (device: OwnerDeviceInfo) => {
-    if (isMutating) return;
-    setIsMutating(true);
-    setNotice(null);
-
+    if (mutatingRowId) return;
+    setBannerError(null);
+    setMutatingRowId(`archived:${device.id}`);
     try {
       const res = await restoreDevice(device.id);
       if (res.success) {
-        showNotice('success', `Restored "${device.device_name}".`);
         await loadDevices();
+      } else if (res.code === 'DUPLICATE_DEVICE_NAME') {
+        setBannerError('An active device already uses this name. Rename it before restoring.');
       } else {
-        showNotice('error', res.error || 'Could not restore device.');
+        setBannerError('Unable to restore this device right now.');
       }
     } finally {
-      setIsMutating(false);
+      setMutatingRowId(null);
     }
   };
-
-  const CurrentDeviceIcon = getDeviceIcon(
-    currentSession?.device_class ?? localMeta.device_class,
-    currentAssignedDevice?.device_name
-  );
-
-  const currentBrowserOs = formatBrowserOs({
-    browser_family: currentSession?.browser_family ?? localMeta.browser_family,
-    os_family: currentSession?.os_family ?? localMeta.os_family,
-  });
 
   return (
     <>
@@ -369,284 +571,214 @@ export function NeuralDevicesSection() {
         title="Neural Devices"
         description="Manage devices with access to your workspace."
         headerAction={
-          <button
-            type="button"
+          <IconTooltipButton
+            label="Refresh devices"
+            tooltip="Refresh devices"
             onClick={() => void loadDevices()}
-            disabled={loading || isMutating}
-            aria-label="Refresh devices"
-            title="Refresh devices"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface text-muted transition hover:border-line hover:bg-surface-2 hover:text-ink disabled:opacity-50 cursor-pointer"
+            disabled={loading || Boolean(mutatingRowId)}
+            loading={loading && hasLoaded}
+            testId="refresh-devices-button"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </IconTooltipButton>
         }
       >
-        <div className="space-y-4">
-          {/* Current Browser Section */}
-          <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/30 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted">
-                <CurrentDeviceIcon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-semibold text-ink truncate">
-                    {currentAssignedDevice ? currentAssignedDevice.device_name : 'This browser'}
-                  </p>
-                  <span className="inline-flex items-center rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                    Current Session
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-muted truncate">
-                  {currentBrowserOs} · {currentSession?.auth_method === 'passkey' ? 'Passkey' : 'PIN'}
-                  {!currentAssignedDevice && hasLoaded && !loadFailed
-                    ? ' · Not linked to a named device'
-                    : ''}
-                </p>
-              </div>
-            </div>
-
-            {hasLoaded && !loadFailed && (
-              <button
-                type="button"
-                onClick={openSetupModal}
-                disabled={isMutating}
-                className="inline-flex items-center justify-center rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer shrink-0"
-              >
-                {currentAssignedDevice ? 'Switch Device' : 'Set Up Device'}
-              </button>
-            )}
-          </div>
-
-          {/* Feedback Notice */}
-          {notice && (
-            <div
-              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium ${
-                notice.type === 'success'
-                  ? 'border-line bg-surface-2/50 text-ink'
-                  : 'border-red-500/25 bg-red-500/10 text-red-600 dark:text-red-400'
-              }`}
-            >
-              {notice.type === 'success' ? (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-accent" />
-              ) : (
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{notice.message}</span>
+        <div className="space-y-3">
+          {bannerError && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{bannerError}</span>
             </div>
           )}
 
-          {/* Distinct Loading / Error / Empty / List States */}
+          {/* Loading State */}
           {loading && !hasLoaded ? (
             <div className="divide-y divide-line/60 rounded-xl border border-line bg-surface">
-              {[0, 1].map((idx) => (
-                <div key={idx} className="flex items-center justify-between px-4 py-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-surface-2 animate-pulse" />
-                    <div className="space-y-1.5">
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4 px-4 py-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="h-10 w-10 rounded-xl bg-surface-2 animate-pulse" />
+                    <div className="space-y-2">
+                      <div className="h-3.5 w-36 rounded bg-surface-2 animate-pulse" />
                       <div className="h-3 w-28 rounded bg-surface-2 animate-pulse" />
-                      <div className="h-2.5 w-40 rounded bg-surface-2 animate-pulse" />
+                      <div className="h-2.5 w-32 rounded bg-surface-2 animate-pulse" />
                     </div>
                   </div>
-                  <div className="h-4 w-4 rounded bg-surface-2 animate-pulse" />
+                  <div className="flex items-center gap-2">
+                    <div className="h-9 w-9 rounded-lg bg-surface-2 animate-pulse" />
+                    <div className="h-9 w-9 rounded-lg bg-surface-2 animate-pulse" />
+                  </div>
                 </div>
               ))}
             </div>
           ) : loadFailed ? (
+            /* Error State */
             <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2.5 text-xs text-muted">
-                <AlertCircle className="h-4 w-4 shrink-0 text-muted" />
+                <AlertCircle className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                 <span>Couldn&apos;t load devices.</span>
               </div>
-              <button
-                type="button"
+              <NeuralActionButton
+                variant="neutral"
+                presentation="compact"
+                loading={loading}
                 onClick={() => void loadDevices()}
-                disabled={loading}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer shrink-0"
               >
-                {loading && <Loader2 className="h-3 w-3 animate-spin" />}
-                <span>Retry</span>
-              </button>
+                Retry
+              </NeuralActionButton>
             </div>
-          ) : activeDevices.length === 0 ? (
+          ) : unifiedRows.length === 0 ? (
+            /* Empty State */
             <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted">No devices registered.</p>
-              <button
-                type="button"
-                onClick={openSetupModal}
-                disabled={isMutating}
-                className="inline-flex items-center justify-center rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer shrink-0"
-              >
-                Set Up Device
-              </button>
+              {isAuthenticated && effectiveCurrentSessionId && (
+                <NeuralActionButton
+                  variant="neutral"
+                  presentation="compact"
+                  onClick={openSetupForEmpty}
+                >
+                  Name This Device
+                </NeuralActionButton>
+              )}
             </div>
           ) : (
-            <div className="divide-y divide-line/60 rounded-xl border border-line bg-surface">
-              {activeDevices.map((device) => {
-                const deviceSessions = sessionsByDeviceId.get(device.id) ?? [];
-                const primarySession = deviceSessions[0];
-                const Icon = getDeviceIcon(primarySession?.device_class, device.device_name);
-                const isExpanded = expandedDeviceId === device.id;
-                const isEditing = editingDeviceId === device.id;
-                const hasCurrentSession = deviceSessions.some(
-                  (s) =>
-                    s.is_current ||
-                    (effectiveCurrentSessionId && s.session_id === effectiveCurrentSessionId)
-                );
+            /* Unified Signed-In Devices List */
+            <div
+              className="divide-y divide-line/60 rounded-xl border border-line bg-surface"
+              data-testid="unified-devices-list"
+            >
+              {unifiedRows.map((row) => {
+                const Icon = getDeviceIcon(row.deviceClass, row.displayName);
+                const isRowMutating = mutatingRowId === row.id;
+                const canRename = row.kind === 'registered' || row.isCurrent;
+                const canSignOut = row.isCurrent;
+                const isExpanded = expandedRowId === row.id && row.sessionCount > 1;
+
+                const renameTooltip =
+                  row.kind === 'registered'
+                    ? 'Rename device'
+                    : row.isCurrent
+                      ? 'Name device'
+                      : 'Remote naming requires backend approval';
+
+                const signOutTooltip = canSignOut
+                  ? row.sessionCount > 1
+                    ? 'Sign out'
+                    : row.isCurrent
+                      ? 'Sign out'
+                      : 'Sign out this device'
+                  : 'Remote sign-out requires backend approval';
 
                 return (
-                  <div key={device.id} className="transition-colors">
-                    <div className="flex items-center justify-between gap-3 px-4 py-3">
-                      <button
-                        type="button"
+                  <div key={row.id} data-testid={`device-row-${row.id}`}>
+                    <div className="flex items-center justify-between gap-3 px-4 py-4">
+                      {/* Left: Icon + Name + This session + Browser/OS + Last active */}
+                      <div
+                        className={`flex min-w-0 flex-1 items-center gap-3.5 ${
+                          row.sessionCount > 1 ? 'cursor-pointer' : ''
+                        }`}
                         onClick={() => {
-                          if (!isEditing) {
-                            setExpandedDeviceId((prev) => (prev === device.id ? null : device.id));
+                          if (row.sessionCount > 1) {
+                            setExpandedRowId((prev) => (prev === row.id ? null : row.id));
                           }
                         }}
-                        className="flex flex-1 items-center gap-3 min-w-0 text-left cursor-pointer"
-                        aria-expanded={isExpanded}
                       >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2/50 text-muted">
-                          <Icon className="h-4 w-4" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/50 text-muted">
+                          <Icon className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
                         </div>
 
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-ink truncate">
-                              {device.device_name}
-                            </span>
-                            {hasCurrentSession && (
-                              <span className="inline-flex items-center rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                                Current Session
+                            <p className="text-sm font-semibold text-ink break-words">
+                              {row.displayName}
+                            </p>
+                            {row.isCurrent && (
+                              <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                This session
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-muted truncate">
-                            {primarySession ? `${formatBrowserOs(primarySession)} · ` : ''}
-                            Last active {formatCompactTimestamp(device.last_seen_at)}
+
+                          <p className="text-xs text-muted">
+                            {row.browserOs}
+                            {row.sessionCount > 1 ? ` · ${row.sessionCount} sessions` : ''}
+                          </p>
+
+                          <p className="text-xs text-muted/85">
+                            {formatLastActiveLabel(row.lastActiveIso)}
                           </p>
                         </div>
+                      </div>
 
-                        <span className="text-muted shrink-0">
-                          {isExpanded ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </span>
-                      </button>
+                      {/* Right: Two icon-only actions (Pencil & LogOut) */}
+                      <div className="flex shrink-0 items-center gap-2">
+                        <IconTooltipButton
+                          label={
+                            row.kind === 'registered'
+                              ? `Rename ${row.displayName}`
+                              : `Name ${row.displayName}`
+                          }
+                          tooltip={renameTooltip}
+                          onClick={() => openNameModalForRow(row)}
+                          disabled={!canRename || Boolean(mutatingRowId)}
+                          loading={isRowMutating && Boolean(nameModal)}
+                          testId={`device-rename-${row.id}`}
+                        >
+                          <Pencil className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                        </IconTooltipButton>
+
+                        <IconTooltipButton
+                          label={
+                            canSignOut
+                              ? `Sign out ${row.displayName}`
+                              : `Sign out ${row.displayName} (unavailable)`
+                          }
+                          tooltip={signOutTooltip}
+                          onClick={() => {
+                            setSignOutError(null);
+                            setSignOutRow(row);
+                          }}
+                          disabled={!canSignOut || isTerminating || Boolean(mutatingRowId)}
+                          loading={isRowMutating && Boolean(signOutRow)}
+                          destructive
+                          testId={`device-signout-${row.id}`}
+                        >
+                          <LogOut className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                        </IconTooltipButton>
+                      </div>
                     </div>
 
-                    {/* Expandable Details & Contextual Actions */}
+                    {/* Optional multi-session breakdown when row is selected */}
                     {isExpanded && (
-                      <div className="border-t border-line/60 bg-surface-2/20 px-4 py-3 space-y-3">
-                        {isEditing ? (
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              maxLength={60}
-                              value={editingName}
-                              onChange={(e) => setEditingName(e.target.value)}
-                              aria-label="Edit device name"
-                              className="flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-hidden"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleRenameSubmit(device.id)}
-                              disabled={isMutating || !editingName.trim()}
-                              aria-label="Save device name"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-ink text-surface hover:bg-ink/90 disabled:opacity-50 cursor-pointer"
+                      <div className="border-t border-line/50 bg-surface-2/20 px-4 py-2.5 pl-16 space-y-1.5">
+                        {row.sessions.map((sess) => {
+                          const isCurr = Boolean(
+                            sess.is_current ||
+                              (effectiveCurrentSessionId &&
+                                sess.session_id === effectiveCurrentSessionId)
+                          );
+                          return (
+                            <div
+                              key={sess.session_id}
+                              className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted"
                             >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingDeviceId(null)}
-                              aria-label="Cancel rename"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:text-ink cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] text-muted">
-                              {deviceSessions.length}{' '}
-                              {deviceSessions.length === 1 ? 'authorized session' : 'authorized sessions'}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingDeviceId(device.id);
-                                  setEditingName(device.device_name);
-                                }}
-                                disabled={isMutating}
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer"
-                              >
-                                <Pencil className="h-3 w-3 text-muted" />
-                                <span>Rename</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleArchiveDevice(device)}
-                                disabled={isMutating || deviceSessions.length > 0}
-                                title={
-                                  deviceSessions.length > 0
-                                    ? 'Archive becomes available once all sessions on this device have ended'
-                                    : 'Archive device'
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-muted transition hover:text-ink disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                              >
-                                <Archive className="h-3 w-3" />
-                                <span>Archive</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {deviceSessions.length > 0 && (
-                          <div className="divide-y divide-line/50 rounded-lg border border-line/70 bg-surface">
-                            {deviceSessions.map((sess) => {
-                              const status = classifySessionStatus({
-                                isCurrent: Boolean(
-                                  sess.is_current ||
-                                    (effectiveCurrentSessionId &&
-                                      sess.session_id === effectiveCurrentSessionId)
-                                ),
-                                lastActiveAt: sess.last_active_at,
-                              });
-                              return (
-                                <div
-                                  key={sess.session_id}
-                                  className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                                >
-                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="font-medium text-ink">
-                                      {formatBrowserOs(sess)}
-                                    </span>
-                                    <span className="text-muted">
-                                      · {sess.auth_method === 'passkey' ? 'Passkey' : 'PIN'}
-                                    </span>
-                                    <span
-                                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                        status === 'Current Session'
-                                          ? 'bg-accent/10 text-accent'
-                                          : 'bg-surface-2 text-muted'
-                                      }`}
-                                    >
-                                      {status}
-                                    </span>
-                                  </div>
-                                  <span className="text-[11px] text-muted">
-                                    Active {formatCompactTimestamp(sess.last_active_at ?? sess.created_at)}
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium text-ink">
+                                  {formatBrowserOsLabel(sess)}
+                                </span>
+                                <span>· {sess.auth_method === 'passkey' ? 'Passkey' : 'PIN'}</span>
+                                {isCurr && (
+                                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                                    This session
                                   </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                                )}
+                              </div>
+                              <span>
+                                {formatLastActiveLabel(sess.last_active_at ?? sess.created_at)}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -655,56 +787,17 @@ export function NeuralDevicesSection() {
             </div>
           )}
 
-          {/* Other Unlinked Sessions (if any legacy/remote sessions lack a device) */}
-          {hasLoaded && !loadFailed && otherUnlinkedSessions.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <p className="text-[11px] font-medium text-muted">
-                Other unlinked sessions ({otherUnlinkedSessions.length})
-              </p>
-              <div className="divide-y divide-line/60 rounded-xl border border-line bg-surface-2/20">
-                {otherUnlinkedSessions.map((sess) => {
-                  const status = classifySessionStatus({
-                    isCurrent: false,
-                    lastActiveAt: sess.last_active_at,
-                  });
-                  return (
-                    <div
-                      key={sess.session_id}
-                      className="flex flex-col gap-1 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between text-[11px]"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-ink">{formatBrowserOs(sess)}</span>
-                        <span className="text-muted">
-                          · {sess.auth_method === 'passkey' ? 'Passkey' : 'PIN'}
-                        </span>
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                          {status}
-                        </span>
-                      </div>
-                      <span className="text-muted">
-                        Created {formatCompactTimestamp(sess.created_at)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Collapsed Archived Devices Secondary Section */}
+          {/* Compact Secondary Disclosure for Archived Devices */}
           {hasLoaded && !loadFailed && archivedDevices.length > 0 && (
             <div className="pt-1">
               <button
                 type="button"
                 onClick={() => setShowArchived((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
+                className="text-xs font-medium text-muted transition hover:text-ink cursor-pointer"
               >
-                {showArchived ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-                <span>Archived devices ({archivedDevices.length})</span>
+                {showArchived
+                  ? `Hide archived devices (${archivedDevices.length})`
+                  : `Archived devices (${archivedDevices.length})`}
               </button>
 
               {showArchived && (
@@ -719,16 +812,16 @@ export function NeuralDevicesSection() {
                           {device.device_name}
                         </p>
                         <p className="text-[11px] text-muted">
-                          Last active {formatCompactTimestamp(device.last_seen_at)}
+                          {formatLastActiveLabel(device.last_seen_at)}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void handleRestoreDevice(device)}
-                        disabled={isMutating}
-                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer"
+                        disabled={Boolean(mutatingRowId)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50 cursor-pointer"
                       >
-                        <ArchiveRestore className="h-3.5 w-3.5 text-muted" />
+                        <ArchiveRestore className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                         <span>Restore</span>
                       </button>
                     </div>
@@ -740,34 +833,38 @@ export function NeuralDevicesSection() {
         </div>
       </SettingCard>
 
-      {/* Device Setup Modal */}
+      {/* Name / Rename Device Modal */}
       <NeuralModal
-        open={setupModalOpen}
-        onClose={() => setSetupModalOpen(false)}
-        ariaLabelledBy={setupTitleId}
-        ariaDescribedBy={setupDescId}
+        open={Boolean(nameModal)}
+        onClose={() => setNameModal(null)}
+        ariaLabelledBy={modalTitleId}
+        ariaDescribedBy={modalDescId}
         maxWidthClassName="max-w-[440px]"
         initialFocusRef={nameInputRef}
-        preventClose={isMutating}
+        preventClose={isModalSubmitting}
       >
-        <form onSubmit={handleSetupSubmit}>
+        <form onSubmit={handleNameModalSubmit}>
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div>
-              <h2 id={setupTitleId} className="text-base font-semibold text-ink">
-                Set Up This Device
+              <h2 id={modalTitleId} className="text-base font-semibold text-ink">
+                {nameModal?.kind === 'rename-device' ? 'Rename Device' : 'Name This Device'}
               </h2>
-              <p id={setupDescId} className="mt-0.5 text-xs text-muted">
-                Give this device a name or select an existing device.
+              <p id={modalDescId} className="mt-0.5 text-xs text-muted">
+                {nameModal?.kind === 'rename-device'
+                  ? `Update the name for ${nameModal.device.device_name}.`
+                  : nameModal
+                    ? `Detected browser: ${nameModal.browserOs}`
+                    : ''}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setSetupModalOpen(false)}
-              disabled={isMutating}
+              onClick={() => setNameModal(null)}
+              disabled={isModalSubmitting}
               aria-label="Close dialog"
               className="rounded-lg p-1 text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -775,47 +872,48 @@ export function NeuralDevicesSection() {
             {pendingRetryDevice ? (
               <div className="rounded-xl border border-line bg-surface-2/40 p-3.5 text-xs text-ink">
                 <p className="font-medium">
-                  &quot;{pendingRetryDevice.device_name}&quot; was created.
+                  &quot;{pendingRetryDevice.device_name}&quot; was saved.
                 </p>
                 <p className="mt-1 text-muted">
-                  Retry linking this browser session to finish setup.
+                  Select Save to finish linking this browser.
                 </p>
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-2/40 p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupMode('new');
-                      setModalError(null);
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                      setupMode === 'new'
-                        ? 'bg-surface text-ink shadow-xs'
-                        : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    Create a new device
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupMode('existing');
-                      setModalError(null);
-                    }}
-                    disabled={activeDevices.length === 0}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                      setupMode === 'existing'
-                        ? 'bg-surface text-ink shadow-xs'
-                        : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    Use an existing device
-                  </button>
-                </div>
+                {nameModal?.kind === 'name-current-session' && activeDevices.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-2/40 p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSetupMode('new');
+                        setModalError(null);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        setupMode === 'new'
+                          ? 'bg-surface text-ink shadow-xs'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Create new name
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSetupMode('existing');
+                        setModalError(null);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        setupMode === 'existing'
+                          ? 'bg-surface text-ink shadow-xs'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Use existing device
+                    </button>
+                  </div>
+                )}
 
-                {setupMode === 'new' ? (
+                {nameModal?.kind === 'rename-device' || setupMode === 'new' ? (
                   <div className="space-y-1.5">
                     <label htmlFor="neural-device-name" className="block text-xs font-medium text-ink">
                       Device name
@@ -825,9 +923,9 @@ export function NeuralDevicesSection() {
                       id="neural-device-name"
                       type="text"
                       maxLength={60}
-                      value={newDeviceName}
-                      onChange={(e) => setNewDeviceName(e.target.value)}
-                      placeholder="e.g. MacBook Pro"
+                      value={deviceNameInput}
+                      onChange={(e) => setDeviceNameInput(e.target.value)}
+                      placeholder="e.g. Renish's MacBook"
                       className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink placeholder:text-muted/60 focus:border-accent focus:outline-hidden"
                     />
                   </div>
@@ -857,43 +955,66 @@ export function NeuralDevicesSection() {
             )}
 
             {modalError && (
-              <div className="flex items-center gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <div className="flex items-center gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{modalError}</span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3.5">
-            <button
+          <div className="flex items-center justify-end gap-2 border-t border-line bg-surface-2/40 px-5 py-3.5">
+            <NeuralActionButton
               type="button"
-              onClick={() => setSetupModalOpen(false)}
-              disabled={isMutating}
-              className="rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-medium text-muted transition hover:text-ink disabled:opacity-50 cursor-pointer"
+              variant="neutral"
+              presentation="compact"
+              disabled={isModalSubmitting}
+              onClick={() => setNameModal(null)}
             >
               Cancel
-            </button>
-            <button
+            </NeuralActionButton>
+            <NeuralActionButton
               type="submit"
+              variant="primary"
+              presentation="compact"
+              loading={isModalSubmitting}
               disabled={
-                isMutating ||
-                (!pendingRetryDevice && setupMode === 'new' && !newDeviceName.trim()) ||
-                (!pendingRetryDevice && setupMode === 'existing' && !selectedExistingId)
+                !pendingRetryDevice &&
+                (nameModal?.kind === 'rename-device' || setupMode === 'new') &&
+                !deviceNameInput.trim()
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-surface transition hover:bg-ink/90 disabled:opacity-50 cursor-pointer"
             >
-              {isMutating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>
-                {pendingRetryDevice
-                  ? 'Retry Linking'
-                  : setupMode === 'new'
-                    ? 'Create Device'
-                    : 'Link Device'}
-              </span>
-            </button>
+              Save
+            </NeuralActionButton>
           </div>
         </form>
       </NeuralModal>
+
+      {/* Sign Out Confirmation Dialog */}
+      <NeuralConfirmDialog
+        open={Boolean(signOutRow)}
+        onClose={() => setSignOutRow(null)}
+        onConfirm={handleConfirmSignOut}
+        title="Sign out of this device?"
+        subtitle={signOutRow?.displayName}
+        description={
+          <div className="space-y-2">
+            <p>
+              This will remove the selected device&apos;s access to your workspace until it signs in
+              again.
+            </p>
+            {signOutRow && signOutRow.sessionCount > 1 && (
+              <p className="text-xs text-muted">
+                This will sign out your current browser session on this device.
+              </p>
+            )}
+          </div>
+        }
+        confirmLabel="Sign Out"
+        confirmVariant="danger"
+        loading={isTerminating}
+        errorMessage={signOutError}
+        icon={<LogOut className="h-5 w-5" aria-hidden="true" />}
+      />
     </>
   );
 }

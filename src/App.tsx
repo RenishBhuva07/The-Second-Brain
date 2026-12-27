@@ -33,6 +33,9 @@ import { NeuralGoalFormSkeleton } from "@/components/skeletons/NeuralGoalFormSke
 const DashboardPage = lazy(() =>
   import("@/pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
 );
+const NeuralChroniclePage = lazy(() =>
+  import("@/pages/NeuralChroniclePage").then((m) => ({ default: m.NeuralChroniclePage })),
+);
 const AllNotesPage = lazy(() =>
   import("@/pages/AllNotesPage").then((m) => ({ default: m.AllNotesPage })),
 );
@@ -100,6 +103,14 @@ function TransitionRoutes() {
           element={
             <Suspense fallback={<DashboardRouteFallback />}>
               <DashboardPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/chronicle"
+          element={
+            <Suspense fallback={<PageFallback />}>
+              <NeuralChroniclePage />
             </Suspense>
           }
         />

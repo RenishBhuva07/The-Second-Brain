@@ -17,6 +17,9 @@ import {
 import {
   classifySessionStatus,
   detectCoarseDeviceMetadata,
+  formatBrowserOsLabel,
+  formatFallbackDeviceName,
+  formatLastActiveLabel,
   suggestDeviceName,
 } from '../src/lib/device.ts';
 
@@ -803,4 +806,39 @@ test('handles legacy unassigned sessions safely across listing, heartbeat, and l
   });
   assert.equal(linked.status, 200);
   assert.equal(linked.body.session_assigned, true);
+});
+
+test('formats fallback unnamed session names, browser/OS labels, and activity timestamps', () => {
+  assert.equal(
+    formatFallbackDeviceName({ browser_family: 'Chrome', os_family: 'macOS' }),
+    'Chrome on macOS'
+  );
+  assert.equal(
+    formatFallbackDeviceName({ browser_family: 'Safari', os_family: 'iOS' }),
+    'Safari on iOS'
+  );
+  assert.equal(
+    formatFallbackDeviceName({ browser_family: 'Chrome', os_family: 'Windows' }),
+    'Chrome on Windows'
+  );
+  assert.equal(
+    formatFallbackDeviceName({ browser_family: 'Unknown', os_family: 'Unknown' }),
+    'Unknown device'
+  );
+  assert.equal(
+    formatBrowserOsLabel({ browser_family: 'Chrome', os_family: 'macOS' }),
+    'Chrome · macOS'
+  );
+
+  const now = Date.parse('2026-12-27T12:00:00.000Z');
+  assert.equal(formatLastActiveLabel(null, now), 'Activity unavailable');
+  assert.equal(formatLastActiveLabel('2026-12-27T11:59:40.000Z', now), 'Last active just now');
+  assert.equal(
+    formatLastActiveLabel('2026-12-27T11:50:00.000Z', now),
+    'Last active 10 minutes ago'
+  );
+  assert.equal(
+    formatLastActiveLabel('2026-12-26T10:00:00.000Z', now),
+    'Last active yesterday'
+  );
 });

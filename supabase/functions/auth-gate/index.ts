@@ -234,6 +234,43 @@ Deno.serve(async (req: Request) => {
       return { userId: user.id, jwt, sessionId };
     }
 
+    // Helper: Best-effort Neural Chronicle recording (never blocks auth or device flows)
+    async function recordAuthGateChronicleEvent(params: {
+      userId: string;
+      eventType:
+        | 'SIGNED_IN'
+        | 'SIGNED_OUT'
+        | 'OTHER_SESSIONS_REVOKED'
+        | 'ALL_SESSIONS_REVOKED'
+        | 'DEVICE_REGISTERED'
+        | 'DEVICE_RENAMED';
+      resourceType: 'session' | 'device';
+      resourceId?: string | null;
+      resourceTitle: string;
+      sessionId?: string | null;
+      deviceId?: string | null;
+      deviceNameSnapshot?: string | null;
+    }): Promise<void> {
+      try {
+        const { error: chronicleErr } = await supabaseAdmin.rpc('record_neural_chronicle_event', {
+          p_user_id: params.userId,
+          p_event_type: params.eventType,
+          p_resource_type: params.resourceType,
+          p_resource_id: params.resourceId ?? null,
+          p_resource_title: params.resourceTitle,
+          p_resource_slug: null,
+          p_session_id: params.sessionId ?? null,
+          p_device_id: params.deviceId ?? null,
+          p_device_name_snapshot: params.deviceNameSnapshot ?? null,
+        });
+        if (chronicleErr) {
+          logEdgeDiagnostic('warn', 'auth-gate', 'auth.chronicle.record_failed', { event_type: params.eventType }, chronicleErr);
+        }
+      } catch (chronicleErr) {
+        logEdgeDiagnostic('warn', 'auth-gate', 'auth.chronicle.record_exception', { event_type: params.eventType }, chronicleErr);
+      }
+    }
+
     // Helper: Mint genuine Supabase session for owner and register in owner_authorized_sessions
     async function issueOwnerSession(
       authMethod: 'pin' | 'passkey' = 'pin',
@@ -284,6 +321,15 @@ Deno.serve(async (req: Request) => {
           if (cleanupErr) {
             logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.orphan_cleanup_failed', undefined, cleanupErr);
           }
+
+          await recordAuthGateChronicleEvent({
+            userId: sessionData.session.user.id,
+            eventType: 'SIGNED_IN',
+            resourceType: 'session',
+            resourceId: sessionId,
+            resourceTitle: authMethod === 'passkey' ? 'Passkey unlock' : 'PIN unlock',
+            sessionId,
+          });
         }
       } catch (authSessErr) {
         logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.register_failed', undefined, authSessErr);
@@ -1150,7 +1196,28 @@ Deno.serve(async (req: Request) => {
     // ACTION 8: revoke-session (Manual Lock / Sign Out with Timestamp Epoch)
     // ==========================================================================
     if (action === 'revoke-session') {
-      const { userId, jwt } = await authenticateOwnerCaller();
+      const { userId, jwt, sessionId } = await authenticateOwnerCaller();
+
+      // Capture device attribution BEFORE session cleanup removes owner_authorized_sessions row
+      let preRevokeDeviceId: string | null = null;
+      let preRevokeDeviceName = 'Unknown device';
+      if (sessionId) {
+        try {
+          const { data: attrRows } = await supabaseAdmin.rpc('resolve_chronicle_device_attribution', {
+            p_user_id: userId,
+            p_session_id: sessionId,
+          });
+          const firstRow = Array.isArray(attrRows) ? attrRows[0] : attrRows;
+          if (firstRow && typeof firstRow === 'object') {
+            preRevokeDeviceId = (firstRow as { resolved_device_id?: string | null }).resolved_device_id ?? null;
+            preRevokeDeviceName =
+              (firstRow as { resolved_device_name?: string | null }).resolved_device_name || 'Unknown device';
+          }
+        } catch {
+          // Best-effort attribution; fallback remains 'Unknown device'
+        }
+      }
+
       const sessionRepo: SessionRevocationRepository = {
         async updateSecurityEpoch(uid) {
           const { error: epochErr } = await supabaseAdmin
@@ -1193,6 +1260,33 @@ Deno.serve(async (req: Request) => {
         jwt,
         scope: body.scope,
       });
+
+      if (result.status === 200) {
+        const revScope = result.body.scope;
+        const eventType =
+          revScope === 'global'
+            ? 'ALL_SESSIONS_REVOKED'
+            : revScope === 'others'
+              ? 'OTHER_SESSIONS_REVOKED'
+              : 'SIGNED_OUT';
+        const resourceTitle =
+          revScope === 'global'
+            ? 'All workspace sessions'
+            : revScope === 'others'
+              ? 'Other workspace sessions'
+              : 'Current session';
+
+        await recordAuthGateChronicleEvent({
+          userId,
+          eventType,
+          resourceType: 'session',
+          resourceId: sessionId,
+          resourceTitle,
+          sessionId,
+          deviceId: preRevokeDeviceId,
+          deviceNameSnapshot: preRevokeDeviceName,
+        });
+      }
 
       return createJsonResponse(result.body, result.status);
     }
@@ -1354,6 +1448,25 @@ Deno.serve(async (req: Request) => {
         deviceName: body.device_name,
         metadata: body.device_metadata,
       });
+      if (
+        result.status === 200 &&
+        result.body.device_registered &&
+        !result.body.idempotent &&
+        result.body.device &&
+        typeof result.body.device === 'object'
+      ) {
+        const dev = result.body.device as { id: string; device_name: string };
+        await recordAuthGateChronicleEvent({
+          userId: caller.userId,
+          eventType: 'DEVICE_REGISTERED',
+          resourceType: 'device',
+          resourceId: dev.id,
+          resourceTitle: dev.device_name,
+          sessionId: caller.sessionId,
+          deviceId: dev.id,
+          deviceNameSnapshot: dev.device_name,
+        });
+      }
       return createJsonResponse(result.body, result.status);
     }
 
@@ -1377,12 +1490,33 @@ Deno.serve(async (req: Request) => {
     // ==========================================================================
     if (action === 'rename-device') {
       const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const previousDevice =
+        typeof body.device_id === 'string'
+          ? await deviceRepo.findDeviceById(caller.userId, body.device_id)
+          : null;
       const result = await executeRenameDevice({
         repo: deviceRepo,
         userId: caller.userId,
         deviceId: body.device_id,
         deviceName: body.device_name,
       });
+      if (
+        result.status === 200 &&
+        result.body.device &&
+        typeof result.body.device === 'object'
+      ) {
+        const dev = result.body.device as { id: string; device_name: string };
+        if (!previousDevice || previousDevice.device_name !== dev.device_name) {
+          await recordAuthGateChronicleEvent({
+            userId: caller.userId,
+            eventType: 'DEVICE_RENAMED',
+            resourceType: 'device',
+            resourceId: dev.id,
+            resourceTitle: dev.device_name,
+            sessionId: caller.sessionId,
+          });
+        }
+      }
       return createJsonResponse(result.body, result.status);
     }
 
