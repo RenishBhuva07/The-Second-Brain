@@ -2,8 +2,9 @@ import React, { useContext, type ComponentType, type ReactNode } from 'react';
 import { SettingsContext, DEFAULT_SETTINGS } from '../../context/SettingsContext.tsx';
 import { resolveContentHeadingId, slugify } from '../../lib/text.ts';
 import { renderInline } from '../../lib/inlineRenderer.tsx';
+import { parseStandaloneMarkdownImage } from '../../lib/themedIllustrationRegistry.ts';
 import { DynamicMarkdown } from '../../lib/dynamicMarkdown.tsx';
-import { parsePropsString, extractJsxElement } from '../../lib/propParser.ts';
+import { parsePropsString, extractJsxElement, sanitizeUrl } from '../../lib/propParser.ts';
 import { Callout, type CalloutType } from './Callout.tsx';
 import { CodeBlock } from './CodeBlock.tsx';
 import { DataTable } from './DataTable.tsx';
@@ -18,6 +19,7 @@ import { NoteLinkCard } from './NoteLinkCard.tsx';
 import { NeuralTabs, TabItem } from './NeuralTabs.tsx';
 import { NeuralInterviewSection } from '../notes/NeuralInterviewSection.tsx';
 import { StepList, type StepItem } from './StepList.tsx';
+import { ImageBlock } from './ImageBlock.tsx';
 import { mdxComponents } from './MdxComponents.tsx';
 import type {
   ContentBlock,
@@ -34,6 +36,7 @@ import type {
   AnnotationBlock,
   BeforeAfterBlock,
   ConceptCardBlock,
+  ImageBlock as IImageBlock,
   StepGuideBlock,
   KeyTakeawaysBlock,
   NoteLinkBlock,
@@ -160,7 +163,27 @@ function BlockRenderer({
 
     case 'paragraph': {
       const b = block as ParagraphBlock;
+      const standaloneImg = parseStandaloneMarkdownImage(b.text);
+      if (standaloneImg) {
+        const safeSrc = sanitizeUrl(standaloneImg.url);
+        if (!safeSrc || safeSrc === '#') return null;
+        return (
+          <ImageBlock
+            src={safeSrc}
+            alt={standaloneImg.alt}
+            caption={standaloneImg.title}
+            title={standaloneImg.title}
+          />
+        );
+      }
       return <p className="leading-relaxed text-ink/90">{renderInline(b.text)}</p>;
+    }
+
+    case 'image': {
+      const b = block as IImageBlock;
+      const safeSrc = sanitizeUrl(b.src);
+      if (!safeSrc || safeSrc === '#') return null;
+      return <ImageBlock src={safeSrc} alt={b.alt} caption={b.caption} />;
     }
 
     case 'code_block': {

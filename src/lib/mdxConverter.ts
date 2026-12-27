@@ -1,6 +1,7 @@
 import { slugToUUID } from './uuid.ts';
 import { createHeadingIdGenerator } from './text.ts';
 import { jsToJson, parsePropsString, parsePropValue } from './propParser.ts';
+import { parseStandaloneMarkdownImage } from './themedIllustrationRegistry.ts';
 import { formatNoteLinkTag } from './neuralLinks.ts';
 import {
   buildNeuralTabsBlock,
@@ -24,6 +25,7 @@ import type {
   AnnotationBlock,
   BeforeAfterBlock,
   ConceptCardBlock,
+  ImageBlock,
   StepGuideBlock,
   BlockquoteBlock,
   NoteLinkBlock,
@@ -371,6 +373,13 @@ export function structuredBlocksToMarkdown(blocks: ContentBlock[]): string {
       }
       case 'paragraph': {
         parts.push(block.text);
+        break;
+      }
+      case 'image': {
+        const ib = block as ImageBlock;
+        const alt = ib.alt ?? '';
+        const titlePart = ib.caption ? ` ${JSON.stringify(ib.caption)}` : '';
+        parts.push(`![${alt}](${ib.src}${titlePart})`);
         break;
       }
       case 'list': {
@@ -760,6 +769,19 @@ function parseBodyToBlocks(
       }
     }
 
+    // 6.5 Standalone Markdown Image: ![alt](url) or ![alt](url "title")
+    const standaloneImg = parseStandaloneMarkdownImage(trimmed);
+    if (standaloneImg) {
+      addBlock({
+        type: 'image',
+        src: standaloneImg.url,
+        alt: standaloneImg.alt,
+        ...(standaloneImg.title ? { caption: standaloneImg.title } : {}),
+      });
+      i++;
+      continue;
+    }
+
     // 7. Regular Paragraph (handles plain text and lowercase HTML tags like <code>, <span>, <a>)
     const paragraphLines: string[] = [];
     while (
@@ -771,7 +793,8 @@ function parseBodyToBlocks(
       !lines[i].trim().startsWith('>') &&
       !/^[-*]\s+/.test(lines[i].trim()) &&
       !/^\d+\.\s+/.test(lines[i].trim()) &&
-      !(lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|'))
+      !(lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) &&
+      !parseStandaloneMarkdownImage(lines[i].trim())
     ) {
       paragraphLines.push(lines[i].trim());
       i++;
@@ -1029,6 +1052,25 @@ function convertJsxComponent(
         questions,
       };
       return interviewBlock;
+    }
+
+    case 'ImageBlock': {
+      if (!props.source) {
+        const imageBlock: ImageBlock = {
+          type: 'image',
+          src: String(props.src || ''),
+          alt: props.alt !== undefined ? String(props.alt) : undefined,
+          caption: props.caption ? String(props.caption) : undefined,
+        };
+        return imageBlock;
+      }
+      const customBlock: CustomBlock = {
+        type: 'custom',
+        componentName: compName,
+        props,
+        rawContent: innerChildren || rawJsx,
+      };
+      return customBlock;
     }
 
     default: {
