@@ -118,21 +118,75 @@ export type Database = {
       owner_authorized_sessions: {
         Row: {
           auth_method: string
+          browser_family: string | null
           created_at: string
+          device_class: string | null
+          device_id: string | null
+          last_active_at: string | null
+          os_family: string | null
           session_id: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
           auth_method: string
+          browser_family?: string | null
           created_at?: string
+          device_class?: string | null
+          device_id?: string | null
+          last_active_at?: string | null
+          os_family?: string | null
           session_id: string
           user_id: string
         }
         Update: {
           auth_method?: string
+          browser_family?: string | null
           created_at?: string
+          device_class?: string | null
+          device_id?: string | null
+          last_active_at?: string | null
+          os_family?: string | null
           session_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_owner_authorized_sessions_device_owner"
+            columns: ["device_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "owner_devices"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      owner_devices: {
+        Row: {
+          created_at: string
+          device_name: string
+          id: string
+          is_archived: boolean
+          last_seen_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device_name: string
+          id?: string
+          is_archived?: boolean
+          last_seen_at?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          device_name?: string
+          id?: string
+          is_archived?: boolean
+          last_seen_at?: string | null
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
