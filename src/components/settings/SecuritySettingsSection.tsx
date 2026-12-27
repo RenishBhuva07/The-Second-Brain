@@ -30,6 +30,7 @@ export function SecuritySettingsSection() {
     lockWorkspace,
     signOut,
     signOutAllDevices,
+    isTerminating,
   } = useAuth();
 
   // Change PIN state
@@ -455,7 +456,8 @@ export function SecuritySettingsSection() {
             <button
               type="button"
               onClick={lockWorkspace}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-soft transition hover:border-accent/40 hover:text-accent cursor-pointer"
+              disabled={isTerminating}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-soft transition hover:border-accent/40 hover:text-accent disabled:opacity-50 cursor-pointer"
               title="Lock workspace on this device"
             >
               <Lock className="h-3.5 w-3.5 text-accent" />
@@ -471,7 +473,8 @@ export function SecuritySettingsSection() {
                 }
                 signOutAllDevices();
               }}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-soft transition cursor-pointer ${
+              disabled={isTerminating}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-soft transition disabled:opacity-50 cursor-pointer ${
                 confirmSignOutAll
                   ? 'border-danger bg-danger text-white hover:bg-danger/90'
                   : 'border-danger/35 bg-danger/10 text-danger hover:border-danger/60 hover:bg-danger/15'
@@ -485,7 +488,8 @@ export function SecuritySettingsSection() {
             <button
               type="button"
               onClick={signOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-xs font-semibold text-danger shadow-soft transition hover:border-danger/60 hover:bg-danger/15 cursor-pointer"
+              disabled={isTerminating}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-xs font-semibold text-danger shadow-soft transition hover:border-danger/60 hover:bg-danger/15 disabled:opacity-50 cursor-pointer"
               title="Sign out on this device"
             >
               <LogOut className="h-3.5 w-3.5" />

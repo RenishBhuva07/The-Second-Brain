@@ -39,6 +39,12 @@ import {
   type WebAuthnCryptoAdapter,
   type WebAuthnRepository,
 } from './webauthnService.ts';
+import {
+  cleanupPinChangeSessions,
+  executeSessionRevocation,
+  extractValidatedJwtClaims,
+  type SessionRevocationRepository,
+} from './sessionService.ts';
 
 // ------------------------------------------------------------------------------
 // CORS Configuration
@@ -153,17 +159,6 @@ Deno.serve(async (req: Request) => {
       return data;
     }
 
-    // Helper: Safely decode JWT payload (handles base64url characters `-` and `_`)
-    function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
-      try {
-        const parts = jwt.split('.');
-        if (parts.length < 2) return null;
-        return JSON.parse(isoBase64URL.toUTF8String(parts[1])) as Record<string, unknown>;
-      } catch {
-        return null;
-      }
-    }
-
     // Helper: Validate caller is authenticated as the immutable owner
     async function authenticateOwnerCaller(options?: {
       requireAuthorizedSession?: boolean;
@@ -190,8 +185,16 @@ Deno.serve(async (req: Request) => {
         throw err;
       }
 
-      const payload = decodeJwtPayload(jwt);
-      const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+      const claims = extractValidatedJwtClaims(jwt, {
+        requireSessionId: Boolean(options?.requireAuthorizedSession),
+      });
+      if (!claims.ok) {
+        const err = new Error(claims.error);
+        (err as unknown as { statusCode: number; errorCode: string }).statusCode = claims.status;
+        (err as unknown as { statusCode: number; errorCode: string }).errorCode = claims.code;
+        throw err;
+      }
+      const sessionId = claims.sessionId;
 
       if (options?.requireAuthorizedSession) {
         if (!sessionId) {
@@ -241,8 +244,10 @@ Deno.serve(async (req: Request) => {
 
       // Register individual session_id into owner_authorized_sessions
       try {
-        const payload = decodeJwtPayload(sessionData.session.access_token);
-        const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+        const claims = extractValidatedJwtClaims(sessionData.session.access_token, {
+          requireSessionId: true,
+        });
+        const sessionId = claims.ok ? claims.sessionId : null;
         if (sessionId) {
           await supabaseAdmin.from('owner_authorized_sessions').upsert({
             session_id: sessionId,
@@ -481,23 +486,27 @@ Deno.serve(async (req: Request) => {
         }
 
         // Validate caller JWT freshness against recovery_requested_at
-        try {
-          const parts = authResult.jwt.split('.');
-          if (parts.length >= 2) {
-            const payload = JSON.parse(atob(parts[1]));
-            const tokenIatMs = (payload.iat || 0) * 1000;
-            const recoveryReqMs = new Date(config.recovery_requested_at).getTime();
+        const claims = extractValidatedJwtClaims(authResult.jwt, { requireIat: true });
+        if (!claims.ok || claims.iat === null) {
+          logEdgeDiagnostic('warn', 'auth-gate', 'auth.jwt.iat_parse_failed', {
+            error_category: claims.ok ? 'MISSING_IAT_CLAIM' : claims.code,
+          });
+          return createErrorResponse(
+            claims.ok ? 'Invalid recovery session token' : claims.error,
+            401,
+            { code: claims.ok ? 'MISSING_IAT_CLAIM' : claims.code }
+          );
+        }
 
-            // Allow 10s clock drift; reject any pre-existing or old session
-            if (tokenIatMs < recoveryReqMs - 10000) {
-              return createErrorResponse(
-                'This session was issued before the recovery request. Please click the fresh verification link in your email.',
-                401
-              );
-            }
-          }
-        } catch {
-          logEdgeDiagnostic('warn', 'auth-gate', 'auth.jwt.iat_parse_failed');
+        const tokenIatMs = claims.iat * 1000;
+        const recoveryReqMs = new Date(config.recovery_requested_at).getTime();
+
+        // Allow 10s clock drift; reject any pre-existing or old session
+        if (tokenIatMs < recoveryReqMs - 10000) {
+          return createErrorResponse(
+            'This session was issued before the recovery request. Please click the fresh verification link in your email.',
+            401
+          );
         }
 
         callerJwt = authResult.jwt;
@@ -506,7 +515,7 @@ Deno.serve(async (req: Request) => {
         if (!current_pin || !bcrypt.compareSync(String(current_pin).trim(), config.pin_hash)) {
           return createErrorResponse('Current PIN is incorrect', 401);
         }
-        const authResult = await authenticateOwnerCaller();
+        const authResult = await authenticateOwnerCaller({ requireAuthorizedSession: true });
         callerJwt = authResult.jwt;
       }
 
@@ -532,17 +541,56 @@ Deno.serve(async (req: Request) => {
         return createErrorResponse('Failed to persist PIN configuration', 500);
       }
 
-      // Revoke all previous sessions on other devices after PIN reset or initial setup
+      // Revoke all previous sessions on other devices (both Supabase Auth and owner_authorized_sessions)
+      let sessionCleanupComplete = true;
       if (callerJwt && (is_recovery || !isFirstTimeSetup)) {
-        try {
-          await supabaseAdmin.auth.admin.signOut(callerJwt, 'others');
-        } catch (revokeErr) {
-          logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.revoke_others_failed', { scope: 'others' }, revokeErr);
-        }
+        const sessionRepo: SessionRevocationRepository = {
+          async updateSecurityEpoch(uid) {
+            const { error: epochErr } = await supabaseAdmin
+              .from('owner_security_config')
+              .update({ updated_at: new Date().toISOString() })
+              .eq('user_id', uid);
+            if (epochErr) throw new Error(epochErr.message);
+          },
+          async adminSignOut(jwt, sc) {
+            const { error: signOutErr } = await supabaseAdmin.auth.admin.signOut(jwt, sc);
+            if (signOutErr) throw new Error(signOutErr.message);
+          },
+          async deleteAuthorizedSession(sid) {
+            const { error: delErr } = await supabaseAdmin
+              .from('owner_authorized_sessions')
+              .delete()
+              .eq('session_id', sid);
+            if (delErr) throw new Error(delErr.message);
+          },
+          async deleteOtherAuthorizedSessions(uid, keepSid) {
+            const { error: delErr } = await supabaseAdmin
+              .from('owner_authorized_sessions')
+              .delete()
+              .eq('user_id', uid)
+              .neq('session_id', keepSid);
+            if (delErr) throw new Error(delErr.message);
+          },
+          async deleteAllAuthorizedSessions(uid) {
+            const { error: delErr } = await supabaseAdmin
+              .from('owner_authorized_sessions')
+              .delete()
+              .eq('user_id', uid);
+            if (delErr) throw new Error(delErr.message);
+          },
+        };
+        const cleanupRes = await cleanupPinChangeSessions({
+          repo: sessionRepo,
+          userId: ownerUserId,
+          callerJwt,
+          isRecovery: Boolean(is_recovery),
+        });
+        sessionCleanupComplete = cleanupRes.complete;
       }
 
       return createJsonResponse({
         success: true,
+        session_cleanup_complete: sessionCleanupComplete,
         message: isFirstTimeSetup ? 'Owner PIN successfully initialized' : 'Owner PIN successfully updated',
       });
     }
@@ -912,41 +960,50 @@ Deno.serve(async (req: Request) => {
     // ==========================================================================
     if (action === 'revoke-session') {
       const { userId, jwt } = await authenticateOwnerCaller();
-      const scope = (body.scope as 'local' | 'others' | 'global') || 'local';
+      const sessionRepo: SessionRevocationRepository = {
+        async updateSecurityEpoch(uid) {
+          const { error: epochErr } = await supabaseAdmin
+            .from('owner_security_config')
+            .update({ updated_at: new Date().toISOString() })
+            .eq('user_id', uid);
+          if (epochErr) throw new Error(epochErr.message);
+        },
+        async adminSignOut(token, sc) {
+          const { error: signOutErr } = await supabaseAdmin.auth.admin.signOut(token, sc);
+          if (signOutErr) throw new Error(signOutErr.message);
+        },
+        async deleteAuthorizedSession(sid) {
+          const { error: delErr } = await supabaseAdmin
+            .from('owner_authorized_sessions')
+            .delete()
+            .eq('session_id', sid);
+          if (delErr) throw new Error(delErr.message);
+        },
+        async deleteOtherAuthorizedSessions(uid, keepSid) {
+          const { error: delErr } = await supabaseAdmin
+            .from('owner_authorized_sessions')
+            .delete()
+            .eq('user_id', uid)
+            .neq('session_id', keepSid);
+          if (delErr) throw new Error(delErr.message);
+        },
+        async deleteAllAuthorizedSessions(uid) {
+          const { error: delErr } = await supabaseAdmin
+            .from('owner_authorized_sessions')
+            .delete()
+            .eq('user_id', uid);
+          if (delErr) throw new Error(delErr.message);
+        },
+      };
 
-      // Only advance global updated_at epoch timestamp when revoking globally or others
-      if (scope === 'global' || scope === 'others') {
-        await supabaseAdmin
-          .from('owner_security_config')
-          .update({ updated_at: new Date().toISOString() })
-          .eq('user_id', userId);
-      }
+      const result = await executeSessionRevocation({
+        repo: sessionRepo,
+        userId,
+        jwt,
+        scope: body.scope,
+      });
 
-      try {
-        await supabaseAdmin.auth.admin.signOut(jwt, scope);
-      } catch (err) {
-        logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.signout_notice', { scope }, err);
-      }
-
-      // Clean up owner_authorized_sessions according to revocation scope
-      try {
-        const parts = jwt.split('.');
-        if (parts.length >= 2) {
-          const payload = JSON.parse(atob(parts[1]));
-          const sessionId = payload.session_id;
-          if (scope === 'local' && sessionId) {
-            await supabaseAdmin.from('owner_authorized_sessions').delete().eq('session_id', sessionId);
-          } else if (scope === 'others' && sessionId) {
-            await supabaseAdmin.from('owner_authorized_sessions').delete().eq('user_id', userId).neq('session_id', sessionId);
-          } else if (scope === 'global') {
-            await supabaseAdmin.from('owner_authorized_sessions').delete().eq('user_id', userId);
-          }
-        }
-      } catch (authSessErr) {
-        logEdgeDiagnostic('warn', 'auth-gate', 'auth.session.cleanup_notice', { scope }, authSessErr);
-      }
-
-      return createJsonResponse({ success: true, message: 'Session revoked successfully' });
+      return createJsonResponse(result.body, result.status);
     }
 
     // ==========================================================================
@@ -997,8 +1054,8 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const payload = decodeJwtPayload(jwt);
-      const sessionId = payload && typeof payload.session_id === 'string' ? payload.session_id : null;
+      const claims = extractValidatedJwtClaims(jwt, { requireSessionId: true });
+      const sessionId = claims.ok ? claims.sessionId : null;
 
       if (!sessionId) {
         return createErrorResponse('Unauthorized: Missing workspace session identifier', 401, {

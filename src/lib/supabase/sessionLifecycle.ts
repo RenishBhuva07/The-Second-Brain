@@ -65,11 +65,7 @@ const CONFIRMED_REVOKED_MESSAGE_PATTERNS = [
   'auth session missing',
 ];
 
-/**
- * Extracts the `session_id` claim from a Supabase JWT access token without
- * verifying signature (used only for client-side session binding).
- */
-export function extractSessionIdFromJwt(jwt?: string | null): string | null {
+function decodeJwtPayloadClient(jwt?: string | null): Record<string, unknown> | null {
   if (!jwt || typeof jwt !== 'string') return null;
   try {
     const parts = jwt.split('.');
@@ -77,13 +73,198 @@ export function extractSessionIdFromJwt(jwt?: string | null): string | null {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
     const decoded = atob(base64 + pad);
-    const payload = JSON.parse(decoded) as Record<string, unknown>;
-    return typeof payload.session_id === 'string' && payload.session_id.length > 0
-      ? payload.session_id
+    const parsed: unknown = JSON.parse(decoded);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
       : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Extracts the `session_id` claim from a Supabase JWT access token without
+ * verifying signature (used only for client-side session binding).
+ */
+export function extractSessionIdFromJwt(jwt?: string | null): string | null {
+  const payload = decodeJwtPayloadClient(jwt);
+  return payload && typeof payload.session_id === 'string' && payload.session_id.length > 0
+    ? payload.session_id
+    : null;
+}
+
+/**
+ * Checks whether a JWT access token is expired or within `bufferSeconds` of expiry.
+ */
+export function isJwtExpiredOrExpiring(
+  jwt?: string | null,
+  bufferSeconds = 30,
+  nowMs = Date.now()
+): boolean {
+  const payload = decodeJwtPayloadClient(jwt);
+  if (!payload || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+    return true;
+  }
+  return payload.exp * 1000 <= nowMs + bufferSeconds * 1000;
+}
+
+export interface TerminateSessionDeps {
+  mode: 'lock' | 'signout' | 'signout_all';
+  targetSession: Session | null;
+  isOnline: boolean;
+  isGenerationCurrent: () => boolean;
+  flushPendingSync: () => Promise<void>;
+  invalidateSync: () => void;
+  getLatestSession: () => Promise<Session | null>;
+  refreshSession: () => Promise<{ session: Session | null; error: unknown }>;
+  revokeServerSession: (
+    scope: 'local' | 'global',
+    accessToken: string
+  ) => Promise<{ success: boolean; server_revoked?: boolean; error?: string }>;
+  localSdkSignOut: (scope: 'local' | 'global') => Promise<void>;
+}
+
+export interface TerminateSessionResult {
+  completed: boolean;
+  abortedAsStale: boolean;
+  serverRevoked: boolean;
+  tokenRenewed: boolean;
+  scope: 'local' | 'global';
+  targetSessionId: string | null;
+}
+
+/**
+ * Executes the ordered online session termination sequence:
+ * 1. Identify exact target session & flush pending sync writes.
+ * 2. Renew expired/expiring access token (deduplicating via storage check first).
+ * 3. Confirm session identity & generation have not changed during renewal.
+ * 4. Request and verify server-side revocation (`auth-gate` `revoke-session`).
+ * 5. Complete local Supabase SDK sign-out (`scope: 'local'` or `'global'`).
+ */
+export async function executeClientSessionTermination(
+  deps: TerminateSessionDeps
+): Promise<TerminateSessionResult> {
+  const scope: 'local' | 'global' = deps.mode === 'signout_all' ? 'global' : 'local';
+  const targetUserId = deps.targetSession?.user?.id ?? null;
+  const targetSessionId = extractSessionIdFromJwt(deps.targetSession?.access_token);
+
+  try {
+    await deps.flushPendingSync();
+  } catch {
+    // Best-effort flush; never block termination
+  }
+
+  if (!deps.isGenerationCurrent()) {
+    return {
+      completed: false,
+      abortedAsStale: true,
+      serverRevoked: false,
+      tokenRenewed: false,
+      scope,
+      targetSessionId,
+    };
+  }
+
+  deps.invalidateSync();
+
+  let serverRevoked = false;
+  let tokenRenewed = false;
+  let activeToken = deps.targetSession?.access_token ?? null;
+
+  if (deps.isOnline && activeToken) {
+    if (isJwtExpiredOrExpiring(activeToken)) {
+      try {
+        const latest = await deps.getLatestSession();
+        if (!deps.isGenerationCurrent()) {
+          return {
+            completed: false,
+            abortedAsStale: true,
+            serverRevoked: false,
+            tokenRenewed: false,
+            scope,
+            targetSessionId,
+          };
+        }
+
+        const latestToken = latest?.access_token ?? null;
+        const latestSessionId = extractSessionIdFromJwt(latestToken);
+        if (
+          latest?.user?.id === targetUserId &&
+          latestToken &&
+          latestToken !== activeToken &&
+          (!targetSessionId || latestSessionId === targetSessionId) &&
+          !isJwtExpiredOrExpiring(latestToken)
+        ) {
+          activeToken = latestToken;
+          tokenRenewed = true;
+        } else {
+          const refreshed = await deps.refreshSession();
+          if (!deps.isGenerationCurrent()) {
+            return {
+              completed: false,
+              abortedAsStale: true,
+              serverRevoked: false,
+              tokenRenewed: false,
+              scope,
+              targetSessionId,
+            };
+          }
+          const refreshedToken = refreshed.session?.access_token ?? null;
+          const refreshedSessionId = extractSessionIdFromJwt(refreshedToken);
+          if (
+            !refreshed.error &&
+            refreshed.session?.user?.id === targetUserId &&
+            refreshedToken &&
+            (!targetSessionId || refreshedSessionId === targetSessionId)
+          ) {
+            activeToken = refreshedToken;
+            tokenRenewed = true;
+          } else {
+            activeToken = null;
+          }
+        }
+      } catch {
+        activeToken = null;
+      }
+    }
+
+    if (activeToken && deps.isGenerationCurrent()) {
+      try {
+        const revokeRes = await deps.revokeServerSession(scope, activeToken);
+        serverRevoked = Boolean(revokeRes.success && revokeRes.server_revoked !== false);
+      } catch {
+        serverRevoked = false;
+      }
+    }
+  }
+
+  if (!deps.isGenerationCurrent()) {
+    return {
+      completed: false,
+      abortedAsStale: true,
+      serverRevoked,
+      tokenRenewed,
+      scope,
+      targetSessionId,
+    };
+  }
+
+  try {
+    // Server-side revocation (including 'global') already ran via auth-gate;
+    // clear local SDK storage/session without issuing a duplicate global logout request.
+    await deps.localSdkSignOut('local');
+  } catch {
+    // Local termination must never fail to clear client access
+  }
+
+  return {
+    completed: true,
+    abortedAsStale: false,
+    serverRevoked,
+    tokenRenewed,
+    scope,
+    targetSessionId,
+  };
 }
 
 /**
