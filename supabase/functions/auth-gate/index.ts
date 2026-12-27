@@ -46,6 +46,20 @@ import {
   verifyPinAndResetAttempts,
   type SessionRevocationRepository,
 } from './sessionService.ts';
+import {
+  DuplicateDeviceNameError,
+  executeArchiveDevice,
+  executeAssignSessionToDevice,
+  executeListDevicesAndSessions,
+  executeRegisterDevice,
+  executeRenameDevice,
+  executeRestoreDevice,
+  recordThrottledSessionActivity,
+  sanitizeDeviceMetadata,
+  type AuthorizedSessionRow,
+  type DeviceRepository,
+  type OwnerDeviceRow,
+} from './deviceService.ts';
 
 // ------------------------------------------------------------------------------
 // CORS Configuration
@@ -221,7 +235,10 @@ Deno.serve(async (req: Request) => {
     }
 
     // Helper: Mint genuine Supabase session for owner and register in owner_authorized_sessions
-    async function issueOwnerSession(authMethod: 'pin' | 'passkey' = 'pin'): Promise<{ access_token: string; refresh_token: string; expires_in: number; expires_at?: number }> {
+    async function issueOwnerSession(
+      authMethod: 'pin' | 'passkey' = 'pin',
+      rawDeviceMetadata?: unknown
+    ): Promise<{ access_token: string; refresh_token: string; expires_in: number; expires_at?: number }> {
       const { data: linkData, error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
         type: 'magiclink',
         email: ownerEmail,
@@ -250,11 +267,17 @@ Deno.serve(async (req: Request) => {
         });
         const sessionId = claims.ok ? claims.sessionId : null;
         if (sessionId) {
+          const nowIso = new Date().toISOString();
+          const cleanMeta = sanitizeDeviceMetadata(rawDeviceMetadata);
           await supabaseAdmin.from('owner_authorized_sessions').upsert({
             session_id: sessionId,
             user_id: sessionData.session.user.id,
             auth_method: authMethod,
-            created_at: new Date().toISOString(),
+            os_family: cleanMeta.os_family ?? null,
+            browser_family: cleanMeta.browser_family ?? null,
+            device_class: cleanMeta.device_class ?? null,
+            created_at: nowIso,
+            last_active_at: nowIso,
           });
           // Opportunistically prune only orphaned/expired sessions no longer valid in auth.sessions
           const { error: cleanupErr } = await supabaseAdmin.rpc('cleanup_orphaned_owner_sessions');
@@ -273,6 +296,194 @@ Deno.serve(async (req: Request) => {
         expires_at: sessionData.session.expires_at,
       };
     }
+
+    const deviceRepo: DeviceRepository = {
+      async cleanupOrphanedSessions() {
+        const { error: cleanupErr } = await supabaseAdmin.rpc('cleanup_orphaned_owner_sessions');
+        if (cleanupErr) throw new Error(cleanupErr.message);
+      },
+      async listDevices(userId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_devices')
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .eq('user_id', userId)
+          .order('is_archived', { ascending: true })
+          .order('last_seen_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false });
+        if (queryErr) throw new Error(queryErr.message);
+        return (data || []) as OwnerDeviceRow[];
+      },
+      async listAuthorizedSessions(userId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .select('session_id, user_id, device_id, auth_method, os_family, browser_family, device_class, created_at, last_active_at')
+          .eq('user_id', userId)
+          .order('last_active_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false });
+        if (queryErr) throw new Error(queryErr.message);
+        return (data || []) as AuthorizedSessionRow[];
+      },
+      async findDeviceById(userId, deviceId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_devices')
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .eq('user_id', userId)
+          .eq('id', deviceId)
+          .maybeSingle();
+        if (queryErr || !data) return null;
+        return data as OwnerDeviceRow;
+      },
+      async findActiveDeviceByName(userId, deviceName) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_devices')
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .eq('user_id', userId)
+          .eq('is_archived', false)
+          .ilike('device_name', deviceName)
+          .limit(1)
+          .maybeSingle();
+        if (queryErr || !data) return null;
+        return data as OwnerDeviceRow;
+      },
+      async findAuthorizedSession(userId, sessionId) {
+        const { data, error: queryErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .select('session_id, user_id, device_id, auth_method, os_family, browser_family, device_class, created_at, last_active_at')
+          .eq('user_id', userId)
+          .eq('session_id', sessionId)
+          .maybeSingle();
+        if (queryErr || !data) return null;
+        return data as AuthorizedSessionRow;
+      },
+      async insertDevice(input) {
+        const { data, error: insertErr } = await supabaseAdmin
+          .from('owner_devices')
+          .insert({
+            user_id: input.userId,
+            device_name: input.deviceName,
+            is_archived: false,
+            last_seen_at: input.lastSeenAt,
+          })
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .single();
+        if (insertErr || !data) {
+          if (insertErr?.code === '23505') {
+            throw new DuplicateDeviceNameError();
+          }
+          throw new Error(insertErr?.message || 'Failed to insert device');
+        }
+        return data as OwnerDeviceRow;
+      },
+      async assignSessionToDevice(input) {
+        const updatePayload: Record<string, unknown> = {
+          device_id: input.deviceId,
+          last_active_at: input.lastActiveAt,
+        };
+        if (input.metadata.os_family) updatePayload.os_family = input.metadata.os_family;
+        if (input.metadata.browser_family) updatePayload.browser_family = input.metadata.browser_family;
+        if (input.metadata.device_class) updatePayload.device_class = input.metadata.device_class;
+
+        const { data, error: updateErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .update(updatePayload)
+          .eq('user_id', input.userId)
+          .eq('session_id', input.sessionId)
+          .select('session_id, user_id, device_id, auth_method, os_family, browser_family, device_class, created_at, last_active_at')
+          .maybeSingle();
+        if (updateErr) throw new Error(updateErr.message);
+        return (data as AuthorizedSessionRow | null) ?? null;
+      },
+      async clearSessionDevice(userId, sessionId) {
+        await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .update({ device_id: null })
+          .eq('user_id', userId)
+          .eq('session_id', sessionId);
+      },
+      async updateDeviceName(input) {
+        const { data, error: updateErr } = await supabaseAdmin
+          .from('owner_devices')
+          .update({
+            device_name: input.deviceName,
+            updated_at: input.updatedAt,
+          })
+          .eq('user_id', input.userId)
+          .eq('id', input.deviceId)
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .maybeSingle();
+        if (updateErr) {
+          if (updateErr.code === '23505') {
+            throw new DuplicateDeviceNameError();
+          }
+          throw new Error(updateErr.message);
+        }
+        return (data as OwnerDeviceRow | null) ?? null;
+      },
+      async touchDeviceLastSeen(userId, deviceId, lastSeenAt) {
+        await supabaseAdmin
+          .from('owner_devices')
+          .update({ last_seen_at: lastSeenAt })
+          .eq('user_id', userId)
+          .eq('id', deviceId);
+      },
+      async countSessionsForDevice(userId, deviceId) {
+        const { count, error: countErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .select('session_id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('device_id', deviceId);
+        if (countErr) throw new Error(countErr.message);
+        return count ?? 0;
+      },
+      async setDeviceArchived(input) {
+        const { data, error: updateErr } = await supabaseAdmin
+          .from('owner_devices')
+          .update({
+            is_archived: input.isArchived,
+            updated_at: input.updatedAt,
+          })
+          .eq('user_id', input.userId)
+          .eq('id', input.deviceId)
+          .select('id, user_id, device_name, is_archived, last_seen_at, created_at, updated_at')
+          .maybeSingle();
+        if (updateErr) {
+          if (updateErr.code === '23505') {
+            throw new DuplicateDeviceNameError();
+          }
+          throw new Error(updateErr.message);
+        }
+        return (data as OwnerDeviceRow | null) ?? null;
+      },
+      async touchSessionActivityIfStale(input) {
+        const updatePayload: Record<string, unknown> = {
+          last_active_at: input.nowIso,
+        };
+        if (input.metadata.os_family) updatePayload.os_family = input.metadata.os_family;
+        if (input.metadata.browser_family) updatePayload.browser_family = input.metadata.browser_family;
+        if (input.metadata.device_class) updatePayload.device_class = input.metadata.device_class;
+
+        const { data, error: updateErr } = await supabaseAdmin
+          .from('owner_authorized_sessions')
+          .update(updatePayload)
+          .eq('user_id', input.userId)
+          .eq('session_id', input.sessionId)
+          .or(`last_active_at.is.null,last_active_at.lt.${input.staleBeforeIso}`)
+          .select('device_id')
+          .maybeSingle();
+        if (updateErr) throw new Error(updateErr.message);
+        if (!data) return { updated: false, deviceId: null };
+        return { updated: true, deviceId: (data.device_id as string | null) ?? null };
+      },
+      async touchDeviceLastSeenIfStale(input) {
+        const { error: updateErr } = await supabaseAdmin
+          .from('owner_devices')
+          .update({ last_seen_at: input.nowIso })
+          .eq('user_id', input.userId)
+          .eq('id', input.deviceId)
+          .or(`last_seen_at.is.null,last_seen_at.lt.${input.staleBeforeIso}`);
+        if (updateErr) throw new Error(updateErr.message);
+      },
+    };
 
     // ==========================================================================
     // ACTION 1: get-auth-status (Public status check with rate-limiting check)
@@ -412,7 +623,7 @@ Deno.serve(async (req: Request) => {
             return { error: resetErr ?? null };
           },
           async issueOwnerSession() {
-            return await issueOwnerSession('pin');
+            return await issueOwnerSession('pin', body.device_metadata);
           },
         },
       });
@@ -906,7 +1117,7 @@ Deno.serve(async (req: Request) => {
       }
 
       // Issue authenticated session after cryptographic passkey verification
-      const session = await issueOwnerSession('passkey');
+      const session = await issueOwnerSession('passkey', body.device_metadata);
       return createJsonResponse({ success: true, session });
     }
 
@@ -1102,12 +1313,103 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      // Best-effort throttled last_active_at / last_seen_at update (never invalidates session)
+      await recordThrottledSessionActivity({
+        repo: deviceRepo,
+        userId: ownerUserId,
+        sessionId,
+        metadata: body.device_metadata,
+      });
+
       return createJsonResponse({
         success: true,
         valid: true,
         status: 'authorized',
         session_id: sessionId,
       });
+    }
+
+    // ==========================================================================
+    // ACTION 10: list-devices (List Registered Devices & Authorized Sessions)
+    // ==========================================================================
+    if (action === 'list-devices') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeListDevicesAndSessions({
+        repo: deviceRepo,
+        userId: caller.userId,
+        currentSessionId: caller.sessionId,
+      });
+      return createJsonResponse(result.body, result.status);
+    }
+
+    // ==========================================================================
+    // ACTION 11: register-device (Register New Device & Associate Current Session)
+    // ==========================================================================
+    if (action === 'register-device') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeRegisterDevice({
+        repo: deviceRepo,
+        userId: caller.userId,
+        sessionId: caller.sessionId,
+        deviceName: body.device_name,
+        metadata: body.device_metadata,
+      });
+      return createJsonResponse(result.body, result.status);
+    }
+
+    // ==========================================================================
+    // ACTION 12: assign-device-session (Assign Current Session to Existing Device)
+    // ==========================================================================
+    if (action === 'assign-device-session') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeAssignSessionToDevice({
+        repo: deviceRepo,
+        userId: caller.userId,
+        sessionId: caller.sessionId,
+        deviceId: body.device_id,
+        metadata: body.device_metadata,
+      });
+      return createJsonResponse(result.body, result.status);
+    }
+
+    // ==========================================================================
+    // ACTION 13: rename-device (Rename Registered Device)
+    // ==========================================================================
+    if (action === 'rename-device') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeRenameDevice({
+        repo: deviceRepo,
+        userId: caller.userId,
+        deviceId: body.device_id,
+        deviceName: body.device_name,
+      });
+      return createJsonResponse(result.body, result.status);
+    }
+
+    // ==========================================================================
+    // ACTION 14: archive-device (Archive Device with No Remaining Sessions)
+    // ==========================================================================
+    if (action === 'archive-device') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeArchiveDevice({
+        repo: deviceRepo,
+        userId: caller.userId,
+        deviceId: body.device_id,
+      });
+      return createJsonResponse(result.body, result.status);
+    }
+
+    // ==========================================================================
+    // ACTION 15: restore-device (Restore Archived Device)
+    // ==========================================================================
+    if (action === 'restore-device') {
+      const caller = await authenticateOwnerCaller({ requireAuthorizedSession: true });
+      const result = await executeRestoreDevice({
+        repo: deviceRepo,
+        userId: caller.userId,
+        deviceId: body.device_id,
+      });
+      return createJsonResponse(result.body, result.status);
     }
 
     return createErrorResponse(`Unknown authentication action: ${action}`, 404);
