@@ -88,6 +88,9 @@ import { ActiveRecallView } from "../src/components/neuralInterview/ActiveRecall
 import { MockInterviewView } from "../src/components/neuralInterview/MockInterviewView.tsx";
 import { InterviewDifficultyBadge } from "../src/components/neuralInterview/InterviewDifficultyBadge.tsx";
 import { NeuralEloquenceArtwork } from "../src/components/neuralInterview/NeuralEloquenceArtwork.tsx";
+import { ThemedIllustration } from "../src/components/content/ThemedIllustration.tsx";
+import { ImageBlock } from "../src/components/content/ImageBlock.tsx";
+import { createIllustrationRegistry } from "../src/lib/themedIllustrationRegistry.ts";
 import type { ContentBlock } from "../src/types/structuredContent.ts";
 import type { Note } from "../src/types/content.ts";
 
@@ -5333,4 +5336,79 @@ test("Unrelated Components Compatibility: ChartBlock, FlowDiagram, ComparisonTab
   assert.ok(html.includes("Flow"), "FlowDiagram must render");
   assert.ok(html.includes("Compare") && html.includes("Speed"), "ComparisonTable must render");
   assert.ok(html.includes("Tab 1") && html.includes("Tab body"), "NeuralTabs must render");
+});
+
+test("ThemedIllustration & ImageBlock: accessibility, single role=img, decorative handling, and fallback images", () => {
+  const stackLifoSvg = fs.readFileSync(
+    path.join(rootDir, "src/assets/illustrations/dsa/stack/stack-lifo.svg"),
+    "utf8",
+  );
+  const registry = createIllustrationRegistry({
+    "../../assets/illustrations/dsa/stack/stack-lifo.svg": stackLifoSvg,
+  });
+
+  // 1. Accessible labeled illustration has exactly one role="img" and preserves alt + title + desc
+  const labeledHtml = renderToStaticMarkup(
+    React.createElement(ThemedIllustration, {
+      src: "/illustrations/dsa/stack/stack-lifo.svg",
+      alt: "Stack LIFO",
+      registry,
+    }),
+  );
+  assert.equal((labeledHtml.match(/role="img"/g) || []).length, 1, "Must have exactly one role=img");
+  assert.ok(labeledHtml.includes('aria-label="Stack LIFO"'), "Must set aria-label from alt");
+  assert.ok(labeledHtml.includes("<title>Stack  ·  Last In, First Out</title>"), "Must preserve SVG title");
+
+  // 2. Decorative illustration (alt="") hides from screen readers without role="img"
+  const decorativeHtml = renderToStaticMarkup(
+    React.createElement(ThemedIllustration, {
+      src: "/illustrations/dsa/stack/stack-lifo.svg",
+      alt: "",
+      registry,
+    }),
+  );
+  assert.ok(decorativeHtml.includes('aria-hidden="true"'), "Decorative image must have aria-hidden=true");
+  assert.equal((decorativeHtml.match(/role="img"/g) || []).length, 0, "Decorative image must not have role=img");
+
+  // 3. Ordinary PNG/JPEG/WebP/external image fallback in ImageBlock
+  const fallbackHtml = renderToStaticMarkup(
+    React.createElement(ImageBlock, {
+      src: "https://example.com/diagram.webp",
+      alt: "External diagram",
+      caption: "WebP caption",
+    }),
+  );
+  assert.ok(fallbackHtml.includes("<figure"), "Fallback image must render figure");
+  assert.ok(fallbackHtml.includes('<img src="https://example.com/diagram.webp"'), "Fallback image must render img");
+  assert.ok(fallbackHtml.includes("WebP caption"), "Fallback image must render caption");
+  assert.ok(fallbackHtml.includes("border-line bg-surface-2"), "Fallback image keeps card container");
+});
+
+test("Markdown & Structured Image Rendering: prevents figure-inside-p nesting and renders type:image blocks", () => {
+  const md = [
+    "Intro paragraph.",
+    "",
+    "![External](/images/sample.png)",
+    "",
+    "Inline ![InlineImg](/images/inline.png) in text.",
+  ].join("\n");
+
+  const dynHtml = renderToStaticMarkup(
+    React.createElement(DynamicMarkdown, { content: md }),
+  );
+  assert.ok(!/<p[^>]*>(?:(?!<\/p>)[\s\S])*?<figure\b/.test(dynHtml), "DynamicMarkdown must never nest <figure> inside <p>");
+  assert.ok(dynHtml.includes('<figure class="my-8">'), "Standalone image must render <figure>");
+  assert.ok(dynHtml.includes('src="/images/inline.png"'), "Inline image must render <img> inside <p>");
+
+  const structuredBlocks: ContentBlock[] = [
+    { type: "image", src: "/images/arch.png", alt: "Architecture", caption: "System Arch" },
+    { type: "paragraph", text: "![SavedPara](/images/saved.png)" },
+  ];
+  const structHtml = renderToStaticMarkup(
+    React.createElement(StructuredContentRenderer, { blocks: structuredBlocks }),
+  );
+  assert.ok(structHtml.includes('src="/images/arch.png"'), "Structured type:image block must render");
+  assert.ok(structHtml.includes("System Arch"), "Structured type:image caption must render");
+  assert.ok(structHtml.includes('src="/images/saved.png"'), "Saved paragraph standalone image must render");
+  assert.ok(!/<p[^>]*>(?:(?!<\/p>)[\s\S])*?<figure\b/.test(structHtml), "StructuredContentRenderer must never nest <figure> inside <p>");
 });
