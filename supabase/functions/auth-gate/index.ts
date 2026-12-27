@@ -43,6 +43,7 @@ import {
   cleanupPinChangeSessions,
   executeSessionRevocation,
   extractValidatedJwtClaims,
+  verifyPinAndResetAttempts,
   type SessionRevocationRepository,
 } from './sessionService.ts';
 
@@ -395,51 +396,27 @@ Deno.serve(async (req: Request) => {
     // ACTION 3: verify-pin (PIN Authentication)
     // ==========================================================================
     if (action === 'verify-pin') {
-      const pin = String(body.pin || '').trim();
-
-      if (!/^\d{6}$/.test(pin)) {
-        return createErrorResponse('PIN must be exactly 6 numeric digits', 400);
-      }
-
-      // 1. Atomically reserve attempt and enforce lockout
-      const { data: reservation, error: rpcErr } = await supabaseAdmin.rpc('reserve_pin_attempt');
-      if (rpcErr || !reservation) {
-        logEdgeDiagnostic('error', 'auth-gate', 'auth.pin.reserve_attempt_failed', undefined, rpcErr);
-        return createErrorResponse('Failed to process PIN attempt', 500);
-      }
-
-      if (!reservation.allowed) {
-        return createErrorResponse(
-          reservation.error || 'Account is temporarily locked due to failed attempts',
-          429,
-          {
-            locked_until: reservation.locked_until,
-            remaining_seconds: reservation.remaining_seconds,
-          }
-        );
-      }
-
-      const pinHash = reservation.pin_hash;
-      if (!pinHash) {
-        return createErrorResponse('Owner PIN has not been initialized', 400);
-      }
-
-      // 2. Validate PIN against bcrypt hash
-      const isMatch = bcrypt.compareSync(pin, pinHash);
-
-      if (!isMatch) {
-        return createErrorResponse('Incorrect PIN', 401, {
-          remaining_attempts: reservation.remaining_attempts,
-          locked_until: reservation.locked_until,
-        });
-      }
-
-      // 3. Reset failed attempts atomically on success
-      await supabaseAdmin.rpc('reset_pin_attempts');
-
-      // 4. Issue authenticated session
-      const session = await issueOwnerSession('pin');
-      return createJsonResponse({ success: true, session });
+      const result = await verifyPinAndResetAttempts({
+        pin: String(body.pin || ''),
+        verifyPinHash: (candidate, hash) => bcrypt.compareSync(candidate, hash),
+        repo: {
+          async reservePinAttempt() {
+            const { data: reservation, error: rpcErr } = await supabaseAdmin.rpc('reserve_pin_attempt');
+            if (rpcErr || !reservation) {
+              throw new Error('Failed to reserve PIN attempt');
+            }
+            return reservation;
+          },
+          async resetPinAttempts() {
+            const { error: resetErr } = await supabaseAdmin.rpc('reset_pin_attempts');
+            return { error: resetErr ?? null };
+          },
+          async issueOwnerSession() {
+            return await issueOwnerSession('pin');
+          },
+        },
+      });
+      return createJsonResponse(result.body, result.status);
     }
 
     // ==========================================================================
@@ -629,7 +606,10 @@ Deno.serve(async (req: Request) => {
       },
 
       async resetAuthAttempts() {
-        await supabaseAdmin.rpc('reset_pin_attempts');
+        const { error: resetErr } = await supabaseAdmin.rpc('reset_pin_attempts');
+        if (resetErr) {
+          throw new Error('Failed to reset authentication attempts');
+        }
       },
 
       async listPasskeysForRpId(userId, rpId) {
