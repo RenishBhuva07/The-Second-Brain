@@ -108,6 +108,7 @@ class ComponentErrorBoundary extends Component<
 
 export { decodeHtmlEntities, renderInline } from './inlineRenderer.tsx';
 import { renderInline } from './inlineRenderer.tsx';
+import { parseStandaloneMarkdownImage } from './themedIllustrationRegistry.ts';
 
 function normalizeFirstLine(body: string): string {
   return body.trim().split(/\r?\n/)[0]?.trim() ?? '';
@@ -205,7 +206,8 @@ function isBlockStartLine(trimmed: string, allowComponents = true): boolean {
     trimmed.startsWith('>') ||
     HR_LINE_RE.test(trimmed) ||
     LIST_ITEM_RE.test(trimmed) ||
-    isTableLine(trimmed)
+    isTableLine(trimmed) ||
+    Boolean(parseStandaloneMarkdownImage(trimmed))
   );
 }
 
@@ -1103,6 +1105,32 @@ export function DynamicMarkdown({
         );
       }
       i = parsed.nextIndex;
+      continue;
+    }
+
+    // 8.5 Standalone Markdown Image: ![alt](url) or ![alt](url "title")
+    const standaloneImg = parseStandaloneMarkdownImage(trimmed);
+    if (standaloneImg) {
+      const safeSrc = sanitizeUrl(standaloneImg.url);
+      if (safeSrc && safeSrc !== '#') {
+        const ImageBlockComp = mdxComponents.ImageBlock;
+        const blockKey = elementKey++;
+        elements.push(
+          wrapDiff(
+            <ImageBlockComp
+              key={blockKey}
+              src={safeSrc}
+              alt={standaloneImg.alt}
+              caption={standaloneImg.title}
+              title={standaloneImg.title}
+            />,
+            loopStartI,
+            loopStartI,
+            blockKey
+          )
+        );
+      }
+      i++;
       continue;
     }
 

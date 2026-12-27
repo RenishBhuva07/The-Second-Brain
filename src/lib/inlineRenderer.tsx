@@ -4,6 +4,7 @@ import { FormulaBlock } from '../components/content/FormulaBlock.tsx';
 import { HighlightText } from '../components/content/HighlightText.tsx';
 import { ImageBlock } from '../components/content/ImageBlock.tsx';
 import { parsePropsString, sanitizeUrl } from './propParser.ts';
+import { parseMarkdownImageTarget } from './themedIllustrationRegistry.ts';
 
 function SafeMarkdownLink({ href, children }: { href: string; children: ReactNode }) {
   const isExternal = !!href && /^https?:\/\//.test(href);
@@ -20,10 +21,20 @@ function SafeMarkdownLink({ href, children }: { href: string; children: ReactNod
   );
 }
 
-function SafeMarkdownImage({ src, alt }: { src: string; alt?: string }) {
+function SafeMarkdownImage({
+  src,
+  alt,
+  title,
+  inline = true,
+}: {
+  src: string;
+  alt?: string;
+  title?: string;
+  inline?: boolean;
+}) {
   const safeSrc = sanitizeUrl(src);
   if (!safeSrc || safeSrc === '#') return null;
-  return <ImageBlock src={safeSrc} alt={alt} />;
+  return <ImageBlock src={safeSrc} alt={alt} title={title} inline={inline} />;
 }
 
 /**
@@ -205,10 +216,19 @@ export function renderInline(text: string): ReactNode[] {
       continue;
     }
 
-    // 10. Image: ![alt](url)
-    const imgMatch = remaining.match(/^!\[([^\]]*)\]\(([^)]+)\)/);
+    // 10. Image: ![alt](url) or ![alt](url "title")
+    const imgMatch = remaining.match(/^!\[([^\]]*)\]\(([^)\n]+)\)/);
     if (imgMatch) {
-      parts.push(<SafeMarkdownImage key={keyIndex++} src={imgMatch[2]} alt={imgMatch[1]} />);
+      const parsedImg = parseMarkdownImageTarget(imgMatch[2]);
+      parts.push(
+        <SafeMarkdownImage
+          key={keyIndex++}
+          src={parsedImg.url}
+          alt={imgMatch[1]}
+          title={parsedImg.title}
+          inline
+        />
+      );
       remaining = remaining.slice(imgMatch[0].length);
       continue;
     }
@@ -252,7 +272,7 @@ export function renderInline(text: string): ReactNode[] {
     }
 
     // 14. Plain text slice until next delimiter
-    const nextSpecial = remaining.search(/[`$*_[<~&]/);
+    const nextSpecial = remaining.search(/[`$*_[<~&!]/);
     if (nextSpecial === -1) {
       parts.push(decodeHtmlEntities(remaining));
       break;
