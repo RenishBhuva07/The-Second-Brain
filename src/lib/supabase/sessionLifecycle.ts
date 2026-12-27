@@ -404,6 +404,82 @@ export function isStorageRemovalFromMigration(
   }
 }
 
+/**
+ * Derives the exact Supabase auth storage key (`sb-<project-ref>-auth-token`)
+ * used by `@supabase/supabase-js` for the given Supabase URL.
+ */
+export function resolveSupabaseAuthStorageKey(supabaseUrl?: string | null): string | null {
+  if (!supabaseUrl || typeof supabaseUrl !== 'string') return null;
+  try {
+    const host = new URL(supabaseUrl).hostname;
+    const ref = host.split('.')[0]?.trim();
+    return ref ? `sb-${ref}-auth-token` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether the current tab's active auth storage (`localStorage` when
+ * Remember This Device is enabled, `sessionStorage` when disabled) holds a
+ * matching Supabase auth token at the active storage key.
+ * When Remember This Device is disabled and `expectedAccessToken` is provided,
+ * also verifies that the stored `session_id` matches the event's `session_id`
+ * so a foreign tab's `GoTrueClient` BroadcastChannel event cannot overwrite
+ * an unauthenticated or independently authenticated tab.
+ */
+export function hasOwnAuthTokenInStorage(
+  local: Pick<Storage, 'length' | 'key' | 'getItem'> | null | undefined,
+  session: Pick<Storage, 'length' | 'key' | 'getItem'> | null | undefined,
+  rememberDevice: boolean,
+  options?: {
+    storageKey?: string | null;
+    expectedAccessToken?: string | null;
+  }
+): boolean {
+  const target = rememberDevice ? local : session;
+  if (!target) return false;
+
+  const readStoredRaw = (): string | null => {
+    const explicitKey = options?.storageKey;
+    if (explicitKey) {
+      return target.getItem(explicitKey);
+    }
+    for (let i = 0; i < target.length; i++) {
+      const key = target.key(i);
+      if (key && key.startsWith('sb-') && key.includes('auth-token')) {
+        const val = target.getItem(key);
+        if (val) return val;
+      }
+    }
+    return null;
+  };
+
+  try {
+    const raw = readStoredRaw();
+    if (!raw) return false;
+
+    if (!rememberDevice && options?.expectedAccessToken) {
+      const eventSessionId = extractSessionIdFromJwt(options.expectedAccessToken);
+      try {
+        const parsed = JSON.parse(raw) as { access_token?: unknown } | null;
+        const storedAccessToken =
+          parsed && typeof parsed.access_token === 'string' ? parsed.access_token : null;
+        const storedSessionId = extractSessionIdFromJwt(storedAccessToken);
+        if (!storedSessionId || !eventSessionId || storedSessionId !== eventSessionId) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readVerifiedSecurityState(
   storage: Pick<Storage, 'getItem'> | null | undefined
 ): VerifiedSecurityState | null {

@@ -9,7 +9,9 @@ import {
 import {
   evaluateIsAuthenticated,
   executeClientSessionTermination,
+  hasOwnAuthTokenInStorage,
   readVerifiedSecurityState,
+  resolveSupabaseAuthStorageKey,
   writeVerifiedSecurityState,
 } from '../src/lib/supabase/sessionLifecycle.ts';
 import {
@@ -319,4 +321,69 @@ test('12. Local and global logout remain functional', async () => {
   const globalRes = await executeSessionRevocation({ repo, userId: USER_ID, jwt, scope: 'global' });
   assert.equal(globalRes.status, 200);
   assert.equal(authorized.size, 0);
+});
+
+test('13. Remember This Device disabled isolates tab storage by exact key and session_id, rejecting foreign tab events', () => {
+  const storageKey = resolveSupabaseAuthStorageKey('https://proj.supabase.co');
+  assert.equal(storageKey, 'sb-proj-auth-token');
+
+  const tab1Jwt = makeJwt({ sub: USER_ID, session_id: SESSION_ID });
+  const tab2Jwt = makeJwt({ sub: USER_ID, session_id: '22222222-2222-4222-8222-222222222222' });
+
+  const localMap = new Map<string, string>([[storageKey!, JSON.stringify({ access_token: tab1Jwt })]]);
+  const emptySessionMap = new Map<string, string>();
+  const tab2SessionMap = new Map<string, string>([[storageKey!, JSON.stringify({ access_token: tab2Jwt })]]);
+
+  const toStorage = (m: Map<string, string>) => ({
+    get length() {
+      return m.size;
+    },
+    key: (i: number) => Array.from(m.keys())[i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+  });
+
+  // Remember enabled -> localStorage is checked (shared across tabs)
+  assert.equal(
+    hasOwnAuthTokenInStorage(toStorage(localMap), toStorage(emptySessionMap), true, {
+      storageKey,
+      expectedAccessToken: tab1Jwt,
+    }),
+    true
+  );
+
+  // Remember disabled -> unauthenticated tab rejects Tab 1 event
+  assert.equal(
+    hasOwnAuthTokenInStorage(toStorage(localMap), toStorage(emptySessionMap), false, {
+      storageKey,
+      expectedAccessToken: tab1Jwt,
+    }),
+    false
+  );
+
+  // Remember disabled -> independently authenticated Tab 2 rejects Tab 1's foreign session event
+  assert.equal(
+    hasOwnAuthTokenInStorage(toStorage(localMap), toStorage(tab2SessionMap), false, {
+      storageKey,
+      expectedAccessToken: tab1Jwt,
+    }),
+    false
+  );
+
+  // Remember disabled -> Tab 2 accepts its own same-tab session renewal
+  assert.equal(
+    hasOwnAuthTokenInStorage(toStorage(localMap), toStorage(tab2SessionMap), false, {
+      storageKey,
+      expectedAccessToken: tab2Jwt,
+    }),
+    true
+  );
+
+  // Mismatched storage key is rejected
+  assert.equal(
+    hasOwnAuthTokenInStorage(toStorage(localMap), toStorage(tab2SessionMap), false, {
+      storageKey: 'sb-other-auth-token',
+      expectedAccessToken: tab2Jwt,
+    }),
+    false
+  );
 });

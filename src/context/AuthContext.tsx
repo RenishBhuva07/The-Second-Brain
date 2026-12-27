@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import {
+  getSupabaseConfig,
   isRememberDeviceEnabled,
   setRememberDevicePreference,
   supabase,
@@ -46,8 +47,10 @@ import {
   evaluateIsAuthenticated,
   executeClientSessionTermination,
   extractSessionIdFromJwt,
+  hasOwnAuthTokenInStorage,
   isStorageRemovalFromMigration,
   readVerifiedSecurityState,
+  resolveSupabaseAuthStorageKey,
   writeVerifiedSecurityState,
   type VerifiedSecurityState,
 } from '@/lib/supabase/sessionLifecycle';
@@ -580,7 +583,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         const locked = localStorage.getItem(DEVICE_LOCKED_STORAGE_KEY) === 'true';
 
+        const rememberEnabled = isRememberDeviceEnabled();
+        let activeAuthStorageKey: string | null = null;
+        try {
+          activeAuthStorageKey = resolveSupabaseAuthStorageKey(getSupabaseConfig().supabaseUrl);
+        } catch {
+          activeAuthStorageKey = null;
+        }
+
         if (event === 'SIGNED_OUT') {
+          if (
+            !rememberEnabled &&
+            typeof window !== 'undefined' &&
+            !revokedSessionConfirmedRef.current &&
+            hasOwnAuthTokenInStorage(window.localStorage, window.sessionStorage, false, {
+              storageKey: activeAuthStorageKey,
+            })
+          ) {
+            // Foreign tab's local SIGNED_OUT broadcast must not terminate an independently
+            // authenticated tab whose own sessionStorage token is still intact.
+            return;
+          }
           authSessionGenRef.current += 1;
           invalidateSyncSession();
           updateVerifiedSecurityState(null);
@@ -594,6 +617,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+          const hasTabToken =
+            typeof window === 'undefined' ||
+            hasOwnAuthTokenInStorage(
+              window.localStorage,
+              window.sessionStorage,
+              rememberEnabled,
+              {
+                storageKey: activeAuthStorageKey,
+                expectedAccessToken: newSession?.access_token ?? null,
+              }
+            );
+          if (!hasTabToken) {
+            // Remember This Device is disabled and this tab's sessionStorage does not match
+            // the incoming session: ignore foreign cross-tab GoTrue BroadcastChannel events.
+            return;
+          }
+
           if (!locked && newSession?.user && !revokedSessionConfirmedRef.current) {
             setSession(newSession);
             setUser(newSession.user);
