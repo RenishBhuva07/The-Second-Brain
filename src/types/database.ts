@@ -39,6 +39,53 @@ export type Database = {
   }
   public: {
     Tables: {
+      neural_chronicle_events: {
+        Row: {
+          device_id: string | null
+          device_name_snapshot: string
+          event_type: string
+          id: string
+          occurred_at: string
+          resource_id: string | null
+          resource_slug: string | null
+          resource_title: string
+          resource_type: string
+          user_id: string
+        }
+        Insert: {
+          device_id?: string | null
+          device_name_snapshot: string
+          event_type: string
+          id?: string
+          occurred_at?: string
+          resource_id?: string | null
+          resource_slug?: string | null
+          resource_title: string
+          resource_type: string
+          user_id: string
+        }
+        Update: {
+          device_id?: string | null
+          device_name_snapshot?: string
+          event_type?: string
+          id?: string
+          occurred_at?: string
+          resource_id?: string | null
+          resource_slug?: string | null
+          resource_title?: string
+          resource_type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_neural_chronicle_device_owner"
+            columns: ["device_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "owner_devices"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       note_versions: {
         Row: {
           category: string | null
