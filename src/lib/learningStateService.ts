@@ -1,4 +1,5 @@
 import { supabase } from './supabase/client.ts';
+import { notifyNeuralChronicleChanged } from './supabase/neuralChronicleService.ts';
 import { toLocalDateKey } from './dateUtils.ts';
 import { getNotesDb } from './notesIndexedDb.ts';
 import { readStorage, writeStorage } from './storage.ts';
@@ -187,6 +188,10 @@ export async function markNoteAsLearnedRemote(params: {
 
   if (error) throw error;
 
+  if (!data?.already_learned) {
+    notifyNeuralChronicleChanged();
+  }
+
   return {
     noteId: data.note_id,
     slug: data.slug,
@@ -208,6 +213,9 @@ export async function deleteNoteLearningStateRemote(noteId: string): Promise<{ d
   });
 
   if (error) throw error;
+  if (data?.deleted) {
+    notifyNeuralChronicleChanged();
+  }
   return { deleted: Boolean(data?.deleted) };
 }
 
@@ -258,6 +266,7 @@ export async function recordStudyRevisionRemote(params: {
   });
 
   if (error) throw error;
+  notifyNeuralChronicleChanged();
 }
 
 /**
