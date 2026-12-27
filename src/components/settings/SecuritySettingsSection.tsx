@@ -18,6 +18,7 @@ import {
 import { PinInput } from '@/components/auth/PinInput';
 import { BiometricIcon } from '@/components/auth/BiometricIcon';
 import { SettingCard } from '@/components/settings/SettingCard';
+import { NeuralDevicesSection } from '@/components/settings/NeuralDevicesSection';
 
 export function SecuritySettingsSection() {
   const {
@@ -355,7 +356,10 @@ export function SecuritySettingsSection() {
         </div>
       </SettingCard>
 
-      {/* 4. PIN Management */}
+      {/* 4. Neural Devices */}
+      <NeuralDevicesSection />
+
+      {/* 5. PIN Management */}
       <SettingCard
         layout="stacked"
         title="Six-Digit PIN"
