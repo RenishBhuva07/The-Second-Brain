@@ -413,12 +413,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             sessionEstablishedAtRef.current = sessionEstablishedAtRef.current || Date.now();
             unavailableStreakRef.current = 0;
             revokedSessionConfirmedRef.current = false;
-            authLifecycleStateRef.current = 'authorized';
-            if (isMountedRef.current) {
-              setAuthLifecycleState('authorized');
-            }
             const verifiedUserId = sessionRef.current?.user?.id;
             if (verifiedUserId) {
+              // Ensure sync session is active BEFORE flipping authLifecycleState to 'authorized'
+              // so dependent contexts (Notes, UserData, Category) never hydrate with null sync session.
+              setActiveSyncSession(verifiedUserId);
               updateVerifiedSecurityState({
                 userId: verifiedUserId,
                 sessionId: extractSessionIdFromJwt(sessionRef.current?.access_token),
@@ -426,6 +425,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 recoveryInProgress: false,
                 verifiedAt: Date.now(),
               });
+            }
+            authLifecycleStateRef.current = 'authorized';
+            if (isMountedRef.current) {
+              setAuthLifecycleState('authorized');
             }
             if (wasUnverified && verifiedUserId) {
               void recoverPendingSynchronization();
@@ -506,6 +509,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function initializeAuth() {
       const initGen = authSessionGenRef.current;
+      authLifecycleStateRef.current = 'initializing';
       setAuthLifecycleState('initializing');
       try {
         const { data: { session: initialSession } } = await supabase.auth.getSession();
@@ -515,9 +519,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (locked) {
           setSession(null);
           setUser(null);
+          authLifecycleStateRef.current = 'locked';
           setAuthLifecycleState('locked');
           invalidateSyncSession();
         } else if (initialSession?.user) {
+          authLifecycleStateRef.current = 'verifying';
           setAuthLifecycleState('verifying');
           setSession(initialSession);
           setUser(initialSession.user);
@@ -530,6 +536,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           if (isMounted && isValid) {
             setActiveSyncSession(initialSession.user.id);
+            const currentLifecycleState = authLifecycleStateRef.current as AuthLifecycleState;
+            if (
+              currentLifecycleState !== 'authorized' &&
+              currentLifecycleState !== 'offline_unverified'
+            ) {
+              authLifecycleStateRef.current = 'authorized';
+              setAuthLifecycleState('authorized');
+            }
             if (authLifecycleStateRef.current === 'authorized') {
               void recoverPendingSynchronization();
             }
@@ -537,6 +551,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
           setSession(null);
           setUser(null);
+          authLifecycleStateRef.current = 'signed_out';
           setAuthLifecycleState('signed_out');
           invalidateSyncSession();
         }
