@@ -6,6 +6,57 @@
 // ==============================================================================
 
 import { supabase } from './client.ts';
+import { detectCoarseDeviceMetadata, type DeviceClass } from '../device.ts';
+
+export interface OwnerDeviceInfo {
+  id: string;
+  device_name: string;
+  is_archived: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthorizedSessionInfo {
+  session_id: string;
+  device_id: string | null;
+  auth_method: 'pin' | 'passkey';
+  os_family: string | null;
+  browser_family: string | null;
+  device_class: DeviceClass | null;
+  created_at: string;
+  last_active_at: string | null;
+  is_current: boolean;
+}
+
+export interface ListDevicesResult {
+  success: boolean;
+  current_session_id: string | null;
+  devices: OwnerDeviceInfo[];
+  sessions: AuthorizedSessionInfo[];
+  error?: string;
+  code?: string;
+}
+
+export interface RegisterDeviceResult {
+  success: boolean;
+  device_registered: boolean;
+  session_assigned: boolean;
+  idempotent?: boolean;
+  device?: OwnerDeviceInfo;
+  session?: AuthorizedSessionInfo;
+  error?: string;
+  code?: string;
+}
+
+export interface DeviceMutationResult {
+  success: boolean;
+  idempotent?: boolean;
+  device?: OwnerDeviceInfo;
+  session?: AuthorizedSessionInfo;
+  error?: string;
+  code?: string;
+}
 
 export interface PasskeyInfo {
   id: string;
@@ -295,7 +346,11 @@ export async function requestRecovery(): Promise<GenericAuthResult> {
  */
 export async function verifyPin(pin: string): Promise<VerifyPinResult> {
   const { data, error } = await supabase.functions.invoke('auth-gate', {
-    body: { action: 'verify-pin', pin },
+    body: {
+      action: 'verify-pin',
+      pin,
+      device_metadata: detectCoarseDeviceMetadata(),
+    },
   });
 
   if (error || !data || !data.success) {
@@ -605,6 +660,7 @@ export async function authenticateWithPasskey(): Promise<VerifyPinResult> {
         action: 'webauthn-verify-auth',
         challenge_id: challengeRes.challengeId,
         credential: authPayload,
+        device_metadata: detectCoarseDeviceMetadata(),
       },
     });
 
@@ -753,7 +809,10 @@ export async function verifySession(accessToken?: string | null): Promise<Verify
   try {
     const { data, error } = await supabase.functions.invoke('auth-gate', {
       headers: { Authorization: `Bearer ${token}` },
-      body: { action: 'verify-session' },
+      body: {
+        action: 'verify-session',
+        device_metadata: detectCoarseDeviceMetadata(),
+      },
     });
 
     if (!error && data && data.success && data.valid) {
@@ -845,4 +904,154 @@ export async function verifySession(accessToken?: string | null): Promise<Verify
       error: err instanceof Error ? err.message : 'Network error during session verification',
     };
   }
+}
+
+// ------------------------------------------------------------------------------
+// Neural Devices Management Methods
+// ------------------------------------------------------------------------------
+
+async function getActiveBearerHeaders(): Promise<Record<string, string> | undefined> {
+  const { data: { session: activeSession } } = await supabase.auth.getSession();
+  return activeSession?.access_token
+    ? { Authorization: `Bearer ${activeSession.access_token}` }
+    : undefined;
+}
+
+export async function listDevicesAndSessions(): Promise<ListDevicesResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: { action: 'list-devices' },
+  });
+
+  if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to load devices and sessions');
+    return {
+      success: false,
+      current_session_id: null,
+      devices: [],
+      sessions: [],
+      error: parsed.message,
+      code: parsed.code,
+    };
+  }
+
+  return {
+    success: true,
+    current_session_id: typeof data.current_session_id === 'string' ? data.current_session_id : null,
+    devices: Array.isArray(data.devices) ? data.devices : [],
+    sessions: Array.isArray(data.sessions) ? data.sessions : [],
+  };
+}
+
+export async function registerDevice(deviceName: string): Promise<RegisterDeviceResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: {
+      action: 'register-device',
+      device_name: deviceName,
+      device_metadata: detectCoarseDeviceMetadata(),
+    },
+  });
+
+  const dataObj = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  if (error || !data || !dataObj.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to register device');
+    return {
+      success: false,
+      device_registered: Boolean(parsed.payload.device_registered),
+      session_assigned: Boolean(parsed.payload.session_assigned),
+      device: parsed.payload.device as OwnerDeviceInfo | undefined,
+      error: parsed.message,
+      code: parsed.code,
+    };
+  }
+
+  return {
+    success: true,
+    device_registered: true,
+    session_assigned: Boolean(dataObj.session_assigned),
+    idempotent: Boolean(dataObj.idempotent),
+    device: dataObj.device as OwnerDeviceInfo | undefined,
+    session: dataObj.session as AuthorizedSessionInfo | undefined,
+  };
+}
+
+export async function assignSessionToDevice(deviceId: string): Promise<DeviceMutationResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: {
+      action: 'assign-device-session',
+      device_id: deviceId,
+      device_metadata: detectCoarseDeviceMetadata(),
+    },
+  });
+
+  if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to assign session to device');
+    return { success: false, error: parsed.message, code: parsed.code };
+  }
+
+  return {
+    success: true,
+    device: data.device,
+    session: data.session,
+  };
+}
+
+export async function renameDevice(deviceId: string, deviceName: string): Promise<DeviceMutationResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: {
+      action: 'rename-device',
+      device_id: deviceId,
+      device_name: deviceName,
+    },
+  });
+
+  if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to rename device');
+    return { success: false, error: parsed.message, code: parsed.code };
+  }
+
+  return { success: true, device: data.device };
+}
+
+export async function archiveDevice(deviceId: string): Promise<DeviceMutationResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: {
+      action: 'archive-device',
+      device_id: deviceId,
+    },
+  });
+
+  if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to archive device');
+    return { success: false, error: parsed.message, code: parsed.code };
+  }
+
+  return { success: true, idempotent: Boolean(data.idempotent), device: data.device };
+}
+
+export async function restoreDevice(deviceId: string): Promise<DeviceMutationResult> {
+  const headers = await getActiveBearerHeaders();
+  const { data, error } = await supabase.functions.invoke('auth-gate', {
+    headers,
+    body: {
+      action: 'restore-device',
+      device_id: deviceId,
+    },
+  });
+
+  if (error || !data || !data.success) {
+    const parsed = await extractEdgeFunctionError(error, data, 'Failed to restore device');
+    return { success: false, error: parsed.message, code: parsed.code };
+  }
+
+  return { success: true, idempotent: Boolean(data.idempotent), device: data.device };
 }
