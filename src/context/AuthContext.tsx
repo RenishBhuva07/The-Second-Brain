@@ -44,6 +44,7 @@ import {
   STORAGE_MIGRATION_WINDOW_MS,
   classifyRefreshFailure,
   evaluateIsAuthenticated,
+  executeClientSessionTermination,
   extractSessionIdFromJwt,
   isStorageRemovalFromMigration,
   readVerifiedSecurityState,
@@ -75,6 +76,7 @@ export interface AuthContextValue {
   authLifecycleState: AuthLifecycleState;
   isInitialized: boolean;
   isVerifying: boolean;
+  isTerminating: boolean;
   isAuthenticated: boolean;
   isDeviceLocked: boolean;
   rememberDevice: boolean;
@@ -104,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authLifecycleState, setAuthLifecycleState] = useState<AuthLifecycleState>('initializing');
   const [isInitialized, setIsInitialized] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isTerminating, setIsTerminating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Device-specific lock state: Persisted locally across reloads
@@ -127,6 +130,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastVerifiedAtRef = useRef(0);
   const unavailableStreakRef = useRef(0);
   const inFlightVerifyRef = useRef<Promise<boolean> | null>(null);
+  const inFlightRefreshRef = useRef<Promise<{ session: Session | null; error: unknown }> | null>(null);
+  const inFlightTerminationRef = useRef<Promise<void> | null>(null);
+  const inFlightTerminationScopeRef = useRef<'local' | 'global' | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const isDeviceLockedRef = useRef(isDeviceLocked);
   const authLifecycleStateRef = useRef<AuthLifecycleState>(authLifecycleState);
@@ -247,6 +253,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
   );
 
+  // Deduplicated Supabase session refresh helper
+  const deduplicatedRefreshSession = useCallback(async (): Promise<{
+    session: Session | null;
+    error: unknown;
+  }> => {
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
+    }
+    const promise = (async () => {
+      try {
+        const { data, error: refreshErr } = await supabase.auth.refreshSession();
+        return { session: data?.session ?? null, error: refreshErr ?? null };
+      } catch (err) {
+        return { session: null, error: err };
+      } finally {
+        inFlightRefreshRef.current = null;
+      }
+    })();
+    inFlightRefreshRef.current = promise;
+    return promise;
+  }, []);
+
   // Deduplicated, cooldown-aware server-side session verification
   const verifyActiveSession = useCallback(
     async (options?: { urgent?: boolean; accessToken?: string | null }): Promise<boolean> => {
@@ -311,15 +339,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 sessionRef.current = latestData.session;
                 result = await verifySession(latestToken);
               } else {
-                const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+                const { session: refreshedSession, error: refreshErr } =
+                  await deduplicatedRefreshSession();
                 if (authSessionGenRef.current !== genAtStart) {
                   return Boolean(sessionRef.current && !isDeviceLockedRef.current);
                 }
-                if (!refreshErr && refreshed.session?.access_token) {
-                  setSession(refreshed.session);
-                  setUser(refreshed.session.user);
-                  sessionRef.current = refreshed.session;
-                  result = await verifySession(refreshed.session.access_token);
+                if (!refreshErr && refreshedSession?.access_token) {
+                  setSession(refreshedSession);
+                  setUser(refreshedSession.user);
+                  sessionRef.current = refreshedSession;
+                  result = await verifySession(refreshedSession.access_token);
                 } else {
                   const refreshClass = classifyRefreshFailure(refreshErr);
                   if (refreshClass === 'confirmed_revoked') {
@@ -447,7 +476,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       inFlightVerifyRef.current = promise;
       return promise;
     },
-    [applyConfirmedRevocation, updateVerifiedSecurityState]
+    [applyConfirmedRevocation, updateVerifiedSecurityState, deduplicatedRefreshSession]
   );
 
   // Helper: Handle revoked or expired sessions gracefully from auth-gate calls
@@ -830,6 +859,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setActiveSyncSession(sessionData.user.id);
           void recoverPendingSynchronization();
         }
+        logDiagnostic('info', 'AUTH_PIN_LOGIN_SUCCEEDED', 'Owner unlocked workspace with PIN.', {
+          meta: { resourceType: 'session', operation: 'restore' },
+        });
         await refreshAuthStatus();
         return { success: true, session: result.session };
       }
@@ -879,6 +911,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setActiveSyncSession(sessionData.user.id);
         void recoverPendingSynchronization();
       }
+      logDiagnostic('info', 'AUTH_PASSKEY_LOGIN_SUCCEEDED', 'Owner unlocked workspace with passkey.', {
+        meta: { resourceType: 'session', operation: 'restore' },
+      });
       await refreshAuthStatus();
       return { success: true, session: result.session };
     }
@@ -922,7 +957,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { success: false, error: msg };
       }
     },
-    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
+    [refreshAuthStatus]
   );
 
   // 6. Setup or Recover PIN via Authenticated Magic Link
@@ -940,7 +975,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]
+    [refreshAuthStatus]
   );
 
   // 7. Change PIN (Authenticated in Settings)
@@ -995,123 +1030,163 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refreshAuthStatus, handleSessionExpiry]
   );
 
+  // Shared, deduplicated, generation-guarded session termination
+  const terminateSession = useCallback(
+    async (mode: 'lock' | 'signout' | 'signout_all'): Promise<void> => {
+      const requestedScope: 'local' | 'global' = mode === 'signout_all' ? 'global' : 'local';
+      if (inFlightTerminationRef.current) {
+        if (requestedScope === 'global' && inFlightTerminationScopeRef.current === 'local') {
+          setError('Another sign-out was already in progress; global revocation could not be completed.');
+        }
+        return inFlightTerminationRef.current;
+      }
+
+      const targetSession = sessionRef.current;
+      const terminatedSessionId = extractSessionIdFromJwt(targetSession?.access_token);
+      authSessionGenRef.current += 1;
+      const genAtTermination = authSessionGenRef.current;
+      if (mode === 'signout_all') {
+        revokedSessionConfirmedRef.current = true;
+      }
+      lastVerifiedAtRef.current = 0;
+      updateVerifiedSecurityState(null);
+      setIsTerminating(true);
+
+      const isLock = mode === 'lock';
+      const targetState: 'locked' | 'signed_out' = isLock ? 'locked' : 'signed_out';
+      const scope: 'local' | 'global' = requestedScope;
+
+      logDiagnostic('info', 'AUTH_LOGOUT_REQUESTED', 'Explicit session termination requested.', {
+        meta: { resourceType: 'session', operation: isLock ? 'lock' : 'signout' },
+      });
+
+      const run = async () => {
+        try {
+          try {
+            localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
+            if (isLock) {
+              localStorage.setItem(DEVICE_LOCKED_STORAGE_KEY, 'true');
+            } else {
+              localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
+            }
+          } catch {
+            // Storage unavailable
+          }
+
+          if (isMountedRef.current && authSessionGenRef.current === genAtTermination) {
+            setIsDeviceLocked(isLock);
+            setAuthLifecycleState(targetState);
+          }
+
+          broadcastAuthEvent({
+            type: 'auth-terminated',
+            state: targetState,
+            scope,
+            sessionId: terminatedSessionId,
+            sentAt: Date.now(),
+          });
+
+          const termResult = await executeClientSessionTermination({
+            mode,
+            targetSession,
+            isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
+            isGenerationCurrent: () => authSessionGenRef.current === genAtTermination,
+            flushPendingSync: flushPendingSyncOperations,
+            invalidateSync: () => invalidateSyncSession(),
+            getLatestSession: async () => {
+              const { data } = await supabase.auth.getSession();
+              return data?.session ?? null;
+            },
+            refreshSession: deduplicatedRefreshSession,
+            revokeServerSession: (sc, token) => revokeSession(sc, token),
+            localSdkSignOut: async (sc) => {
+              await supabase.auth.signOut({ scope: sc });
+            },
+          });
+
+          if (termResult.abortedAsStale) {
+            logDiagnostic(
+              'warn',
+              'AUTH_LIFECYCLE_INCONSISTENCY',
+              'Aborted stale session termination after newer session was established.',
+              { meta: { resourceType: 'session', operation: isLock ? 'lock' : 'signout' } }
+            );
+            return;
+          }
+
+          if (termResult.serverRevoked) {
+            if (mode === 'signout_all') {
+              logDiagnostic('info', 'AUTH_GLOBAL_LOGOUT_COMPLETED', 'Global session revocation confirmed.', {
+                meta: { resourceType: 'session', operation: 'signout' },
+              });
+            } else {
+              logDiagnostic('info', 'AUTH_SERVER_REVOCATION_CONFIRMED', 'Server session revocation confirmed.', {
+                meta: { resourceType: 'session', operation: isLock ? 'lock' : 'signout' },
+              });
+            }
+          } else if (targetSession) {
+            setError(
+              mode === 'signout_all'
+                ? 'Signed out locally, but global sign-out could not be confirmed on the server.'
+                : isLock
+                  ? 'Locked locally, but server session revocation could not be confirmed.'
+                  : 'Signed out locally, but server session revocation could not be confirmed.'
+            );
+            logDiagnostic(
+              'warn',
+              'AUTH_LOCAL_TERMINATION_SERVER_UNCONFIRMED',
+              'Local session terminated, but server-side revocation could not be confirmed.',
+              { meta: { resourceType: 'session', operation: isLock ? 'lock' : 'signout', offline: typeof navigator !== 'undefined' && navigator.onLine === false } }
+            );
+          }
+        } catch (err) {
+          const eventCode = isLock
+            ? 'AUTH_LOCK_WORKSPACE_FAILED'
+            : mode === 'signout_all'
+              ? 'AUTH_GLOBAL_SIGNOUT_FAILED'
+              : 'AUTH_SIGNOUT_FAILED';
+          logDiagnostic('warn', eventCode, 'Error during session termination.', {
+            err,
+            meta: { resourceType: 'session', operation: isLock ? 'lock' : 'signout' },
+          });
+        } finally {
+          inFlightTerminationRef.current = null;
+          inFlightTerminationScopeRef.current = null;
+          if (isMountedRef.current) {
+            setIsTerminating(false);
+          }
+          if (isMountedRef.current && authSessionGenRef.current === genAtTermination) {
+            setSession(null);
+            setUser(null);
+            setIsDeviceLocked(isLock);
+            setAuthLifecycleState(targetState);
+            await refreshAuthStatus();
+          }
+        }
+      };
+
+      const promise = run();
+      inFlightTerminationRef.current = promise;
+      inFlightTerminationScopeRef.current = scope;
+      return promise;
+    },
+    [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent, deduplicatedRefreshSession]
+  );
+
   // 10. Device-Specific Manual Lock
   const lockWorkspace = useCallback(async (): Promise<void> => {
-    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
-    authSessionGenRef.current += 1;
-    lastVerifiedAtRef.current = 0;
-    updateVerifiedSecurityState(null);
-    try {
-      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
-      // 0. Safely flush any pending debounced writes before session invalidation
-      await flushPendingSyncOperations();
-      invalidateSyncSession();
-
-      // 1. Mark device locked in local storage (persists on reload)
-      localStorage.setItem(DEVICE_LOCKED_STORAGE_KEY, 'true');
-      setIsDeviceLocked(true);
-      setAuthLifecycleState('locked');
-      broadcastAuthEvent({
-        type: 'auth-terminated',
-        state: 'locked',
-        scope: 'local',
-        sessionId: terminatedSessionId,
-        sentAt: Date.now(),
-      });
-
-      // 2. Revoke session server-side for this local device
-      await revokeSession('local');
-
-      // 3. Clear in-memory / Supabase client session
-      await supabase.auth.signOut({ scope: 'local' });
-    } catch (err) {
-      logDiagnostic('warn', 'AUTH_LOCK_WORKSPACE_FAILED', 'Error while locking workspace.', {
-        err,
-        meta: { resourceType: 'session', operation: 'lock' },
-      });
-    } finally {
-      setSession(null);
-      setUser(null);
-      setIsDeviceLocked(true);
-      setAuthLifecycleState('locked');
-      await refreshAuthStatus();
-    }
-  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
+    await terminateSession('lock');
+  }, [terminateSession]);
 
   // 11. Secure Sign Out (Preserves all local unmigrated notes & IndexedDB)
   const signOut = useCallback(async (): Promise<void> => {
-    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
-    authSessionGenRef.current += 1;
-    lastVerifiedAtRef.current = 0;
-    updateVerifiedSecurityState(null);
-    try {
-      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
-      // 0. Safely flush any pending debounced writes before session invalidation
-      await flushPendingSyncOperations();
-      invalidateSyncSession();
-
-      localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
-      setIsDeviceLocked(false);
-      setAuthLifecycleState('signed_out');
-      broadcastAuthEvent({
-        type: 'auth-terminated',
-        state: 'signed_out',
-        scope: 'local',
-        sessionId: terminatedSessionId,
-        sentAt: Date.now(),
-      });
-      await revokeSession('local');
-      await supabase.auth.signOut({ scope: 'local' });
-    } catch (err) {
-      logDiagnostic('warn', 'AUTH_SIGNOUT_FAILED', 'Error during local sign-out.', {
-        err,
-        meta: { resourceType: 'session', operation: 'signout' },
-      });
-    } finally {
-      setSession(null);
-      setUser(null);
-      setAuthLifecycleState('signed_out');
-      await refreshAuthStatus();
-    }
-  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
+    await terminateSession('signout');
+  }, [terminateSession]);
 
   // 11b. Sign Out All Devices (Global Session Revocation)
   const signOutAllDevices = useCallback(async (): Promise<void> => {
-    const terminatedSessionId = extractSessionIdFromJwt(sessionRef.current?.access_token);
-    authSessionGenRef.current += 1;
-    revokedSessionConfirmedRef.current = true;
-    lastVerifiedAtRef.current = 0;
-    updateVerifiedSecurityState(null);
-    try {
-      localStorage.removeItem(AUTH_STORAGE_MIGRATION_KEY);
-      // 0. Safely flush any pending debounced writes before session invalidation
-      await flushPendingSyncOperations();
-      invalidateSyncSession();
-
-      localStorage.removeItem(DEVICE_LOCKED_STORAGE_KEY);
-      setIsDeviceLocked(false);
-      setAuthLifecycleState('signed_out');
-      broadcastAuthEvent({
-        type: 'auth-terminated',
-        state: 'signed_out',
-        scope: 'global',
-        sessionId: terminatedSessionId,
-        sentAt: Date.now(),
-      });
-      await revokeSession('global');
-      await supabase.auth.signOut({ scope: 'global' });
-    } catch (err) {
-      logDiagnostic('warn', 'AUTH_GLOBAL_SIGNOUT_FAILED', 'Error during global sign-out.', {
-        err,
-        meta: { resourceType: 'session', operation: 'signout' },
-      });
-    } finally {
-      setSession(null);
-      setUser(null);
-      setAuthLifecycleState('signed_out');
-      await refreshAuthStatus();
-    }
-  }, [refreshAuthStatus, updateVerifiedSecurityState, broadcastAuthEvent]);
+    await terminateSession('signout_all');
+  }, [terminateSession]);
 
   // 12. Remember This Device Toggle (Authoritative via client.ts)
   const setRememberDevice = useCallback((remember: boolean) => {
@@ -1181,6 +1256,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authLifecycleState,
       isInitialized,
       isVerifying,
+      isTerminating,
       isAuthenticated,
       isDeviceLocked,
       rememberDevice,
@@ -1207,6 +1283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authLifecycleState,
       isInitialized,
       isVerifying,
+      isTerminating,
       isAuthenticated,
       isDeviceLocked,
       rememberDevice,

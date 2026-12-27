@@ -82,6 +82,7 @@ export interface GenericAuthResult {
   error?: string;
   code?: string;
   message?: string;
+  server_revoked?: boolean;
 }
 
 interface ParsedFunctionError {
@@ -668,28 +669,44 @@ export async function removePasskey(credentialId: string): Promise<GenericAuthRe
  * Revokes a session on the server.
  * Scope: 'local' (revokes current session on manual lock) or 'others' (on PIN reset).
  */
-export async function revokeSession(scope: 'local' | 'others' | 'global' = 'local'): Promise<GenericAuthResult> {
-  const { data: { session: activeSession } } = await supabase.auth.getSession();
-  const token = activeSession?.access_token;
+export async function revokeSession(
+  scope: 'local' | 'others' | 'global' = 'local',
+  accessToken?: string | null
+): Promise<GenericAuthResult> {
+  let token = accessToken ?? null;
+  if (!token) {
+    const { data: { session: activeSession } } = await supabase.auth.getSession();
+    token = activeSession?.access_token ?? null;
+  }
+
+  if (!token) {
+    return {
+      success: false,
+      server_revoked: false,
+      code: 'UNAUTHORIZED',
+      error: 'No active session token available for server revocation',
+    };
+  }
 
   const { data, error } = await supabase.functions.invoke('auth-gate', {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    headers: { Authorization: `Bearer ${token}` },
     body: {
       action: 'revoke-session',
       scope,
     },
   });
 
-  if (error || !data || !data.success) {
+  if (error || !data || !data.success || data.server_revoked === false) {
     const parsed = await extractEdgeFunctionError(error, data, 'Failed to revoke session');
     return {
       success: false,
+      server_revoked: false,
       error: parsed.message,
       code: parsed.code,
     };
   }
 
-  return { success: true, message: data.message };
+  return { success: true, server_revoked: true, message: data.message };
 }
 
 export type ServerSessionVerificationStatus =
