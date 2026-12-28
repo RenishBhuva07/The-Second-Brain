@@ -344,7 +344,7 @@ export function NeuralDiffEditorSurface({
       data-testid={dataTestId}
       data-nd-highlighting={showHighlights ? 'active' : 'inactive'}
       data-nf-highlighting={hasSearchHighlights ? 'active' : 'inactive'}
-      className={`relative flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-inner transition focus-within:border-accent ${minHeightClass} ${containerClassName}`}
+      className={`relative flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-[rgb(var(--editor-source-bg,var(--canvas)))] shadow-inner transition focus-within:border-accent ${minHeightClass} ${containerClassName}`}
     >
       {/* Non-destructive synchronized presentation layer */}
       {showBackdrop && (

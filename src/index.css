@@ -106,6 +106,15 @@
   --nf-preview-match-bg: rgba(250, 204, 21, 0.38);
   --nf-preview-active-bg: rgba(245, 158, 11, 0.62);
   --nf-preview-active-text: #111827;
+  /* Neural Editor Workspace 2.0 (Classic Light) */
+  --editor-command-bg: 109 84 228;
+  --editor-command-fg: 255 255 255;
+  --editor-command-control: 255 255 255 / 0.16;
+  --editor-command-control-hover: 255 255 255 / 0.25;
+  --editor-command-border: 255 255 255 / 0.26;
+  --editor-meta-bg: 244 244 250;
+  --editor-toolbar-bg: 238 238 247;
+  --editor-source-bg: 249 249 253;
   /* Neural Scroll — Global Scrollbar Design System */
   --scrollbar-size: 3px;
   --scrollbar-radius: 9999px;
@@ -247,6 +256,15 @@
   --nf-preview-match-bg: rgba(250, 204, 21, 0.26);
   --nf-preview-active-bg: rgba(245, 158, 11, 0.56);
   --nf-preview-active-text: #ffffff;
+  /* Neural Editor Workspace 2.0 (Classic Dark) */
+  --editor-command-bg: 104 82 212;
+  --editor-command-fg: 255 255 255;
+  --editor-command-control: 255 255 255 / 0.15;
+  --editor-command-control-hover: 255 255 255 / 0.24;
+  --editor-command-border: 255 255 255 / 0.24;
+  --editor-meta-bg: 20 18 39;
+  --editor-toolbar-bg: 28 25 52;
+  --editor-source-bg: 13 12 26;
   /* Neural Command Dock (Classic Dark) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(138 114 248 / 0.16) 0%, transparent 55%), linear-gradient(155deg, rgb(42 36 72) 0%, rgb(28 24 50) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(184 168 255 / 0.34), rgb(124 104 230 / 0.12) 55%, rgb(184 168 255 / 0.22));
@@ -382,6 +400,15 @@
   --nf-preview-match-bg: rgba(250, 204, 21, 0.40);
   --nf-preview-active-bg: rgba(245, 158, 11, 0.64);
   --nf-preview-active-text: #0f172a;
+  /* Neural Editor Workspace 2.0 (Arctic Rebel Light) */
+  --editor-command-bg: 212 12 46;
+  --editor-command-fg: 255 255 255;
+  --editor-command-control: 255 255 255 / 0.16;
+  --editor-command-control-hover: 255 255 255 / 0.25;
+  --editor-command-border: 255 255 255 / 0.28;
+  --editor-meta-bg: 243 246 250;
+  --editor-toolbar-bg: 235 240 246;
+  --editor-source-bg: 248 250 253;
   /* Neural Command Dock (Arctic Light) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.12) 0%, transparent 55%), linear-gradient(155deg, rgb(39 48 61) 0%, rgb(25 32 42) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(186 218 238 / 0.34), rgb(104 128 152 / 0.14) 55%, rgb(228 0 43 / 0.24));
@@ -516,6 +543,15 @@
   --nf-preview-match-bg: rgba(250, 204, 21, 0.28);
   --nf-preview-active-bg: rgba(245, 158, 11, 0.58);
   --nf-preview-active-text: #ffffff;
+  /* Neural Editor Workspace 2.0 (Arctic Rebel Dark) */
+  --editor-command-bg: 196 28 56;
+  --editor-command-fg: 255 255 255;
+  --editor-command-control: 255 255 255 / 0.16;
+  --editor-command-control-hover: 255 255 255 / 0.25;
+  --editor-command-border: 255 255 255 / 0.26;
+  --editor-meta-bg: 17 24 34;
+  --editor-toolbar-bg: 25 34 48;
+  --editor-source-bg: 11 16 23;
   /* Neural Command Dock (Arctic Dark) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.10) 0%, transparent 55%), linear-gradient(155deg, rgb(32 42 56) 0%, rgb(20 27 37) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(156 198 224 / 0.30), rgb(84 106 128 / 0.12) 55%, rgb(244 63 88 / 0.24));
@@ -1206,6 +1242,15 @@
   padding-right: 0.5rem;
   padding-top: 0.25rem;
   padding-bottom: 0.25rem;
+}
+
+/* Prevent default heading top/bottom margins from bloating the tinted diff box */
+.nd-preview-block > h1,
+.nd-preview-block > h2,
+.nd-preview-block > h3,
+.nd-preview-block > h4 {
+  margin-top: 0.2rem;
+  margin-bottom: 0.2rem;
 }
 
 .nd-preview-word {

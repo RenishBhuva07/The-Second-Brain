@@ -27,6 +27,11 @@ import {
   GitCompareArrows,
   ExternalLink,
   MessagesSquare,
+  Heading2,
+  Heading3,
+  Bold,
+  Code,
+  List,
 } from 'lucide-react';
 import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
@@ -40,6 +45,7 @@ import {
   type JumpToSourceTarget,
 } from '@/lib/neuralFind';
 import { NeuralFindBar } from '@/components/notes/NeuralFindBar';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   NeuralDiffEditorSurface,
@@ -1283,30 +1289,20 @@ function NoteEditorModalContent({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}
-      className="fixed inset-0 z-[70] flex flex-col bg-surface overflow-hidden"
+      className="fixed inset-0 z-[70] flex flex-col bg-canvas overflow-hidden"
       aria-modal="true"
       role="dialog"
       data-neural-find-owner="true"
     >
-      {/* Top Header Bar */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4 sm:px-6 bg-surface">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+      {/* Signature Theme-Colored Command Bar */}
+      <div className="flex min-h-14 shrink-0 flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-bg))] text-[rgb(var(--editor-command-fg))] px-4 sm:px-6 py-2 sm:py-0 shadow-sm">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-control))] text-white">
             <FileText className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm sm:text-base font-bold text-ink">
-                {isEditMode ? 'Edit Note' : 'Create New Note'}
-              </h2>
-              {isBuiltin && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                  <Info className="h-3 w-3" />
-                  Built-in (Copy-on-Write)
-                </span>
-              )}
-            </div>
-          </div>
+          <h2 className="shrink-0 text-sm sm:text-base font-bold text-white whitespace-nowrap tracking-tight">
+            {isEditMode ? 'Edit Note' : 'Create New Note'}
+          </h2>
           <NeuralFindBar
             inputRef={neuralFind.inputRef}
             query={neuralFind.query}
@@ -1429,13 +1425,28 @@ function NoteEditorModalContent({
             })}
           </div>
 
+          {/* Compact Close Control with Esc Shortcut Indicator */}
           <button
             type="button"
             onClick={handleSafeClose}
-            className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink transition"
-            aria-label="Close editor"
+            title={
+              neuralFind.query.length > 0
+                ? 'Clear active search or close editor (Esc)'
+                : isDirty
+                  ? 'Close editor (unsaved changes prompt) (Esc)'
+                  : 'Close editor (Esc)'
+            }
+            aria-label="Close editor (Esc)"
+            data-testid="editor-close-button"
+            className="ml-0.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-white/90 transition hover:border-[rgb(var(--editor-command-border))] hover:bg-[rgb(var(--editor-command-control-hover))] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           >
-            <X className="h-5 w-5" />
+            <X className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            <kbd
+              aria-hidden="true"
+              className="hidden md:inline-flex items-center rounded border border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-control))] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-white/90"
+            >
+              Esc
+            </kbd>
           </button>
         </div>
       </div>
@@ -1467,7 +1478,7 @@ function NoteEditorModalContent({
         {(viewMode === 'edit' || viewMode === 'split') && (
           <div
             ref={editorPaneRef}
-            className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface ${
+            className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface pb-24 ${
               viewMode === 'split' ? 'w-full lg:w-1/2' : 'w-full'
             }`}
           >
@@ -1482,7 +1493,7 @@ function NoteEditorModalContent({
             )}
 
             {/* Note Metadata Fields */}
-            <div className="p-4 sm:p-5 border-b border-line space-y-3.5 bg-canvas/30">
+            <div className="p-4 sm:p-5 border-b border-line space-y-3.5 bg-[rgb(var(--editor-meta-bg))]">
               <div className="grid gap-3 sm:grid-cols-2">
                 {/* Title */}
                 <div className="sm:col-span-2">
@@ -1631,7 +1642,7 @@ function NoteEditorModalContent({
             </div>
 
             {/* Snippet Toolbar */}
-            <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-line bg-surface-2/40 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-line bg-[rgb(var(--editor-toolbar-bg))] text-xs">
               <span className="font-semibold text-muted mr-1">Insert Component:</span>
               <div className="relative">
                 <button
@@ -1714,73 +1725,89 @@ function NoteEditorModalContent({
                 Neural Interview
               </button>
 
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('h2')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                H2
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('h3')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                H3
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('bold')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                Bold
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('code')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                Code
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('list')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                List
-              </button>
+              <div className="hidden sm:block h-4 w-px bg-line" aria-hidden="true" />
 
-              <div className="h-4 w-px bg-line mx-0.5" aria-hidden="true" />
+              {/* Group B: Formatting (icon-only with tooltips & accessible labels) */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('h2')}
+                  title="Heading 2 (##)"
+                  aria-label="Heading 2"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Heading2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('h3')}
+                  title="Heading 3 (###)"
+                  aria-label="Heading 3"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Heading3 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('bold')}
+                  title="Bold (**text**)"
+                  aria-label="Bold"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('code')}
+                  title="Inline Code (`code`)"
+                  aria-label="Inline Code"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Code className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('list')}
+                  title="Bulleted List (- item)"
+                  aria-label="Bulleted List"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleUndo}
-                disabled={!canUndo}
-                title="Undo (Cmd/Ctrl+Z)"
-                aria-label="Undo"
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Undo2 className="h-3 w-3" />
-                Undo
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleRedo}
-                disabled={!canRedo}
-                title="Redo (Cmd/Ctrl+Shift+Z)"
-                aria-label="Redo"
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Redo2 className="h-3 w-3" />
-                Redo
-              </button>
+              <div className="h-4 w-px bg-line" aria-hidden="true" />
+
+              {/* Group C: History (icon-only with tooltips & accessible labels) */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Undo (Cmd/Ctrl+Z)"
+                  aria-label="Undo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  title="Redo (Cmd/Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Neural Links Quick Manager (shown only when note contains NoteLink blocks) */}
@@ -1979,7 +2006,7 @@ function NoteEditorModalContent({
             ref={previewPaneRef}
             onScroll={scrollSync.handlePreviewScroll}
             onDoubleClick={handlePreviewDoubleClick}
-            className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 ${
+            className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 pb-24 ${
               viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
             }`}
           >
@@ -2060,7 +2087,7 @@ function NoteEditorModalContent({
 
         {/* Dedicated Changes Comparison Tab */}
         {viewMode === 'changes' && (
-          <div className="flex-1 min-h-0 p-3 sm:p-5 bg-canvas/40">
+          <div className="flex-1 min-h-0 p-3 sm:p-5 pb-24 bg-canvas/40">
             <NeuralDiffView
               diff={neuralDiff.diff}
               activeChangeIndex={neuralDiff.activeChangeIndex}
@@ -2075,42 +2102,66 @@ function NoteEditorModalContent({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-t border-line px-4 sm:px-6 bg-surface">
-        <div className="flex items-center gap-2 text-xs text-muted">
-          {isDirty ? (
-            <span className="inline-flex items-center gap-1 text-amber-500">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {/* Bottom-Left: Floating Save Status Pill */}
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="editor-save-status"
+          className="pointer-events-auto"
+        >
+          {isSubmitting ? (
+            <span className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-surface/95 px-3 py-1.5 text-xs font-medium text-accent shadow-lift backdrop-blur-md">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+              Saving changes...
+            </span>
+          ) : errorMessage ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/35 bg-surface/95 px-3 py-1.5 text-xs font-medium text-danger shadow-lift backdrop-blur-md">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              Save failed
+            </span>
+          ) : isDirty ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-surface/95 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 shadow-lift backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
               Unsaved changes
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-muted">
-              <Check className="h-3.5 w-3.5 text-success" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-surface/95 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 shadow-lift backdrop-blur-md">
+              <Check className="h-3.5 w-3.5 shrink-0" />
               All changes saved
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
+        {/* Bottom-Right: Premium Cancel & Save Changes Actions */}
+        <div className="pointer-events-auto flex items-center gap-2.5">
+          <NeuralActionButton
+            variant="neutral"
+            presentation="full"
             onClick={handleSafeClose}
-            className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-muted hover:bg-surface-2 hover:text-ink transition"
+            data-testid="editor-cancel-button"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <span>Cancel</span>
+              <kbd
+                aria-hidden="true"
+                className="inline-flex items-center rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-muted"
+              >
+                Esc
+              </kbd>
+            </span>
+          </NeuralActionButton>
+
+          <NeuralActionButton
+            variant="primary"
+            presentation="full"
+            loading={isSubmitting}
+            icon={<Check className="h-4 w-4" aria-hidden="true" />}
             onClick={() => handleSubmit()}
-            disabled={isSubmitting}
-            className="flex items-center gap-2 rounded-xl bg-accent px-5 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition disabled:opacity-50"
+            data-testid="editor-save-button"
           >
-            {isSubmitting ? (
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-            ) : (
-              <Check className="h-4 w-4" />
-            )}
             {isEditMode ? 'Save Changes' : 'Create Note'}
-          </button>
+          </NeuralActionButton>
         </div>
       </div>
 
