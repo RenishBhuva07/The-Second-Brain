@@ -18,6 +18,7 @@ import {
   Table,
   Cpu,
   ChevronDown,
+  ChevronUp,
   Link2,
   Link2Off,
   Pencil,
@@ -32,6 +33,7 @@ import {
   Bold,
   Code,
   List,
+  GripVertical,
 } from 'lucide-react';
 import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
@@ -40,11 +42,16 @@ import { useNeuralDiff } from '@/hooks/useNeuralDiff';
 import { useNeuralFind } from '@/hooks/useNeuralFind';
 import { useScrollSync } from '@/hooks/useScrollSync';
 import {
+  clampSplitRatio,
+  computeCaretLineColumn,
+  DEFAULT_SPLIT_RATIO,
   isInteractivePreviewTarget,
   resolveJumpToSourceTarget,
+  stepSplitRatio,
   type JumpToSourceTarget,
 } from '@/lib/neuralFind';
 import { NeuralFindBar } from '@/components/notes/NeuralFindBar';
+import { PreviewScrollNav } from '@/components/notes/PreviewScrollNav';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
@@ -396,6 +403,13 @@ function NoteEditorModalContent({
 
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [scrollSyncEnabled, setScrollSyncEnabled] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(true);
+  const [splitRatio, setSplitRatio] = useState(DEFAULT_SPLIT_RATIO);
+  const [isResizingSplit, setIsResizingSplit] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const didDragSplitRef = useRef(false);
+  const lastSplitTouchTapRef = useRef(0);
+  const [caretOffset, setCaretOffset] = useState(0);
   const pendingJumpRef = useRef<JumpToSourceTarget | null>(null);
   const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
   const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
@@ -473,6 +487,58 @@ function NoteEditorModalContent({
   });
 
   const totalLines = useMemo(() => content.split(/\r?\n/).length, [content]);
+  const caretPosition = useMemo(
+    () => computeCaretLineColumn(content, caretOffset),
+    [content, caretOffset]
+  );
+
+  const handleSplitPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (viewMode !== 'split') return;
+      e.preventDefault();
+      const container = splitContainerRef.current;
+      if (!container) return;
+
+      const startX = e.clientX;
+      didDragSplitRef.current = false;
+      setIsResizingSplit(true);
+      const prevUserSelect = document.body.style.userSelect;
+      document.body.style.userSelect = 'none';
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        if (Math.abs(moveEvent.clientX - startX) >= 4) {
+          didDragSplitRef.current = true;
+        }
+        const rect = container.getBoundingClientRect();
+        const availableWidth = Math.max(1, rect.width - 8);
+        const nextRatio = clampSplitRatio((moveEvent.clientX - rect.left) / availableWidth);
+        setSplitRatio(nextRatio);
+      };
+
+      const onPointerUp = (upEvent: PointerEvent) => {
+        setIsResizingSplit(false);
+        document.body.style.userSelect = prevUserSelect;
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+
+        if (upEvent.pointerType === 'touch' && !didDragSplitRef.current) {
+          const now = Date.now();
+          if (now - lastSplitTouchTapRef.current <= 320) {
+            lastSplitTouchTapRef.current = 0;
+            setSplitRatio(DEFAULT_SPLIT_RATIO);
+          } else {
+            lastSplitTouchTapRef.current = now;
+          }
+        }
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [viewMode]
+  );
 
   const scrollSync = useScrollSync({
     enabled: scrollSyncEnabled && viewMode === 'split',
@@ -511,6 +577,7 @@ function NoteEditorModalContent({
       } catch {
         // Ignore if selection fails
       }
+      setCaretOffset(pending.startOffset);
       const computedStyle = window.getComputedStyle(ta);
       const lh = parseFloat(computedStyle.lineHeight) || 20;
       ta.scrollTop = Math.max(0, pending.lineIndex * lh - ta.clientHeight / 3);
@@ -565,6 +632,7 @@ function NoteEditorModalContent({
       } catch {
         // Ignore if selection fails
       }
+      setCaretOffset(target.startOffset);
       const computedStyle = window.getComputedStyle(ta);
       const lh = parseFloat(computedStyle.lineHeight) || 20;
       ta.scrollTop = Math.max(0, target.lineIndex * lh - ta.clientHeight / 3);
@@ -1179,12 +1247,14 @@ function NoteEditorModalContent({
     // Validation
     const cleanTitle = title.trim();
     if (!cleanTitle) {
+      setDetailsExpanded(true);
       setErrorMessage('Please provide a note title.');
       return;
     }
 
     const cleanSlug = (slug.trim() || generateSlug(cleanTitle)).toLowerCase();
     if (!cleanSlug) {
+      setDetailsExpanded(true);
       setErrorMessage('Please provide a valid slug.');
       return;
     }
@@ -1194,6 +1264,7 @@ function NoteEditorModalContent({
       (n) => n.meta.slug === cleanSlug && n.id !== noteToEdit?.id
     );
     if (collision) {
+      setDetailsExpanded(true);
       setErrorMessage(
         `The slug "${cleanSlug}" is already in use by note "${collision.meta.title}". Please choose a unique slug.`
       );
@@ -1473,13 +1544,23 @@ function NoteEditorModalContent({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div
+        ref={splitContainerRef}
+        className="flex-1 flex overflow-hidden"
+        style={
+          viewMode === 'split'
+            ? ({ '--editor-split-width': `${splitRatio * 100}%` } as React.CSSProperties)
+            : undefined
+        }
+      >
         {/* Editor Left Pane */}
         {(viewMode === 'edit' || viewMode === 'split') && (
           <div
             ref={editorPaneRef}
-            className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface pb-24 ${
-              viewMode === 'split' ? 'w-full lg:w-1/2' : 'w-full'
+            className={`flex flex-col h-full overflow-y-auto bg-surface pb-24 ${
+              viewMode === 'split'
+                ? 'w-full lg:w-[var(--editor-split-width,50%)] lg:shrink-0'
+                : 'w-full'
             }`}
           >
             {/* Informative notice for built-in notes (causes zero layout shifts to header or preview) */}
@@ -1492,9 +1573,35 @@ function NoteEditorModalContent({
               </div>
             )}
 
-            {/* Note Metadata Fields */}
-            <div className="p-4 sm:p-5 border-b border-line space-y-3.5 bg-[rgb(var(--editor-meta-bg))]">
-              <div className="grid gap-3 sm:grid-cols-2">
+            {/* Collapsible Note Metadata Fields */}
+            <div className="border-b border-line bg-[rgb(var(--editor-meta-bg))]">
+              <button
+                type="button"
+                onClick={() => setDetailsExpanded((prev) => !prev)}
+                aria-expanded={detailsExpanded}
+                data-testid="note-details-toggle"
+                className="flex w-full items-center justify-between px-5 py-2.5 text-left transition hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+              >
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Note Details
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted">
+                  {!detailsExpanded && title.trim() && (
+                    <span className="max-w-[14rem] truncate text-ink/80 normal-case">
+                      {title.trim()}
+                    </span>
+                  )}
+                  {detailsExpanded ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+
+              {detailsExpanded && (
+                <div className="px-5 pb-5 pt-1 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
                 {/* Title */}
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
@@ -1638,7 +1745,9 @@ function NoteEditorModalContent({
                     className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
                   />
                 </div>
-              </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Snippet Toolbar */}
@@ -1950,9 +2059,17 @@ function NoteEditorModalContent({
 
             {/* Markdown Content Textarea with Non-Destructive Neural Diff Overlay */}
             <div className="flex-1 p-4 sm:p-5 flex flex-col min-h-[360px]">
-              <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-2">
-                Markdown & Component Body
-              </label>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
+                  Markdown & Component Body
+                </label>
+                <span
+                  data-testid="editor-caret-position"
+                  className="font-mono text-[11px] text-muted tabular-nums"
+                >
+                  Ln {caretPosition.line}, Col {caretPosition.column}
+                </span>
+              </div>
               <NeuralDiffEditorSurface
                 textareaRef={textareaRef}
                 value={content}
@@ -1967,6 +2084,7 @@ function NoteEditorModalContent({
                 }}
                 onKeyDown={handleTextareaKeyDown}
                 onScroll={scrollSync.handleMarkdownScroll}
+                onSelectionChange={setCaretOffset}
                 diff={neuralDiff.diff}
                 highlightEnabled={neuralDiff.highlightEnabled}
                 activeChangeGroupId={
@@ -2000,16 +2118,61 @@ function NoteEditorModalContent({
           </div>
         )}
 
+        {/* Draggable Split Resize Divider */}
+        {viewMode === 'split' && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and preview panels"
+            aria-valuenow={Math.round(splitRatio * 100)}
+            aria-valuemin={30}
+            aria-valuemax={70}
+            tabIndex={0}
+            title="Drag to resize · Double-click to reset"
+            data-testid="split-resize-handle"
+            onPointerDown={handleSplitPointerDown}
+            onDoubleClick={() => {
+              if (!didDragSplitRef.current) {
+                setSplitRatio(DEFAULT_SPLIT_RATIO);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setSplitRatio((prev) => stepSplitRatio(prev, -0.04));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setSplitRatio((prev) => stepSplitRatio(prev, 0.04));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setSplitRatio(DEFAULT_SPLIT_RATIO);
+              }
+            }}
+            className={`hidden lg:flex w-2 shrink-0 cursor-col-resize items-center justify-center border-x border-line/70 bg-surface-2/50 transition hover:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              isResizingSplit ? 'bg-accent/20' : ''
+            }`}
+          >
+            <span className="flex h-8 w-4 items-center justify-center rounded-md border border-line bg-surface shadow-sm">
+              <GripVertical className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            </span>
+          </div>
+        )}
+
         {/* Preview Right Pane */}
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
-            ref={previewPaneRef}
-            onScroll={scrollSync.handlePreviewScroll}
-            onDoubleClick={handlePreviewDoubleClick}
-            className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 pb-24 ${
-              viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
+            className={`relative h-full ${
+              viewMode === 'split'
+                ? 'hidden lg:block lg:flex-1 lg:min-w-0'
+                : 'w-full'
             }`}
           >
+            <div
+              ref={previewPaneRef}
+              onScroll={scrollSync.handlePreviewScroll}
+              onDoubleClick={handlePreviewDoubleClick}
+              className="h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 pb-24"
+            >
             <div className="py-4 sm:py-8">
               {viewMode === 'preview' && neuralDiff.hasBaseline && (
               <div className="mx-auto max-w-2xl mb-4 overflow-hidden rounded-xl border border-line shadow-soft">
@@ -2081,6 +2244,19 @@ function NoteEditorModalContent({
                 <NeuralChallengesSection challenges={previewChallenges} />
               </PreviewErrorBoundary>
             </div>
+            </div>
+            </div>
+
+            {/* Preview Top/Bottom Viewport Navigation */}
+            <div className="pointer-events-none absolute bottom-20 right-4 sm:right-6 z-20">
+              <PreviewScrollNav
+                previewPaneRef={previewPaneRef}
+                textareaRef={textareaRef}
+                scrollSyncEnabled={scrollSyncEnabled}
+                isSplitMode={viewMode === 'split'}
+                lockProgrammaticScroll={scrollSync.lockProgrammaticScroll}
+                contentKey={debouncedContent}
+              />
             </div>
           </div>
         )}
