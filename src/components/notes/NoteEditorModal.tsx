@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
   X,
@@ -401,6 +401,9 @@ function NoteEditorModalContent({
     return () => clearTimeout(timer);
   }, [content]);
 
+  const desktopModeIndicatorId = useId();
+  const mobileModeIndicatorId = useId();
+  const shouldReduceMotion = useReducedMotion();
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [scrollSyncEnabled, setScrollSyncEnabled] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(true);
@@ -791,6 +794,7 @@ function NoteEditorModalContent({
       textarea.focus({ preventScroll: true });
     }
     textarea.setSelectionRange(pending.selectionStart, pending.selectionEnd);
+    setCaretOffset(pending.selectionStart);
     textarea.scrollTop = pending.textareaScrollTop;
     if (editorPaneRef.current) {
       editorPaneRef.current.scrollTop = pending.paneScrollTop;
@@ -1386,7 +1390,7 @@ function NoteEditorModalContent({
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {/* Scroll Synchronization Toggle (immediately before View Mode Selector) */}
           {viewMode === 'split' && (
             <button
@@ -1404,10 +1408,10 @@ function NoteEditorModalContent({
                   : 'Enable synchronized scrolling'
               }
               data-testid="scroll-sync-toggle"
-              className={`hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+              className={`hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                 scrollSyncEnabled
-                  ? 'border-accent/40 bg-accent/15 text-accent'
-                  : 'border-line bg-canvas text-muted hover:text-ink'
+                  ? 'editor-glass-pill editor-glass-pill-fg'
+                  : 'editor-glass-track text-white/85 hover:bg-white/[0.14] hover:text-white'
               }`}
             >
               {scrollSyncEnabled ? (
@@ -1417,11 +1421,12 @@ function NoteEditorModalContent({
               )}
             </button>
           )}
+
           {/* View Mode Toggle */}
           <div
             role="tablist"
             aria-label="Editor view mode"
-            className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium"
+            className="editor-glass-track hidden sm:flex items-center rounded-lg p-0.5 text-xs font-medium"
           >
             {([
               { mode: 'edit', label: 'Markdown', Icon: Code2 },
@@ -1442,25 +1447,39 @@ function NoteEditorModalContent({
                   aria-selected={isSelected}
                   data-testid={`editor-tab-${mode}`}
                   onClick={() => setViewMode(mode)}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                  className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                     isSelected
-                      ? 'bg-accent text-white shadow-soft'
-                      : 'text-muted hover:text-ink hover:bg-surface/60'
+                      ? 'editor-glass-pill-fg font-semibold'
+                      : 'text-white/85 hover:text-white hover:bg-white/[0.10]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                  {showBadge && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums ${
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-accent/15 text-accent'
-                      }`}
-                    >
-                      {neuralDiff.summary.totalChangeGroups}
-                    </span>
+                  {isSelected && (
+                    <motion.span
+                      layoutId={desktopModeIndicatorId}
+                      aria-hidden="true"
+                      className="editor-glass-pill absolute inset-0 rounded-md"
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 34 }
+                      }
+                    />
                   )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                    {showBadge && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums ${
+                          isSelected
+                            ? 'bg-accent/15 text-accent'
+                            : 'bg-white/20 text-white'
+                        }`}
+                      >
+                        {neuralDiff.summary.totalChangeGroups}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -1470,7 +1489,7 @@ function NoteEditorModalContent({
           <div
             role="tablist"
             aria-label="Mobile editor view mode"
-            className="flex sm:hidden items-center rounded-lg border border-line bg-canvas p-0.5 text-[11px] font-medium"
+            className="editor-glass-track flex sm:hidden items-center rounded-lg p-0.5 text-[11px] font-medium"
           >
             {([
               { mode: 'edit', label: 'Markdown', Icon: Code2 },
@@ -1485,12 +1504,26 @@ function NoteEditorModalContent({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setViewMode(mode)}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                    active ? 'bg-accent text-white shadow-soft' : 'text-muted hover:text-ink'
+                  className={`relative flex items-center gap-1 rounded-md px-2 py-1 transition-colors active:scale-[0.98] ${
+                    active ? 'editor-glass-pill-fg font-semibold' : 'text-white/85 hover:text-white hover:bg-white/[0.10]'
                   }`}
                 >
-                  <Icon className="h-3 w-3" />
-                  <span>{label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId={mobileModeIndicatorId}
+                      aria-hidden="true"
+                      className="editor-glass-pill absolute inset-0 rounded-md"
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 34 }
+                      }
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1">
+                    <Icon className="h-3 w-3" />
+                    <span>{label}</span>
+                  </span>
                 </button>
               );
             })}
@@ -1546,12 +1579,14 @@ function NoteEditorModalContent({
       {/* Main Content Area */}
       <div
         ref={splitContainerRef}
-        className="flex-1 flex overflow-hidden"
         style={
           viewMode === 'split'
-            ? ({ '--editor-split-width': `${splitRatio * 100}%` } as React.CSSProperties)
+            ? ({
+                '--editor-split-left': `calc(${splitRatio * 100}% - 4px)`,
+              } as React.CSSProperties)
             : undefined
         }
+        className="relative flex-1 flex overflow-hidden"
       >
         {/* Editor Left Pane */}
         {(viewMode === 'edit' || viewMode === 'split') && (
@@ -1559,22 +1594,22 @@ function NoteEditorModalContent({
             ref={editorPaneRef}
             className={`flex flex-col h-full overflow-y-auto bg-surface pb-24 ${
               viewMode === 'split'
-                ? 'w-full lg:w-[var(--editor-split-width,50%)] lg:shrink-0'
+                ? 'w-full lg:w-[var(--editor-split-left)] border-r border-line lg:border-r-0'
                 : 'w-full'
             }`}
           >
             {/* Informative notice for built-in notes (causes zero layout shifts to header or preview) */}
             {isBuiltin && (
-              <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-5 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0">
+              <div className="bg-amber-500/10 border-b border-amber-500/20 px-5 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0">
                 <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
-                  <strong>Copy-on-Write:</strong> Editing this built-in note saves your customized version in local storage without altering the original MDX file.
+                  <strong>Built-in (Copy-on-Write):</strong> Editing this built-in note creates a customized Copy-on-Write override without altering the original MDX file.
                 </span>
               </div>
             )}
 
-            {/* Collapsible Note Metadata Fields */}
-            <div className="border-b border-line bg-[rgb(var(--editor-meta-bg))]">
+            {/* Collapsible Note Details */}
+            <div className="border-b border-line bg-[rgb(var(--editor-meta-bg))] shrink-0">
               <button
                 type="button"
                 onClick={() => setDetailsExpanded((prev) => !prev)}
@@ -1602,237 +1637,239 @@ function NoteEditorModalContent({
               {detailsExpanded && (
                 <div className="px-5 pb-5 pt-1 space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
-                {/* Title */}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Title *
-                  </label>
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => handleTitleChange(e.target.value)}
-                    placeholder="e.g. JavaScript Prototypal Inheritance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none transition focus:border-accent"
-                    required
-                  />
-                </div>
+                    {/* Title */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Title *
+                      </label>
+                      <input
+                        type="text"
+                        value={title}
+                        onChange={(e) => handleTitleChange(e.target.value)}
+                        placeholder="e.g. JavaScript Prototypal Inheritance"
+                        className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                        required
+                      />
+                    </div>
 
-                {/* Slug */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    URL Slug *
-                  </label>
-                  <input
-                    type="text"
-                    value={slug}
-                    onChange={(e) => {
-                      setSlug(e.target.value);
-                      setSlugManuallyEdited(true);
-                    }}
-                    placeholder="e.g. javascript-prototypal-inheritance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-mono text-ink outline-none transition focus:border-accent"
-                    required
-                  />
-                </div>
+                    {/* Slug */}
+                    <div>
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        URL Slug *
+                      </label>
+                      <input
+                        type="text"
+                        value={slug}
+                        onChange={(e) => {
+                          setSlug(e.target.value);
+                          setSlugManuallyEdited(true);
+                        }}
+                        placeholder="e.g. javascript-prototypal-inheritance"
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs font-mono text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                        required
+                      />
+                    </div>
 
-                {/* Category */}
-                <div className="relative" ref={referencesPopoverRef}>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
-                      Category *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setReferencesPopoverOpen((prev) => !prev)}
-                      title={`View Neural References for ${activeCategoryObj?.title ?? category}`}
-                      aria-label={`Category Neural References (${activeCategoryObj?.references.length ?? 0})`}
-                      aria-expanded={referencesPopoverOpen}
-                      className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
-                    >
-                      <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
-                      <span>Refs</span>
-                      {(activeCategoryObj?.references.length ?? 0) > 0 && (
-                        <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent">
-                          {activeCategoryObj?.references.length}
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                  <CategoryDropdown
-                    value={category}
-                    onChange={handleCategoryChange}
-                    categories={activeCategories}
-                    includeAll={false}
-                    variant="field"
-                    ariaLabel="Category"
-                  />
+                    {/* Category */}
+                    <div className="relative" ref={referencesPopoverRef}>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
+                          Category *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setReferencesPopoverOpen((prev) => !prev)}
+                          title={`View Neural References for ${activeCategoryObj?.title ?? category}`}
+                          aria-label={`Category Neural References (${activeCategoryObj?.references.length ?? 0})`}
+                          aria-expanded={referencesPopoverOpen}
+                          className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
+                        >
+                          <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
+                          <span>Refs</span>
+                          {(activeCategoryObj?.references.length ?? 0) > 0 && (
+                            <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent">
+                              {activeCategoryObj?.references.length}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      <CategoryDropdown
+                        value={category}
+                        onChange={handleCategoryChange}
+                        categories={activeCategories}
+                        includeAll={false}
+                        variant="field"
+                        ariaLabel="Category"
+                      />
 
-                  {referencesPopoverOpen && (
-                    <div
-                      role="region"
-                      aria-label={`Neural References for ${activeCategoryObj?.title ?? category}`}
-                      className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2.5 shadow-lift"
-                    >
-                      <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        {activeCategoryObj?.title ?? category} References
-                      </p>
-                      {(activeCategoryObj?.references.length ?? 0) === 0 ? (
-                        <p className="px-1 py-2 text-xs text-muted">
-                          No Neural References saved for this category yet.
-                        </p>
-                      ) : (
-                        <div className="max-h-52 space-y-1 overflow-y-auto">
-                          {activeCategoryObj!.references.map((ref) => {
-                            const { icon: RefIcon } = inferReferenceResourceType(ref.url);
-                            return (
-                              <a
-                                key={ref.id}
-                                href={ref.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-                                  <span className="truncate font-medium">{ref.title}</span>
-                                </span>
-                                <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
-                              </a>
-                            );
-                          })}
+                      {referencesPopoverOpen && (
+                        <div
+                          role="region"
+                          aria-label={`Neural References for ${activeCategoryObj?.title ?? category}`}
+                          className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2.5 shadow-lift"
+                        >
+                          <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                            {activeCategoryObj?.title ?? category} References
+                          </p>
+                          {(activeCategoryObj?.references.length ?? 0) === 0 ? (
+                            <p className="px-1 py-2 text-xs text-muted">
+                              No Neural References saved for this category yet.
+                            </p>
+                          ) : (
+                            <div className="max-h-52 space-y-1 overflow-y-auto">
+                              {activeCategoryObj!.references.map((ref) => {
+                                const { icon: RefIcon } = inferReferenceResourceType(ref.url);
+                                return (
+                                  <a
+                                    key={ref.id}
+                                    href={ref.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                                      <span className="truncate font-medium">{ref.title}</span>
+                                    </span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+                                  </a>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
 
-                {/* Subcategory */}
-                <div>
-                  <SubcategoryCombobox
-                    categoryTitle={activeCategoryObj?.title ?? category}
-                    value={subcategory}
-                    onChange={setSubcategory}
-                    suggestions={subcategorySuggestions}
-                    notice={subcategoryNotice}
-                    onDismissNotice={() => setSubcategoryNotice(null)}
-                  />
-                </div>
+                    {/* Subcategory */}
+                    <div>
+                      <SubcategoryCombobox
+                        categoryTitle={activeCategoryObj?.title ?? category}
+                        value={subcategory}
+                        onChange={setSubcategory}
+                        suggestions={subcategorySuggestions}
+                        notice={subcategoryNotice}
+                        onDismissNotice={() => setSubcategoryNotice(null)}
+                      />
+                    </div>
 
-                {/* Tags */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Tags (comma separated)
-                  </label>
-                  <input
-                    type="text"
-                    value={tagsInput}
-                    onChange={(e) => setTagsInput(e.target.value)}
-                    placeholder="e.g. React, Hooks, Performance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
-                  />
-                </div>
+                    {/* Tags */}
+                    <div>
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Tags (comma separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={tagsInput}
+                        onChange={(e) => setTagsInput(e.target.value)}
+                        placeholder="e.g. React, Hooks, Performance"
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                      />
+                    </div>
 
-                {/* Description */}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Summary Description
-                  </label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Brief overview explaining what this concept covers..."
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
-                  />
-                </div>
+                    {/* Description */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Summary Description
+                      </label>
+                      <input
+                        type="text"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Brief overview explaining what this concept covers..."
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Snippet Toolbar */}
-            <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-line bg-[rgb(var(--editor-toolbar-bg))] text-xs">
-              <span className="font-semibold text-muted mr-1">Insert Component:</span>
-              <div className="relative">
+            {/* Sticky Organized Formatting Toolbar */}
+            <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-[rgb(var(--editor-toolbar-bg))]/95 backdrop-blur-sm px-4 sm:px-5 py-2 text-xs">
+              {/* Group A: Content Insertion */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnippetsMenu(!showSnippetsMenu)}
+                    className="flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:border-accent/50 transition"
+                  >
+                    <Sparkles className="h-3 w-3 text-accent" />
+                    Components
+                    <ChevronDown className="h-3 w-3 ml-0.5 text-muted" />
+                  </button>
+
+                  {showSnippetsMenu && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-10"
+                        onClick={() => setShowSnippetsMenu(false)}
+                      />
+                      <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
+                        <button
+                          type="button"
+                          onClick={openInsertNoteLink}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <Link2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>Note Link (Neural Link)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openInsertNeuralTabs}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <PanelTop className="h-3.5 w-3.5 shrink-0" />
+                          <span>Neural Tabs</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openInsertNeuralInterview}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
+                          <span>Neural Interview</span>
+                        </button>
+                        <div className="my-1 border-t border-line" />
+                        {SNIPPET_TEMPLATES.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => handleInsertSnippet(item.snippet)}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-2 transition"
+                            >
+                              <Icon className="h-3.5 w-3.5 text-accent shrink-0" />
+                              <span>{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setShowSnippetsMenu(!showSnippetsMenu)}
-                  className="flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent/50 transition"
+                  onClick={openInsertNoteLink}
+                  className="flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                  title="Connect another note at cursor position"
                 >
-                  <Sparkles className="h-3 w-3 text-accent" />
-                  Components
-                  <ChevronDown className="h-3 w-3 ml-0.5 text-muted" />
+                  <Link2 className="h-3 w-3" />
+                  Note Link
                 </button>
-
-                {showSnippetsMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowSnippetsMenu(false)}
-                    />
-                    <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
-                      <button
-                        type="button"
-                        onClick={openInsertNoteLink}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <Link2 className="h-3.5 w-3.5 shrink-0" />
-                        <span>Note Link (Neural Link)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openInsertNeuralTabs}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <PanelTop className="h-3.5 w-3.5 shrink-0" />
-                        <span>Neural Tabs</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openInsertNeuralInterview}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
-                        <span>Neural Interview</span>
-                      </button>
-                      <div className="my-1 border-t border-line" />
-                      {SNIPPET_TEMPLATES.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.label}
-                            type="button"
-                            onClick={() => handleInsertSnippet(item.snippet)}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-2 transition"
-                          >
-                            <Icon className="h-3.5 w-3.5 text-accent shrink-0" />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={openInsertNeuralInterview}
+                  className="flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                  title="Insert Neural Interview questions at cursor position"
+                >
+                  <MessagesSquare className="h-3 w-3" />
+                  Neural Interview
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={openInsertNoteLink}
-                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
-                title="Connect another note at cursor position"
-              >
-                <Link2 className="h-3 w-3" />
-                Note Link
-              </button>
-              <button
-                type="button"
-                onClick={openInsertNeuralInterview}
-                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
-                title="Insert Neural Interview questions at cursor position"
-              >
-                <MessagesSquare className="h-3 w-3" />
-                Neural Interview
-              </button>
 
               <div className="hidden sm:block h-4 w-px bg-line" aria-hidden="true" />
 
