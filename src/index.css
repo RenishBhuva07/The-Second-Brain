@@ -99,6 +99,13 @@
   --nd-deleted-word-bg: 239 68 68 / 0.26;
   --nd-deleted-gutter: 220 38 38;
   --nd-deleted-text: 185 28 28;
+  /* Neural Find semantic tokens (Classic Light) */
+  --nf-match-bg: 250 204 21 / 0.34;
+  --nf-active-bg: 245 158 11 / 0.56;
+  --nf-active-ring: 217 119 6 / 0.85;
+  --nf-preview-match-bg: rgba(250, 204, 21, 0.38);
+  --nf-preview-active-bg: rgba(245, 158, 11, 0.62);
+  --nf-preview-active-text: #111827;
   /* Neural Scroll — Global Scrollbar Design System */
   --scrollbar-size: 3px;
   --scrollbar-radius: 9999px;
@@ -233,6 +240,13 @@
   --nd-deleted-word-bg: 239 68 68 / 0.32;
   --nd-deleted-gutter: 248 113 113;
   --nd-deleted-text: 252 165 165;
+  /* Neural Find semantic tokens (Classic Dark) */
+  --nf-match-bg: 250 204 21 / 0.24;
+  --nf-active-bg: 245 158 11 / 0.52;
+  --nf-active-ring: 251 191 36 / 0.90;
+  --nf-preview-match-bg: rgba(250, 204, 21, 0.26);
+  --nf-preview-active-bg: rgba(245, 158, 11, 0.56);
+  --nf-preview-active-text: #ffffff;
   /* Neural Command Dock (Classic Dark) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(138 114 248 / 0.16) 0%, transparent 55%), linear-gradient(155deg, rgb(42 36 72) 0%, rgb(28 24 50) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(184 168 255 / 0.34), rgb(124 104 230 / 0.12) 55%, rgb(184 168 255 / 0.22));
@@ -361,6 +375,13 @@
   --nd-deleted-word-bg: 220 38 38 / 0.24;
   --nd-deleted-gutter: 220 38 38;
   --nd-deleted-text: 185 28 28;
+  /* Neural Find semantic tokens (Arctic Rebel Light) */
+  --nf-match-bg: 250 204 21 / 0.36;
+  --nf-active-bg: 245 158 11 / 0.58;
+  --nf-active-ring: 217 119 6 / 0.85;
+  --nf-preview-match-bg: rgba(250, 204, 21, 0.40);
+  --nf-preview-active-bg: rgba(245, 158, 11, 0.64);
+  --nf-preview-active-text: #0f172a;
   /* Neural Command Dock (Arctic Light) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.12) 0%, transparent 55%), linear-gradient(155deg, rgb(39 48 61) 0%, rgb(25 32 42) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(186 218 238 / 0.34), rgb(104 128 152 / 0.14) 55%, rgb(228 0 43 / 0.24));
@@ -488,6 +509,13 @@
   --nd-deleted-word-bg: 239 68 68 / 0.34;
   --nd-deleted-gutter: 248 113 113;
   --nd-deleted-text: 252 165 165;
+  /* Neural Find semantic tokens (Arctic Rebel Dark) */
+  --nf-match-bg: 250 204 21 / 0.25;
+  --nf-active-bg: 245 158 11 / 0.54;
+  --nf-active-ring: 251 191 36 / 0.90;
+  --nf-preview-match-bg: rgba(250, 204, 21, 0.28);
+  --nf-preview-active-bg: rgba(245, 158, 11, 0.58);
+  --nf-preview-active-text: #ffffff;
   /* Neural Command Dock (Arctic Dark) */
   --ncd-panel-bg: radial-gradient(circle at 82% 18%, rgb(156 198 224 / 0.10) 0%, transparent 55%), linear-gradient(155deg, rgb(32 42 56) 0%, rgb(20 27 37) 100%);
   --ncd-panel-rim: linear-gradient(145deg, rgb(156 198 224 / 0.30), rgb(84 106 128 / 0.12) 55%, rgb(244 63 88 / 0.24));
@@ -1604,4 +1632,32 @@
     text-shadow: none;
     filter: none;
   }
+}
+
+/* Neural Find — Markdown & Live Preview Highlights */
+.nf-mark {
+  background-color: rgb(var(--nf-match-bg));
+  border-radius: 2px;
+}
+
+.nf-mark-active {
+  background-color: rgb(var(--nf-active-bg));
+  border-radius: 2px;
+  box-shadow: 0 0 0 1.5px rgb(var(--nf-active-ring));
+}
+
+::highlight(nf-match) {
+  background-color: var(--nf-preview-match-bg);
+}
+
+::highlight(nf-active) {
+  background-color: var(--nf-preview-active-bg);
+  color: var(--nf-preview-active-text);
+}
+
+.nf-preview-block-active {
+  outline: 2px solid rgb(var(--nf-active-ring));
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+  background-color: rgb(var(--nf-match-bg));
 }
