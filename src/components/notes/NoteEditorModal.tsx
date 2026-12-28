@@ -19,6 +19,7 @@ import {
   Cpu,
   ChevronDown,
   Link2,
+  Link2Off,
   Pencil,
   PanelTop,
   Undo2,
@@ -31,6 +32,14 @@ import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
 import { useNotes } from '@/context/NotesContext';
 import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import { useNeuralFind } from '@/hooks/useNeuralFind';
+import { useScrollSync } from '@/hooks/useScrollSync';
+import {
+  isInteractivePreviewTarget,
+  resolveJumpToSourceTarget,
+  type JumpToSourceTarget,
+} from '@/lib/neuralFind';
+import { NeuralFindBar } from '@/components/notes/NeuralFindBar';
 import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   NeuralDiffEditorSurface,
@@ -380,6 +389,8 @@ function NoteEditorModalContent({
   }, [content]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [scrollSyncEnabled, setScrollSyncEnabled] = useState(false);
+  const pendingJumpRef = useRef<JumpToSourceTarget | null>(null);
   const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -436,6 +447,7 @@ function NoteEditorModalContent({
     setDebouncedContent(nextContent);
     setChallengeDrafts(toInitialChallengeDrafts(noteToEdit));
     setChallengeBaselineResetNonce((n) => n + 1);
+    setScrollSyncEnabled(false);
   }, [
     noteToEdit,
     initialData.noteId,
@@ -451,6 +463,116 @@ function NoteEditorModalContent({
     hasBaseline: isEditMode,
     sessionKey: initialData.noteId,
   });
+
+  const totalLines = useMemo(() => content.split(/\r?\n/).length, [content]);
+
+  const scrollSync = useScrollSync({
+    enabled: scrollSyncEnabled && viewMode === 'split',
+    textareaRef,
+    previewPaneRef,
+    totalLines,
+  });
+
+  const neuralFind = useNeuralFind({
+    sessionKey: initialData.noteId,
+    content,
+    debouncedContent,
+    viewMode,
+    textareaRef,
+    editorPaneRef,
+    previewPaneRef,
+    lockProgrammaticScroll: scrollSync.lockProgrammaticScroll,
+  });
+
+  // Execute deferred Jump to Source when switching out of Live Preview mode
+  useEffect(() => {
+    const pending = pendingJumpRef.current;
+    if (!pending) return;
+    if (viewMode !== 'edit' && viewMode !== 'split') return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    pendingJumpRef.current = null;
+
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      scrollSync.lockProgrammaticScroll(280);
+      ta.focus({ preventScroll: true });
+      try {
+        ta.setSelectionRange(pending.startOffset, pending.endOffset);
+      } catch {
+        // Ignore if selection fails
+      }
+      const computedStyle = window.getComputedStyle(ta);
+      const lh = parseFloat(computedStyle.lineHeight) || 20;
+      ta.scrollTop = Math.max(0, pending.lineIndex * lh - ta.clientHeight / 3);
+      if (editorPaneRef.current) {
+        const paneRect = editorPaneRef.current.getBoundingClientRect();
+        const taRect = ta.getBoundingClientRect();
+        if (taRect.top < paneRect.top || taRect.bottom > paneRect.bottom) {
+          editorPaneRef.current.scrollTop = Math.max(
+            0,
+            taRect.top - paneRect.top + editorPaneRef.current.scrollTop - 24
+          );
+        }
+      }
+    });
+  }, [viewMode, scrollSync]);
+
+  const handlePreviewDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (isInteractivePreviewTarget(e.target)) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const anchorEl = targetEl?.closest<HTMLElement>('[data-nf-line-start]');
+      if (!anchorEl) return;
+
+      const lineStart = Number(anchorEl.dataset.nfLineStart);
+      if (Number.isNaN(lineStart)) return;
+      const lineEnd = Number(anchorEl.dataset.nfLineEnd ?? lineStart);
+      const selectedText =
+        typeof window !== 'undefined' ? window.getSelection()?.toString() : undefined;
+
+      const target = resolveJumpToSourceTarget(
+        content,
+        lineStart,
+        Number.isNaN(lineEnd) ? lineStart : lineEnd,
+        selectedText
+      );
+
+      scrollSync.lockProgrammaticScroll(300);
+
+      if (viewMode === 'preview') {
+        pendingJumpRef.current = target;
+        const isSmallViewport =
+          typeof window !== 'undefined' && window.innerWidth < 1024;
+        setViewMode(isSmallViewport ? 'edit' : 'split');
+        return;
+      }
+
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus({ preventScroll: true });
+      try {
+        ta.setSelectionRange(target.startOffset, target.endOffset);
+      } catch {
+        // Ignore if selection fails
+      }
+      const computedStyle = window.getComputedStyle(ta);
+      const lh = parseFloat(computedStyle.lineHeight) || 20;
+      ta.scrollTop = Math.max(0, target.lineIndex * lh - ta.clientHeight / 3);
+      if (editorPaneRef.current) {
+        const paneRect = editorPaneRef.current.getBoundingClientRect();
+        const taRect = ta.getBoundingClientRect();
+        if (taRect.top < paneRect.top || taRect.bottom > paneRect.bottom) {
+          editorPaneRef.current.scrollTop = Math.max(
+            0,
+            taRect.top - paneRect.top + editorPaneRef.current.scrollTop - 24
+          );
+        }
+      }
+    },
+    [content, scrollSync, viewMode]
+  );
 
   const previewDiffContext = useMemo(() => {
     if (!neuralDiff.isHighlightingActive) return undefined;
@@ -1156,9 +1278,49 @@ function NoteEditorModalContent({
               )}
             </div>
           </div>
+          <NeuralFindBar
+            inputRef={neuralFind.inputRef}
+            query={neuralFind.query}
+            onQueryChange={neuralFind.setQuery}
+            activeMatchIndex={neuralFind.activeMatchIndex}
+            totalMatches={neuralFind.totalMatches}
+            onPrevious={neuralFind.goToPrevious}
+            onNext={neuralFind.goToNext}
+            onClear={() => neuralFind.clearSearch(true)}
+          />
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Scroll Synchronization Toggle (immediately before View Mode Selector) */}
+          {viewMode === 'split' && (
+            <button
+              type="button"
+              onClick={() => setScrollSyncEnabled((prev) => !prev)}
+              aria-pressed={scrollSyncEnabled}
+              aria-label={
+                scrollSyncEnabled
+                  ? 'Disable synchronized scrolling'
+                  : 'Enable synchronized scrolling'
+              }
+              title={
+                scrollSyncEnabled
+                  ? 'Disable synchronized scrolling'
+                  : 'Enable synchronized scrolling'
+              }
+              data-testid="scroll-sync-toggle"
+              className={`hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                scrollSyncEnabled
+                  ? 'border-accent/40 bg-accent/15 text-accent'
+                  : 'border-line bg-canvas text-muted hover:text-ink'
+              }`}
+            >
+              {scrollSyncEnabled ? (
+                <Link2 className="h-3.5 w-3.5" />
+              ) : (
+                <Link2Off className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
           {/* View Mode Toggle */}
           <div
             role="tablist"
@@ -1748,12 +1910,18 @@ function NoteEditorModalContent({
                   );
                 }}
                 onKeyDown={handleTextareaKeyDown}
+                onScroll={scrollSync.handleMarkdownScroll}
                 diff={neuralDiff.diff}
                 highlightEnabled={neuralDiff.highlightEnabled}
                 activeChangeGroupId={
                   neuralDiff.changeGroups[neuralDiff.activeChangeIndex]?.id ?? null
                 }
                 scrollToLineRequest={scrollToLineRequest}
+                searchMatches={neuralFind.matches}
+                activeSearchMatchIndex={
+                  neuralFind.totalMatches > 0 ? neuralFind.activeMatchIndex : null
+                }
+                scrollToSearchMatchRequest={neuralFind.scrollToSearchMatchRequest}
                 placeholder="Write your note content here..."
                 ariaLabel="Markdown and Component Body"
                 minHeightClass="min-h-[300px]"
@@ -1780,6 +1948,8 @@ function NoteEditorModalContent({
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
             ref={previewPaneRef}
+            onScroll={scrollSync.handlePreviewScroll}
+            onDoubleClick={handlePreviewDoubleClick}
             className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 ${
               viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
             }`}
@@ -1846,7 +2016,12 @@ function NoteEditorModalContent({
 
               {/* Rendered Live Note Body with Error Boundary */}
               <PreviewErrorBoundary>
-                <NoteBody note={previewNote} isPreview previewDiff={previewDiffContext} />
+                <NoteBody
+                  note={previewNote}
+                  isPreview
+                  previewDiff={previewDiffContext}
+                  enableSourceAnchors
+                />
                 <NeuralChallengesSection challenges={previewChallenges} />
               </PreviewErrorBoundary>
             </div>
