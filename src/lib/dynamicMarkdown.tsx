@@ -307,7 +307,8 @@ function renderParsedList(
   variant: 'default' | 'neuralIQ' | 'neuralInterview' | 'callout',
   depth = 0,
   previewDiff?: PreviewDiffContext,
-  lineOffset = 0
+  lineOffset = 0,
+  enableSourceAnchors = false
 ): ReactNode {
   const isNeuralIQ = variant === 'neuralIQ';
   const isNeuralInterview = variant === 'neuralInterview';
@@ -366,11 +367,15 @@ function renderParsedList(
               ? { borderColor: 'rgb(var(--nd-modified-gutter))' }
               : undefined;
 
+        const rawItemLine = lineOffset + item.lineIndex;
+
         return (
           <li
             key={idx}
             data-nd-status={status !== 'unchanged' ? status : undefined}
             data-nd-change-group={status !== 'unchanged' ? (cls?.changeGroupId ?? undefined) : undefined}
+            data-nf-line-start={enableSourceAnchors ? rawItemLine : undefined}
+            data-nf-line-end={enableSourceAnchors ? rawItemLine : undefined}
             style={itemDiffStyle}
             className={`leading-relaxed ${itemDiffClass}`}
           >
@@ -382,7 +387,8 @@ function renderParsedList(
                 variant,
                 depth + 1,
                 previewDiff,
-                lineOffset
+                lineOffset,
+                enableSourceAnchors
               )
             )}
           </li>
@@ -400,6 +406,7 @@ export interface DynamicMarkdownProps {
   fixedHeadingIds?: string[];
   isNestedTab?: boolean;
   previewDiff?: PreviewDiffContext;
+  enableSourceAnchors?: boolean;
 }
 
 /**
@@ -414,6 +421,7 @@ export function DynamicMarkdown({
   fixedHeadingIds,
   isNestedTab = false,
   previewDiff,
+  enableSourceAnchors = false,
 }: DynamicMarkdownProps) {
   const isNeuralIQ = variant === 'neuralIQ';
   const isNeuralInterview = variant === 'neuralInterview';
@@ -450,7 +458,7 @@ export function DynamicMarkdown({
   const baseLineOffset =
     previewDiff?.lineOffset !== undefined
       ? previewDiff.lineOffset
-      : activeDiff
+      : activeDiff || enableSourceAnchors
         ? computeCleanedLineOffset(content, cleanedContent)
         : 0;
   const wrapDiff = (
@@ -459,18 +467,42 @@ export function DynamicMarkdown({
     endLine: number,
     keyVal: number
   ): ReactNode => {
-    if (!activeDiff) return node;
-    const cls = classifyPreviewRange(activeDiff, startLine, endLine, baseLineOffset);
-    if (cls.status === 'unchanged') return node;
-    return (
-      <DiffPreviewBlock
-        key={`nd-wrap-${keyVal}`}
-        status={cls.status}
-        changeGroupId={cls.changeGroupId}
-      >
-        {node}
-      </DiffPreviewBlock>
-    );
+    const rawStart = baseLineOffset + startLine;
+    const rawEnd = baseLineOffset + endLine;
+    const blockId = enableSourceAnchors ? `nf-block-${rawStart}` : undefined;
+
+    if (activeDiff) {
+      const cls = classifyPreviewRange(activeDiff, startLine, endLine, baseLineOffset);
+      if (cls.status !== 'unchanged') {
+        return (
+          <DiffPreviewBlock
+            key={`nd-wrap-${keyVal}`}
+            status={cls.status}
+            changeGroupId={cls.changeGroupId}
+            sourceBlockId={blockId}
+            sourceLineStart={enableSourceAnchors ? rawStart : undefined}
+            sourceLineEnd={enableSourceAnchors ? rawEnd : undefined}
+          >
+            {node}
+          </DiffPreviewBlock>
+        );
+      }
+    }
+
+    if (enableSourceAnchors) {
+      return (
+        <div
+          key={`nf-wrap-${keyVal}`}
+          data-nf-block-id={blockId}
+          data-nf-line-start={rawStart}
+          data-nf-line-end={rawEnd}
+        >
+          {node}
+        </div>
+      );
+    }
+
+    return node;
   };
   const elements: ReactNode[] = [];
   const generateHeadingId = createHeadingIdGenerator();
@@ -634,9 +666,21 @@ export function DynamicMarkdown({
               key={`nd-wrap-${blockKey}`}
               status={tabsContainerCls.status}
               changeGroupId={tabsContainerCls.changeGroupId}
+              sourceBlockId={enableSourceAnchors ? `nf-block-${baseLineOffset + loopStartI}` : undefined}
+              sourceLineStart={enableSourceAnchors ? baseLineOffset + loopStartI : undefined}
+              sourceLineEnd={enableSourceAnchors ? baseLineOffset + scannedTabs.endLineIndex : undefined}
             >
               {node}
             </DiffPreviewBlock>
+          ) : enableSourceAnchors ? (
+            <div
+              key={`nf-wrap-${blockKey}`}
+              data-nf-block-id={`nf-block-${baseLineOffset + loopStartI}`}
+              data-nf-line-start={baseLineOffset + loopStartI}
+              data-nf-line-end={baseLineOffset + scannedTabs.endLineIndex}
+            >
+              {node}
+            </div>
           ) : (
             node
           )
@@ -989,6 +1033,8 @@ export function DynamicMarkdown({
           <tr
             key={rIdx}
             data-nd-status={rowStatus !== 'unchanged' ? rowStatus : undefined}
+            data-nf-line-start={enableSourceAnchors ? baseLineOffset + rowLineIdx : undefined}
+            data-nf-line-end={enableSourceAnchors ? baseLineOffset + rowLineIdx : undefined}
             style={rowStyle}
             className={
               isDarkIQ
@@ -1048,9 +1094,24 @@ export function DynamicMarkdown({
         );
         elements.push(
           wrapWholeTable ? (
-            <DiffPreviewBlock key={`nd-wrap-${blockKey}`} status="added">
+            <DiffPreviewBlock
+              key={`nd-wrap-${blockKey}`}
+              status="added"
+              sourceBlockId={enableSourceAnchors ? `nf-block-${baseLineOffset + loopStartI}` : undefined}
+              sourceLineStart={enableSourceAnchors ? baseLineOffset + loopStartI : undefined}
+              sourceLineEnd={enableSourceAnchors ? baseLineOffset + i - 1 : undefined}
+            >
               {tableNode}
             </DiffPreviewBlock>
+          ) : enableSourceAnchors ? (
+            <div
+              key={`nf-wrap-${blockKey}`}
+              data-nf-block-id={`nf-block-${baseLineOffset + loopStartI}`}
+              data-nf-line-start={baseLineOffset + loopStartI}
+              data-nf-line-end={baseLineOffset + i - 1}
+            >
+              {tableNode}
+            </div>
           ) : (
             tableNode
           )
@@ -1075,9 +1136,24 @@ export function DynamicMarkdown({
         );
         elements.push(
           wrapWholeTable ? (
-            <DiffPreviewBlock key={`nd-wrap-${blockKey}`} status="added">
+            <DiffPreviewBlock
+              key={`nd-wrap-${blockKey}`}
+              status="added"
+              sourceBlockId={enableSourceAnchors ? `nf-block-${baseLineOffset + loopStartI}` : undefined}
+              sourceLineStart={enableSourceAnchors ? baseLineOffset + loopStartI : undefined}
+              sourceLineEnd={enableSourceAnchors ? baseLineOffset + i - 1 : undefined}
+            >
               {tableNode}
             </DiffPreviewBlock>
+          ) : enableSourceAnchors ? (
+            <div
+              key={`nf-wrap-${blockKey}`}
+              data-nf-block-id={`nf-block-${baseLineOffset + loopStartI}`}
+              data-nf-line-start={baseLineOffset + loopStartI}
+              data-nf-line-end={baseLineOffset + i - 1}
+            >
+              {tableNode}
+            </div>
           ) : (
             tableNode
           )
@@ -1093,14 +1169,28 @@ export function DynamicMarkdown({
       const ordered = /^\d+\.$/.test(listMatch[2]);
       const parsed = parseMarkdownList(lines, i, baseIndent, ordered);
       if (parsed.node.items.length > 0) {
+        const listKey = elementKey++;
+        const listNode = renderParsedList(
+          parsed.node,
+          listKey,
+          variant,
+          0,
+          previewDiff,
+          baseLineOffset,
+          enableSourceAnchors
+        );
         elements.push(
-          renderParsedList(
-            parsed.node,
-            elementKey++,
-            variant,
-            0,
-            previewDiff,
-            baseLineOffset
+          enableSourceAnchors ? (
+            <div
+              key={`nf-wrap-${listKey}`}
+              data-nf-block-id={`nf-block-${baseLineOffset + loopStartI}`}
+              data-nf-line-start={baseLineOffset + loopStartI}
+              data-nf-line-end={baseLineOffset + parsed.nextIndex - 1}
+            >
+              {listNode}
+            </div>
+          ) : (
+            listNode
           )
         );
       }

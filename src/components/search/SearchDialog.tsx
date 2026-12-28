@@ -88,6 +88,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
       <motion.div
         role="dialog"
         aria-modal="true"
+        data-global-search-dialog="true"
         aria-label="Search notes"
         initial={{ opacity: 0, y: -14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}

@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({
       aria-label={label}
       className={containerClass}
     >
-      {options.map((option) => {
+      {options.map((option, idx) => {
         const isActive = option.value === value;
         const Icon = option.icon;
         const activeTextClass = option.activeTextClassName ?? 'text-canvas';
@@ -53,6 +53,17 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={isActive}
             onClick={() => onChange(option.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                const next = options[(idx + 1) % options.length];
+                if (next) onChange(next.value);
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const prev = options[(idx - 1 + options.length) % options.length];
+                if (prev) onChange(prev.value);
+              }
+            }}
             className={`relative rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               useGridSizing
                 ? 'min-w-0 px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap min-[360px]:px-2 min-[360px]:text-xs sm:px-3.5 sm:text-sm'

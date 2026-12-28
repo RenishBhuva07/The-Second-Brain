@@ -12,6 +12,7 @@ interface NoteBodyProps {
   isPreview?: boolean;
   revealTabId?: string;
   previewDiff?: PreviewDiffContext;
+  enableSourceAnchors?: boolean;
 }
 
 interface NoteBodyErrorBoundaryProps {
@@ -60,7 +61,7 @@ class NoteBodyErrorBoundary extends Component<
  * - Built-in notes fallback: executes precompiled MDX component with mdxComponents.
  * - User notes: dynamically parses and renders Markdown + allowlisted MDX components.
  */
-export function NoteBody({ note, isPreview = false, revealTabId, previewDiff }: NoteBodyProps) {
+export function NoteBody({ note, isPreview = false, revealTabId, previewDiff, enableSourceAnchors = false }: NoteBodyProps) {
   let renderedBody: ReactNode;
 
   if (note.contentBlocks && note.contentBlocks.length > 0) {
@@ -73,7 +74,13 @@ export function NoteBody({ note, isPreview = false, revealTabId, previewDiff }: 
       </MDXProvider>
     );
   } else {
-    renderedBody = <DynamicMarkdown content={note.content ?? ''} previewDiff={previewDiff} />;
+    renderedBody = (
+      <DynamicMarkdown
+        content={note.content ?? ''}
+        previewDiff={previewDiff}
+        enableSourceAnchors={enableSourceAnchors}
+      />
+    );
   }
 
   return (

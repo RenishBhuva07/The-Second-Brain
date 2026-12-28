@@ -297,6 +297,18 @@ export function hasNeuralIQContent(raw: unknown): boolean {
 /**
  * Extracts normalized Neural IQ Markdown content from an editor challenge draft.
  */
+export function createEmptyChallengeDraft(): NeuralChallengeDraft {
+  return {
+    id: `challenge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    url: '',
+    title: '',
+    problemNumber: '',
+    difficulty: 'easy',
+    titleManuallyEdited: false,
+    neuralIQ: '',
+  };
+}
+
 export function getDraftNeuralIQ(draft: NeuralChallengeDraft): string | undefined {
   return normalizeNeuralIQ(draft.neuralIQ);
 }

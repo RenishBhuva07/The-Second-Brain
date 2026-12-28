@@ -2171,8 +2171,8 @@ test("15. Neural Challenges: renders at bottom of TopicPage outside NeuralTabs a
   assert.equal((unselectedEditorHtml.match(/role="radio"/g) ?? []).length, 3);
   assert.equal(
     (unselectedEditorHtml.match(/aria-checked="true"/g) ?? []).length,
-    0,
-    "New challenge must not preselect difficulty",
+    1,
+    "New challenge must default difficulty to Easy",
   );
 
   const selectedEditorHtml = renderToStaticMarkup(
@@ -2202,7 +2202,7 @@ test("15. Neural Challenges: renders at bottom of TopicPage outside NeuralTabs a
   );
   assert.ok(selectedEditorHtml.includes("Related LeetCode practice problems."));
   assert.ok(selectedEditorHtml.includes("bg-amber-500/[0.04]"));
-  assert.ok(selectedEditorHtml.includes("grid w-full grid-cols-3 gap-2.5"));
+  assert.ok(selectedEditorHtml.includes("grid w-full grid-cols-3 rounded-xl"));
 
   const emptyEditorHtml = renderToStaticMarkup(
     React.createElement(NeuralChallengesEditor, {

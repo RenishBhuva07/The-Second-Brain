@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { LeetCodeIcon } from '@/components/icons/LeetCodeIcon';
+import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl';
 import { NeuralIQMarkdown } from '@/components/notes/NeuralIQModal';
 import {
   NeuralDiffEditorSurface,
@@ -31,6 +32,7 @@ import { useNeuralDiff } from '@/hooks/useNeuralDiff';
 import { computeNeuralDiff } from '@/lib/neuralDiff';
 import { applyMarkdownFormat, type MarkdownFormatAction } from '@/lib/editorHistory';
 import {
+  createEmptyChallengeDraft,
   hasNeuralIQContent,
   NEURAL_IQ_TEMPLATE,
   normalizeNeuralIQ,
@@ -52,28 +54,30 @@ export interface NeuralChallengesEditorProps {
 const NEURAL_IQ_PLACEHOLDER =
   'Capture your solution decision points, algorithm selection, operation steps, complexity analysis and reusable problem-solving patterns...';
 
-const DIFFICULTY_OPTIONS: Array<{
-  value: NeuralChallengeDifficulty;
-  label: string;
-  activeClass: string;
-}> = [
+const DIFFICULTY_SEGMENT_OPTIONS: SegmentOption<NeuralChallengeDifficulty>[] = [
   {
     value: 'easy',
     label: 'Easy',
-    activeClass:
-      'border-emerald-500/60 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/15 dark:text-emerald-400',
+    activeClassName:
+      'border border-emerald-500/45 bg-emerald-500/15 shadow-sm dark:border-emerald-400/45 dark:bg-emerald-500/20',
+    activeTextClassName:
+      'text-emerald-700 dark:text-emerald-300 font-semibold',
   },
   {
     value: 'medium',
     label: 'Medium',
-    activeClass:
-      'border-amber-500/60 bg-amber-500/12 text-amber-700 dark:border-amber-400/50 dark:bg-amber-500/15 dark:text-amber-400',
+    activeClassName:
+      'border border-amber-500/45 bg-amber-500/15 shadow-sm dark:border-amber-400/45 dark:bg-amber-500/20',
+    activeTextClassName:
+      'text-amber-700 dark:text-amber-300 font-semibold',
   },
   {
     value: 'hard',
     label: 'Hard',
-    activeClass:
-      'border-rose-500/60 bg-rose-500/12 text-rose-700 dark:border-rose-400/50 dark:bg-rose-500/15 dark:text-rose-400',
+    activeClassName:
+      'border border-rose-500/45 bg-rose-500/15 shadow-sm dark:border-rose-400/45 dark:bg-rose-500/20',
+    activeTextClassName:
+      'text-rose-700 dark:text-rose-300 font-semibold',
   },
 ];
 
@@ -491,6 +495,29 @@ export function NeuralChallengesEditor({
 }: NeuralChallengesEditorProps) {
   const [expanded, setExpanded] = useState(drafts.length > 0);
   const [touchedIds, setTouchedIds] = useState<Record<string, boolean>>({});
+  const urlInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const targetId = pendingFocusIdRef.current;
+    if (!targetId) return;
+    const input = urlInputRefs.current[targetId];
+    if (!input) return;
+    pendingFocusIdRef.current = null;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    requestAnimationFrame(() => {
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({
+        block: 'center',
+        behavior: prefersReduced ? 'auto' : 'smooth',
+      });
+    });
+  }, [drafts]);
 
   const baselineByUrl = useMemo(() => {
     const map = new Map<string, string>();
@@ -517,15 +544,8 @@ export function NeuralChallengesEditor({
   }, [drafts]);
 
   const handleAddChallenge = () => {
-    const newDraft: NeuralChallengeDraft = {
-      id: `challenge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      url: '',
-      title: '',
-      problemNumber: '',
-      difficulty: '',
-      titleManuallyEdited: false,
-      neuralIQ: '',
-    };
+    const newDraft = createEmptyChallengeDraft();
+    pendingFocusIdRef.current = newDraft.id;
     setExpanded(true);
     onChange([...drafts, newDraft]);
   };
@@ -602,7 +622,7 @@ export function NeuralChallengesEditor({
     <section
       aria-label="Neural Challenges editor"
       data-testid="neural-challenges-editor"
-      className="shrink-0 border-t border-amber-500/20 bg-amber-500/[0.04] p-4 dark:bg-amber-500/[0.05]"
+      className="mt-2 shrink-0 border-t-2 border-line bg-amber-500/[0.04] px-4 sm:px-5 py-5 dark:bg-amber-500/[0.05]"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -619,7 +639,7 @@ export function NeuralChallengesEditor({
               Neural Challenges
             </span>
             {drafts.length > 0 && (
-              <span className="text-xs font-medium tabular-nums text-muted">
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-400">
                 {drafts.length}
               </span>
             )}
@@ -634,19 +654,10 @@ export function NeuralChallengesEditor({
             Related LeetCode practice problems.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleAddChallenge}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-400"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Challenge
-        </button>
       </div>
 
       {drafts.length > 0 && expanded && (
-        <div className="mt-3.5 divide-y divide-line border-t border-line/70">
+        <div className="mt-4 divide-y divide-line border-t border-amber-500/20">
           {drafts.map((draft, index) => {
             const parsed = parseLeetCodeUrl(draft.url);
             const isDuplicate = parsed.valid && duplicateNormalizedUrls.has(parsed.normalizedUrl);
@@ -706,6 +717,9 @@ export function NeuralChallengesEditor({
                   <div>
                     <div className="relative">
                       <input
+                        ref={(el) => {
+                          urlInputRefs.current[draft.id] = el;
+                        }}
                         type="url"
                         value={draft.url}
                         onChange={(e) => handleUrlChange(draft, e.target.value)}
@@ -774,34 +788,28 @@ export function NeuralChallengesEditor({
                     </div>
                   </div>
 
-                  {/* Third row: Full-width equally distributed segmented Difficulty selector */}
+                  {/* Third row: Shared SegmentedControl for Difficulty */}
                   <div>
                     <div
-                      role="radiogroup"
-                      aria-label={`Challenge ${index + 1} Difficulty`}
-                      className={`grid w-full grid-cols-3 gap-2.5 ${
-                        difficultyError ? 'rounded-lg ring-1 ring-danger/60 p-0.5' : ''
-                      }`}
+                      className={
+                        difficultyError ? 'rounded-xl ring-1 ring-danger/60 p-0.5' : ''
+                      }
                     >
-                      {DIFFICULTY_OPTIONS.map((option) => {
-                        const isSelected = draft.difficulty === option.value;
-                        return (
-                          <button
-                            key={option.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            onClick={() => updateDraft(draft.id, { difficulty: option.value })}
-                            className={`h-9 rounded-lg border px-3 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                              isSelected
-                                ? option.activeClass
-                                : 'border-line bg-surface/70 text-muted hover:bg-surface-2/70 hover:text-ink'
-                            }`}
-                          >
-                            {option.label}
-                          </button>
-                        );
-                      })}
+                      <SegmentedControl<NeuralChallengeDifficulty>
+                        label={`Challenge ${index + 1} Difficulty`}
+                        options={DIFFICULTY_SEGMENT_OPTIONS}
+                        value={
+                          draft.difficulty === 'easy' ||
+                          draft.difficulty === 'medium' ||
+                          draft.difficulty === 'hard'
+                            ? draft.difficulty
+                            : 'easy'
+                        }
+                        onChange={(nextDifficulty) =>
+                          updateDraft(draft.id, { difficulty: nextDifficulty })
+                        }
+                        fullWidth
+                      />
                     </div>
                     {difficultyError && (
                       <p className="mt-1 text-[11px] text-danger">{difficultyError}</p>
@@ -830,6 +838,21 @@ export function NeuralChallengesEditor({
             );
           })}
         </div>
+      )}
+
+      {/* Full-width dashed Add Challenge box (always accessible after last challenge or when empty) */}
+      {(drafts.length === 0 || expanded) && (
+        <button
+          type="button"
+          onClick={handleAddChallenge}
+          data-testid="neural-challenges-add-box"
+          className={`${
+            drafts.length > 0 ? 'mt-4' : 'mt-3'
+          } flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-amber-500/45 bg-amber-500/[0.06] px-4 py-3 text-xs font-semibold text-amber-700 transition hover:border-amber-500/75 hover:bg-amber-500/[0.11] active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-400/40 dark:bg-amber-500/[0.08] dark:text-amber-400 dark:hover:border-amber-400/70 dark:hover:bg-amber-500/[0.14]`}
+        >
+          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Add Challenge</span>
+        </button>
       )}
     </section>
   );

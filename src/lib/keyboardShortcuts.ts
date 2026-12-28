@@ -198,3 +198,33 @@ export function resolveSingleKeyNavigationTarget(
 
   return targetPath;
 }
+
+const GLOBAL_SEARCH_BLOCKING_OWNER_SELECTOR =
+  '[data-neural-find-owner="true"], [role="dialog"][aria-modal="true"]:not([data-global-search-dialog="true"]), [role="alertdialog"][aria-modal="true"]';
+
+/**
+ * Determines whether the global Cmd/Ctrl+F search dialog should handle a keydown event.
+ * Yields to active modal/editor owners (such as NoteEditorModal's Neural Find) so global
+ * search never activates behind an open editor or modal.
+ */
+export function shouldHandleGlobalSearchShortcut(
+  event: KeyboardEventLike,
+  rootDocument: {
+    querySelector?: (selector: string) => unknown;
+  } | null = typeof document !== 'undefined' ? document : null
+): boolean {
+  if (event.defaultPrevented) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return false;
+  if (!event.key || event.key.toLowerCase() !== 'f') return false;
+
+  if (
+    rootDocument &&
+    typeof rootDocument.querySelector === 'function' &&
+    rootDocument.querySelector(GLOBAL_SEARCH_BLOCKING_OWNER_SELECTOR)
+  ) {
+    return false;
+  }
+
+  return true;
+}

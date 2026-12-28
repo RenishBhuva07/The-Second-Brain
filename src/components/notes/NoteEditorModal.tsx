@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback, Component, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
   X,
@@ -18,7 +18,9 @@ import {
   Table,
   Cpu,
   ChevronDown,
+  ChevronUp,
   Link2,
+  Link2Off,
   Pencil,
   PanelTop,
   Undo2,
@@ -26,11 +28,31 @@ import {
   GitCompareArrows,
   ExternalLink,
   MessagesSquare,
+  Heading2,
+  Heading3,
+  Bold,
+  Code,
+  List,
+  GripVertical,
 } from 'lucide-react';
 import { useCategories } from '@/context/CategoryContext';
 import { inferReferenceResourceType } from '@/lib/neuralReferences';
 import { useNotes } from '@/context/NotesContext';
 import { useNeuralDiff } from '@/hooks/useNeuralDiff';
+import { useNeuralFind } from '@/hooks/useNeuralFind';
+import { useScrollSync } from '@/hooks/useScrollSync';
+import {
+  clampSplitRatio,
+  computeCaretLineColumn,
+  DEFAULT_SPLIT_RATIO,
+  isInteractivePreviewTarget,
+  resolveJumpToSourceTarget,
+  stepSplitRatio,
+  type JumpToSourceTarget,
+} from '@/lib/neuralFind';
+import { NeuralFindBar } from '@/components/notes/NeuralFindBar';
+import { PreviewScrollNav } from '@/components/notes/PreviewScrollNav';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { logDiagnostic } from '@/lib/diagnosticLogger';
 import {
   NeuralDiffEditorSurface,
@@ -379,8 +401,22 @@ function NoteEditorModalContent({
     return () => clearTimeout(timer);
   }, [content]);
 
+  const desktopModeIndicatorId = useId();
+  const mobileModeIndicatorId = useId();
+  const shouldReduceMotion = useReducedMotion();
   const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [scrollSyncEnabled, setScrollSyncEnabled] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(true);
+  const [splitRatio, setSplitRatio] = useState(DEFAULT_SPLIT_RATIO);
+  const [isResizingSplit, setIsResizingSplit] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const didDragSplitRef = useRef(false);
+  const lastSplitTouchTapRef = useRef(0);
+  const [caretOffset, setCaretOffset] = useState(0);
+  const pendingJumpRef = useRef<JumpToSourceTarget | null>(null);
   const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
+  const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
+  const referencesPopoverRef = useRef<HTMLDivElement>(null);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [editingLinkIndex, setEditingLinkIndex] = useState<number | null>(null);
@@ -436,6 +472,7 @@ function NoteEditorModalContent({
     setDebouncedContent(nextContent);
     setChallengeDrafts(toInitialChallengeDrafts(noteToEdit));
     setChallengeBaselineResetNonce((n) => n + 1);
+    setScrollSyncEnabled(false);
   }, [
     noteToEdit,
     initialData.noteId,
@@ -451,6 +488,170 @@ function NoteEditorModalContent({
     hasBaseline: isEditMode,
     sessionKey: initialData.noteId,
   });
+
+  const totalLines = useMemo(() => content.split(/\r?\n/).length, [content]);
+  const caretPosition = useMemo(
+    () => computeCaretLineColumn(content, caretOffset),
+    [content, caretOffset]
+  );
+
+  const handleSplitPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (viewMode !== 'split') return;
+      e.preventDefault();
+      const container = splitContainerRef.current;
+      if (!container) return;
+
+      const startX = e.clientX;
+      didDragSplitRef.current = false;
+      setIsResizingSplit(true);
+      const prevUserSelect = document.body.style.userSelect;
+      document.body.style.userSelect = 'none';
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        if (Math.abs(moveEvent.clientX - startX) >= 4) {
+          didDragSplitRef.current = true;
+        }
+        const rect = container.getBoundingClientRect();
+        const availableWidth = Math.max(1, rect.width - 8);
+        const nextRatio = clampSplitRatio((moveEvent.clientX - rect.left) / availableWidth);
+        setSplitRatio(nextRatio);
+      };
+
+      const onPointerUp = (upEvent: PointerEvent) => {
+        setIsResizingSplit(false);
+        document.body.style.userSelect = prevUserSelect;
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+
+        if (upEvent.pointerType === 'touch' && !didDragSplitRef.current) {
+          const now = Date.now();
+          if (now - lastSplitTouchTapRef.current <= 320) {
+            lastSplitTouchTapRef.current = 0;
+            setSplitRatio(DEFAULT_SPLIT_RATIO);
+          } else {
+            lastSplitTouchTapRef.current = now;
+          }
+        }
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [viewMode]
+  );
+
+  const scrollSync = useScrollSync({
+    enabled: scrollSyncEnabled && viewMode === 'split',
+    textareaRef,
+    previewPaneRef,
+    totalLines,
+  });
+
+  const neuralFind = useNeuralFind({
+    sessionKey: initialData.noteId,
+    content,
+    debouncedContent,
+    viewMode,
+    textareaRef,
+    editorPaneRef,
+    previewPaneRef,
+    lockProgrammaticScroll: scrollSync.lockProgrammaticScroll,
+  });
+
+  // Execute deferred Jump to Source when switching out of Live Preview mode
+  useEffect(() => {
+    const pending = pendingJumpRef.current;
+    if (!pending) return;
+    if (viewMode !== 'edit' && viewMode !== 'split') return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    pendingJumpRef.current = null;
+
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      scrollSync.lockProgrammaticScroll(280);
+      ta.focus({ preventScroll: true });
+      try {
+        ta.setSelectionRange(pending.startOffset, pending.endOffset);
+      } catch {
+        // Ignore if selection fails
+      }
+      setCaretOffset(pending.startOffset);
+      const computedStyle = window.getComputedStyle(ta);
+      const lh = parseFloat(computedStyle.lineHeight) || 20;
+      ta.scrollTop = Math.max(0, pending.lineIndex * lh - ta.clientHeight / 3);
+      if (editorPaneRef.current) {
+        const paneRect = editorPaneRef.current.getBoundingClientRect();
+        const taRect = ta.getBoundingClientRect();
+        if (taRect.top < paneRect.top || taRect.bottom > paneRect.bottom) {
+          editorPaneRef.current.scrollTop = Math.max(
+            0,
+            taRect.top - paneRect.top + editorPaneRef.current.scrollTop - 24
+          );
+        }
+      }
+    });
+  }, [viewMode, scrollSync]);
+
+  const handlePreviewDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (isInteractivePreviewTarget(e.target)) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const anchorEl = targetEl?.closest<HTMLElement>('[data-nf-line-start]');
+      if (!anchorEl) return;
+
+      const lineStart = Number(anchorEl.dataset.nfLineStart);
+      if (Number.isNaN(lineStart)) return;
+      const lineEnd = Number(anchorEl.dataset.nfLineEnd ?? lineStart);
+      const selectedText =
+        typeof window !== 'undefined' ? window.getSelection()?.toString() : undefined;
+
+      const target = resolveJumpToSourceTarget(
+        content,
+        lineStart,
+        Number.isNaN(lineEnd) ? lineStart : lineEnd,
+        selectedText
+      );
+
+      scrollSync.lockProgrammaticScroll(300);
+
+      if (viewMode === 'preview') {
+        pendingJumpRef.current = target;
+        const isSmallViewport =
+          typeof window !== 'undefined' && window.innerWidth < 1024;
+        setViewMode(isSmallViewport ? 'edit' : 'split');
+        return;
+      }
+
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus({ preventScroll: true });
+      try {
+        ta.setSelectionRange(target.startOffset, target.endOffset);
+      } catch {
+        // Ignore if selection fails
+      }
+      setCaretOffset(target.startOffset);
+      const computedStyle = window.getComputedStyle(ta);
+      const lh = parseFloat(computedStyle.lineHeight) || 20;
+      ta.scrollTop = Math.max(0, target.lineIndex * lh - ta.clientHeight / 3);
+      if (editorPaneRef.current) {
+        const paneRect = editorPaneRef.current.getBoundingClientRect();
+        const taRect = ta.getBoundingClientRect();
+        if (taRect.top < paneRect.top || taRect.bottom > paneRect.bottom) {
+          editorPaneRef.current.scrollTop = Math.max(
+            0,
+            taRect.top - paneRect.top + editorPaneRef.current.scrollTop - 24
+          );
+        }
+      }
+    },
+    [content, scrollSync, viewMode]
+  );
 
   const previewDiffContext = useMemo(() => {
     if (!neuralDiff.isHighlightingActive) return undefined;
@@ -593,6 +794,7 @@ function NoteEditorModalContent({
       textarea.focus({ preventScroll: true });
     }
     textarea.setSelectionRange(pending.selectionStart, pending.selectionEnd);
+    setCaretOffset(pending.selectionStart);
     textarea.scrollTop = pending.textareaScrollTop;
     if (editorPaneRef.current) {
       editorPaneRef.current.scrollTop = pending.paneScrollTop;
@@ -711,23 +913,49 @@ function NoteEditorModalContent({
     [handleUndo, handleRedo]
   );
 
-  // Escape & fallback Undo/Redo keyboard handler
+  // Escape, Cmd/Ctrl+F Neural Find, & fallback Undo/Redo keyboard handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const hasSubModalOpen =
+        linkModalOpen ||
+        tabsModalOpen ||
+        interviewModalOpen ||
+        showDiscardDialog ||
+        pendingRemoveTabsGroupIndex !== null;
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'f'
+      ) {
+        if (hasSubModalOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        neuralFind.focusSearchInput();
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (linkModalOpen || tabsModalOpen || interviewModalOpen) return;
         e.preventDefault();
-        if (pendingRemoveTabsGroupIndex !== null) {
+        if (showSnippetsMenu) {
+          setShowSnippetsMenu(false);
+        } else if (referencesPopoverOpen) {
+          setReferencesPopoverOpen(false);
+        } else if (pendingRemoveTabsGroupIndex !== null) {
           setPendingRemoveTabsGroupIndex(null);
         } else if (showDiscardDialog) {
           setShowDiscardDialog(false);
+        } else if (neuralFind.query.length > 0) {
+          neuralFind.clearSearch(true);
         } else {
           handleSafeClose();
         }
         return;
       }
 
-      if (linkModalOpen || tabsModalOpen || interviewModalOpen || showDiscardDialog || pendingRemoveTabsGroupIndex !== null) {
+      if (hasSubModalOpen) {
         return;
       }
 
@@ -749,12 +977,15 @@ function NoteEditorModalContent({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     showDiscardDialog,
+    showSnippetsMenu,
+    referencesPopoverOpen,
     linkModalOpen,
     tabsModalOpen,
     interviewModalOpen,
     pendingRemoveTabsGroupIndex,
     handleSafeClose,
     handleUndoRedoShortcut,
+    neuralFind,
   ]);
 
   const parsedNoteLinks = useMemo(() => extractNoteLinksFromMarkdown(content), [content]);
@@ -963,9 +1194,6 @@ function NoteEditorModalContent({
     return items;
   }, [challengeDrafts]);
 
-  const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
-  const referencesPopoverRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     if (!referencesPopoverOpen) return;
     const handleOutside = (e: MouseEvent) => {
@@ -1023,12 +1251,14 @@ function NoteEditorModalContent({
     // Validation
     const cleanTitle = title.trim();
     if (!cleanTitle) {
+      setDetailsExpanded(true);
       setErrorMessage('Please provide a note title.');
       return;
     }
 
     const cleanSlug = (slug.trim() || generateSlug(cleanTitle)).toLowerCase();
     if (!cleanSlug) {
+      setDetailsExpanded(true);
       setErrorMessage('Please provide a valid slug.');
       return;
     }
@@ -1038,6 +1268,7 @@ function NoteEditorModalContent({
       (n) => n.meta.slug === cleanSlug && n.id !== noteToEdit?.id
     );
     if (collision) {
+      setDetailsExpanded(true);
       setErrorMessage(
         `The slug "${cleanSlug}" is already in use by note "${collision.meta.title}". Please choose a unique slug.`
       );
@@ -1133,37 +1364,69 @@ function NoteEditorModalContent({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}
-      className="fixed inset-0 z-[70] flex flex-col bg-surface overflow-hidden"
+      className="fixed inset-0 z-[70] flex flex-col bg-canvas overflow-hidden"
       aria-modal="true"
       role="dialog"
+      data-neural-find-owner="true"
     >
-      {/* Top Header Bar */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4 sm:px-6 bg-surface">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+      {/* Signature Theme-Colored Command Bar */}
+      <div className="flex min-h-14 shrink-0 flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-bg))] text-[rgb(var(--editor-command-fg))] px-4 sm:px-6 py-2 sm:py-0 shadow-sm">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-control))] text-white">
             <FileText className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm sm:text-base font-bold text-ink">
-                {isEditMode ? 'Edit Note' : 'Create New Note'}
-              </h2>
-              {isBuiltin && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                  <Info className="h-3 w-3" />
-                  Built-in (Copy-on-Write)
-                </span>
-              )}
-            </div>
-          </div>
+          <h2 className="shrink-0 text-sm sm:text-base font-bold text-white whitespace-nowrap tracking-tight">
+            {isEditMode ? 'Edit Note' : 'Create New Note'}
+          </h2>
+          <NeuralFindBar
+            inputRef={neuralFind.inputRef}
+            query={neuralFind.query}
+            onQueryChange={neuralFind.setQuery}
+            activeMatchIndex={neuralFind.activeMatchIndex}
+            totalMatches={neuralFind.totalMatches}
+            onPrevious={neuralFind.goToPrevious}
+            onNext={neuralFind.goToNext}
+            onClear={() => neuralFind.clearSearch(true)}
+          />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Scroll Synchronization Toggle (immediately before View Mode Selector) */}
+          {viewMode === 'split' && (
+            <button
+              type="button"
+              onClick={() => setScrollSyncEnabled((prev) => !prev)}
+              aria-pressed={scrollSyncEnabled}
+              aria-label={
+                scrollSyncEnabled
+                  ? 'Disable synchronized scrolling'
+                  : 'Enable synchronized scrolling'
+              }
+              title={
+                scrollSyncEnabled
+                  ? 'Disable synchronized scrolling'
+                  : 'Enable synchronized scrolling'
+              }
+              data-testid="scroll-sync-toggle"
+              className={`hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                scrollSyncEnabled
+                  ? 'editor-glass-pill editor-glass-pill-fg'
+                  : 'editor-glass-track text-white/85 hover:bg-white/[0.14] hover:text-white'
+              }`}
+            >
+              {scrollSyncEnabled ? (
+                <Link2 className="h-3.5 w-3.5" />
+              ) : (
+                <Link2Off className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+
           {/* View Mode Toggle */}
           <div
             role="tablist"
             aria-label="Editor view mode"
-            className="hidden sm:flex items-center rounded-lg border border-line bg-canvas p-0.5 text-xs font-medium"
+            className="editor-glass-track hidden sm:flex items-center rounded-lg p-0.5 text-xs font-medium"
           >
             {([
               { mode: 'edit', label: 'Markdown', Icon: Code2 },
@@ -1184,25 +1447,39 @@ function NoteEditorModalContent({
                   aria-selected={isSelected}
                   data-testid={`editor-tab-${mode}`}
                   onClick={() => setViewMode(mode)}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                  className={`relative flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                     isSelected
-                      ? 'bg-accent text-white shadow-soft'
-                      : 'text-muted hover:text-ink hover:bg-surface/60'
+                      ? 'editor-glass-pill-fg font-semibold'
+                      : 'text-white/85 hover:text-white hover:bg-white/[0.10]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                  {showBadge && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums ${
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-accent/15 text-accent'
-                      }`}
-                    >
-                      {neuralDiff.summary.totalChangeGroups}
-                    </span>
+                  {isSelected && (
+                    <motion.span
+                      layoutId={desktopModeIndicatorId}
+                      aria-hidden="true"
+                      className="editor-glass-pill absolute inset-0 rounded-md"
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 34 }
+                      }
+                    />
                   )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                    {showBadge && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums ${
+                          isSelected
+                            ? 'bg-accent/15 text-accent'
+                            : 'bg-white/20 text-white'
+                        }`}
+                      >
+                        {neuralDiff.summary.totalChangeGroups}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -1212,7 +1489,7 @@ function NoteEditorModalContent({
           <div
             role="tablist"
             aria-label="Mobile editor view mode"
-            className="flex sm:hidden items-center rounded-lg border border-line bg-canvas p-0.5 text-[11px] font-medium"
+            className="editor-glass-track flex sm:hidden items-center rounded-lg p-0.5 text-[11px] font-medium"
           >
             {([
               { mode: 'edit', label: 'Markdown', Icon: Code2 },
@@ -1227,24 +1504,53 @@ function NoteEditorModalContent({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setViewMode(mode)}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                    active ? 'bg-accent text-white shadow-soft' : 'text-muted hover:text-ink'
+                  className={`relative flex items-center gap-1 rounded-md px-2 py-1 transition-colors active:scale-[0.98] ${
+                    active ? 'editor-glass-pill-fg font-semibold' : 'text-white/85 hover:text-white hover:bg-white/[0.10]'
                   }`}
                 >
-                  <Icon className="h-3 w-3" />
-                  <span>{label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId={mobileModeIndicatorId}
+                      aria-hidden="true"
+                      className="editor-glass-pill absolute inset-0 rounded-md"
+                      transition={
+                        shouldReduceMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 34 }
+                      }
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1">
+                    <Icon className="h-3 w-3" />
+                    <span>{label}</span>
+                  </span>
                 </button>
               );
             })}
           </div>
 
+          {/* Compact Close Control with Esc Shortcut Indicator */}
           <button
             type="button"
             onClick={handleSafeClose}
-            className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink transition"
-            aria-label="Close editor"
+            title={
+              neuralFind.query.length > 0
+                ? 'Clear active search or close editor (Esc)'
+                : isDirty
+                  ? 'Close editor (unsaved changes prompt) (Esc)'
+                  : 'Close editor (Esc)'
+            }
+            aria-label="Close editor (Esc)"
+            data-testid="editor-close-button"
+            className="ml-0.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-white/90 transition hover:border-[rgb(var(--editor-command-border))] hover:bg-[rgb(var(--editor-command-control-hover))] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           >
-            <X className="h-5 w-5" />
+            <X className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            <kbd
+              aria-hidden="true"
+              className="hidden md:inline-flex items-center rounded border border-[rgb(var(--editor-command-border))] bg-[rgb(var(--editor-command-control))] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-white/90"
+            >
+              Esc
+            </kbd>
           </button>
         </div>
       </div>
@@ -1271,325 +1577,383 @@ function NoteEditorModalContent({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div
+        ref={splitContainerRef}
+        style={
+          viewMode === 'split'
+            ? ({
+                '--editor-split-left': `calc(${splitRatio * 100}% - 4px)`,
+              } as React.CSSProperties)
+            : undefined
+        }
+        className="relative flex-1 flex overflow-hidden"
+      >
         {/* Editor Left Pane */}
         {(viewMode === 'edit' || viewMode === 'split') && (
           <div
             ref={editorPaneRef}
-            className={`flex flex-col h-full overflow-y-auto border-r border-line bg-surface ${
-              viewMode === 'split' ? 'w-full lg:w-1/2' : 'w-full'
+            className={`flex flex-col h-full overflow-y-auto bg-surface pb-24 ${
+              viewMode === 'split'
+                ? 'w-full lg:w-[var(--editor-split-left)] border-r border-line lg:border-r-0'
+                : 'w-full'
             }`}
           >
             {/* Informative notice for built-in notes (causes zero layout shifts to header or preview) */}
             {isBuiltin && (
-              <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-5 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0">
+              <div className="bg-amber-500/10 border-b border-amber-500/20 px-5 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2 shrink-0">
                 <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
-                  <strong>Copy-on-Write:</strong> Editing this built-in note saves your customized version in local storage without altering the original MDX file.
+                  <strong>Built-in (Copy-on-Write):</strong> Editing this built-in note creates a customized Copy-on-Write override without altering the original MDX file.
                 </span>
               </div>
             )}
 
-            {/* Note Metadata Fields */}
-            <div className="p-4 sm:p-5 border-b border-line space-y-3.5 bg-canvas/30">
-              <div className="grid gap-3 sm:grid-cols-2">
-                {/* Title */}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Title *
-                  </label>
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => handleTitleChange(e.target.value)}
-                    placeholder="e.g. JavaScript Prototypal Inheritance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none transition focus:border-accent"
-                    required
-                  />
-                </div>
+            {/* Collapsible Note Details */}
+            <div className="border-b border-line bg-[rgb(var(--editor-meta-bg))] shrink-0">
+              <button
+                type="button"
+                onClick={() => setDetailsExpanded((prev) => !prev)}
+                aria-expanded={detailsExpanded}
+                data-testid="note-details-toggle"
+                className="flex w-full items-center justify-between px-5 py-2.5 text-left transition hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+              >
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Note Details
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted">
+                  {!detailsExpanded && title.trim() && (
+                    <span className="max-w-[14rem] truncate text-ink/80 normal-case">
+                      {title.trim()}
+                    </span>
+                  )}
+                  {detailsExpanded ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
 
-                {/* Slug */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    URL Slug *
-                  </label>
-                  <input
-                    type="text"
-                    value={slug}
-                    onChange={(e) => {
-                      setSlug(e.target.value);
-                      setSlugManuallyEdited(true);
-                    }}
-                    placeholder="e.g. javascript-prototypal-inheritance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-mono text-ink outline-none transition focus:border-accent"
-                    required
-                  />
-                </div>
+              {detailsExpanded && (
+                <div className="px-5 pb-5 pt-1 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {/* Title */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Title *
+                      </label>
+                      <input
+                        type="text"
+                        value={title}
+                        onChange={(e) => handleTitleChange(e.target.value)}
+                        placeholder="e.g. JavaScript Prototypal Inheritance"
+                        className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                        required
+                      />
+                    </div>
 
-                {/* Category */}
-                <div className="relative" ref={referencesPopoverRef}>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
-                      Category *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setReferencesPopoverOpen((prev) => !prev)}
-                      title={`View Neural References for ${activeCategoryObj?.title ?? category}`}
-                      aria-label={`Category Neural References (${activeCategoryObj?.references.length ?? 0})`}
-                      aria-expanded={referencesPopoverOpen}
-                      className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
-                    >
-                      <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
-                      <span>Refs</span>
-                      {(activeCategoryObj?.references.length ?? 0) > 0 && (
-                        <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent">
-                          {activeCategoryObj?.references.length}
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                  <CategoryDropdown
-                    value={category}
-                    onChange={handleCategoryChange}
-                    categories={activeCategories}
-                    includeAll={false}
-                    variant="field"
-                    ariaLabel="Category"
-                  />
+                    {/* Slug */}
+                    <div>
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        URL Slug *
+                      </label>
+                      <input
+                        type="text"
+                        value={slug}
+                        onChange={(e) => {
+                          setSlug(e.target.value);
+                          setSlugManuallyEdited(true);
+                        }}
+                        placeholder="e.g. javascript-prototypal-inheritance"
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs font-mono text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                        required
+                      />
+                    </div>
 
-                  {referencesPopoverOpen && (
-                    <div
-                      role="region"
-                      aria-label={`Neural References for ${activeCategoryObj?.title ?? category}`}
-                      className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2.5 shadow-lift"
-                    >
-                      <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        {activeCategoryObj?.title ?? category} References
-                      </p>
-                      {(activeCategoryObj?.references.length ?? 0) === 0 ? (
-                        <p className="px-1 py-2 text-xs text-muted">
-                          No Neural References saved for this category yet.
-                        </p>
-                      ) : (
-                        <div className="max-h-52 space-y-1 overflow-y-auto">
-                          {activeCategoryObj!.references.map((ref) => {
-                            const { icon: RefIcon } = inferReferenceResourceType(ref.url);
-                            return (
-                              <a
-                                key={ref.id}
-                                href={ref.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-                                  <span className="truncate font-medium">{ref.title}</span>
-                                </span>
-                                <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
-                              </a>
-                            );
-                          })}
+                    {/* Category */}
+                    <div className="relative" ref={referencesPopoverRef}>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
+                          Category *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setReferencesPopoverOpen((prev) => !prev)}
+                          title={`View Neural References for ${activeCategoryObj?.title ?? category}`}
+                          aria-label={`Category Neural References (${activeCategoryObj?.references.length ?? 0})`}
+                          aria-expanded={referencesPopoverOpen}
+                          className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted transition hover:border-accent/40 hover:text-accent"
+                        >
+                          <Link2 className="h-3 w-3 text-accent" aria-hidden="true" />
+                          <span>Refs</span>
+                          {(activeCategoryObj?.references.length ?? 0) > 0 && (
+                            <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent">
+                              {activeCategoryObj?.references.length}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      <CategoryDropdown
+                        value={category}
+                        onChange={handleCategoryChange}
+                        categories={activeCategories}
+                        includeAll={false}
+                        variant="field"
+                        ariaLabel="Category"
+                      />
+
+                      {referencesPopoverOpen && (
+                        <div
+                          role="region"
+                          aria-label={`Neural References for ${activeCategoryObj?.title ?? category}`}
+                          className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2.5 shadow-lift"
+                        >
+                          <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                            {activeCategoryObj?.title ?? category} References
+                          </p>
+                          {(activeCategoryObj?.references.length ?? 0) === 0 ? (
+                            <p className="px-1 py-2 text-xs text-muted">
+                              No Neural References saved for this category yet.
+                            </p>
+                          ) : (
+                            <div className="max-h-52 space-y-1 overflow-y-auto">
+                              {activeCategoryObj!.references.map((ref) => {
+                                const { icon: RefIcon } = inferReferenceResourceType(ref.url);
+                                return (
+                                  <a
+                                    key={ref.id}
+                                    href={ref.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs text-ink transition hover:bg-surface-2 hover:text-accent"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <RefIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                                      <span className="truncate font-medium">{ref.title}</span>
+                                    </span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+                                  </a>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
+
+                    {/* Subcategory */}
+                    <div>
+                      <SubcategoryCombobox
+                        categoryTitle={activeCategoryObj?.title ?? category}
+                        value={subcategory}
+                        onChange={setSubcategory}
+                        suggestions={subcategorySuggestions}
+                        notice={subcategoryNotice}
+                        onDismissNotice={() => setSubcategoryNotice(null)}
+                      />
+                    </div>
+
+                    {/* Tags */}
+                    <div>
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Tags (comma separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={tagsInput}
+                        onChange={(e) => setTagsInput(e.target.value)}
+                        placeholder="e.g. React, Hooks, Performance"
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                      />
+                    </div>
+
+                    {/* Description */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                        Summary Description
+                      </label>
+                      <input
+                        type="text"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Brief overview explaining what this concept covers..."
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none transition hover:border-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/15"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Organized Formatting Toolbar */}
+            <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-[rgb(var(--editor-toolbar-bg))]/95 backdrop-blur-sm px-4 sm:px-5 py-2 text-xs">
+              {/* Group A: Content Insertion */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnippetsMenu(!showSnippetsMenu)}
+                    className="flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:border-accent/50 transition"
+                  >
+                    <Sparkles className="h-3 w-3 text-accent" />
+                    Components
+                    <ChevronDown className="h-3 w-3 ml-0.5 text-muted" />
+                  </button>
+
+                  {showSnippetsMenu && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-10"
+                        onClick={() => setShowSnippetsMenu(false)}
+                      />
+                      <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
+                        <button
+                          type="button"
+                          onClick={openInsertNoteLink}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <Link2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>Note Link (Neural Link)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openInsertNeuralTabs}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <PanelTop className="h-3.5 w-3.5 shrink-0" />
+                          <span>Neural Tabs</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openInsertNeuralInterview}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
+                        >
+                          <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
+                          <span>Neural Interview</span>
+                        </button>
+                        <div className="my-1 border-t border-line" />
+                        {SNIPPET_TEMPLATES.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => handleInsertSnippet(item.snippet)}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-2 transition"
+                            >
+                              <Icon className="h-3.5 w-3.5 text-accent shrink-0" />
+                              <span>{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
 
-                {/* Subcategory */}
-                <div>
-                  <SubcategoryCombobox
-                    categoryTitle={activeCategoryObj?.title ?? category}
-                    value={subcategory}
-                    onChange={setSubcategory}
-                    suggestions={subcategorySuggestions}
-                    notice={subcategoryNotice}
-                    onDismissNotice={() => setSubcategoryNotice(null)}
-                  />
-                </div>
-
-                {/* Tags */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Tags (comma separated)
-                  </label>
-                  <input
-                    type="text"
-                    value={tagsInput}
-                    onChange={(e) => setTagsInput(e.target.value)}
-                    placeholder="e.g. React, Hooks, Performance"
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
-                  />
-                </div>
-
-                {/* Description */}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                    Summary Description
-                  </label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Brief overview explaining what this concept covers..."
-                    className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none transition focus:border-accent"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Snippet Toolbar */}
-            <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-line bg-surface-2/40 text-xs">
-              <span className="font-semibold text-muted mr-1">Insert Component:</span>
-              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setShowSnippetsMenu(!showSnippetsMenu)}
-                  className="flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent/50 transition"
+                  onClick={openInsertNoteLink}
+                  className="flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                  title="Connect another note at cursor position"
                 >
-                  <Sparkles className="h-3 w-3 text-accent" />
-                  Components
-                  <ChevronDown className="h-3 w-3 ml-0.5 text-muted" />
+                  <Link2 className="h-3 w-3" />
+                  Note Link
                 </button>
-
-                {showSnippetsMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowSnippetsMenu(false)}
-                    />
-                    <div className="absolute left-0 top-full mt-1 z-20 w-56 rounded-xl border border-line bg-surface p-1 shadow-lift">
-                      <button
-                        type="button"
-                        onClick={openInsertNoteLink}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <Link2 className="h-3.5 w-3.5 shrink-0" />
-                        <span>Note Link (Neural Link)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openInsertNeuralTabs}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <PanelTop className="h-3.5 w-3.5 shrink-0" />
-                        <span>Neural Tabs</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openInsertNeuralInterview}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent hover:bg-accent/10 transition"
-                      >
-                        <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
-                        <span>Neural Interview</span>
-                      </button>
-                      <div className="my-1 border-t border-line" />
-                      {SNIPPET_TEMPLATES.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.label}
-                            type="button"
-                            onClick={() => handleInsertSnippet(item.snippet)}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-2 transition"
-                          >
-                            <Icon className="h-3.5 w-3.5 text-accent shrink-0" />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={openInsertNeuralInterview}
+                  className="flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 text-xs font-medium text-accent hover:bg-accent/15 transition"
+                  title="Insert Neural Interview questions at cursor position"
+                >
+                  <MessagesSquare className="h-3 w-3" />
+                  Neural Interview
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={openInsertNoteLink}
-                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
-                title="Connect another note at cursor position"
-              >
-                <Link2 className="h-3 w-3" />
-                Note Link
-              </button>
-              <button
-                type="button"
-                onClick={openInsertNeuralInterview}
-                className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15 transition"
-                title="Insert Neural Interview questions at cursor position"
-              >
-                <MessagesSquare className="h-3 w-3" />
-                Neural Interview
-              </button>
+              <div className="hidden sm:block h-4 w-px bg-line" aria-hidden="true" />
 
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('h2')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                H2
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('h3')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                H3
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('bold')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                Bold
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('code')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                Code
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleFormatAction('list')}
-                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-mono text-muted hover:text-ink transition"
-              >
-                List
-              </button>
+              {/* Group B: Formatting (icon-only with tooltips & accessible labels) */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('h2')}
+                  title="Heading 2 (##)"
+                  aria-label="Heading 2"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Heading2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('h3')}
+                  title="Heading 3 (###)"
+                  aria-label="Heading 3"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Heading3 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('bold')}
+                  title="Bold (**text**)"
+                  aria-label="Bold"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('code')}
+                  title="Inline Code (`code`)"
+                  aria-label="Inline Code"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <Code className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleFormatAction('list')}
+                  title="Bulleted List (- item)"
+                  aria-label="Bulleted List"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition"
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-              <div className="h-4 w-px bg-line mx-0.5" aria-hidden="true" />
+              <div className="h-4 w-px bg-line" aria-hidden="true" />
 
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleUndo}
-                disabled={!canUndo}
-                title="Undo (Cmd/Ctrl+Z)"
-                aria-label="Undo"
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Undo2 className="h-3 w-3" />
-                Undo
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleRedo}
-                disabled={!canRedo}
-                title="Redo (Cmd/Ctrl+Shift+Z)"
-                aria-label="Redo"
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Redo2 className="h-3 w-3" />
-                Redo
-              </button>
+              {/* Group C: History (icon-only with tooltips & accessible labels) */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Undo (Cmd/Ctrl+Z)"
+                  aria-label="Undo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  title="Redo (Cmd/Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted hover:border-accent/40 hover:text-ink transition disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Neural Links Quick Manager (shown only when note contains NoteLink blocks) */}
@@ -1732,9 +2096,17 @@ function NoteEditorModalContent({
 
             {/* Markdown Content Textarea with Non-Destructive Neural Diff Overlay */}
             <div className="flex-1 p-4 sm:p-5 flex flex-col min-h-[360px]">
-              <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-2">
-                Markdown & Component Body
-              </label>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider">
+                  Markdown & Component Body
+                </label>
+                <span
+                  data-testid="editor-caret-position"
+                  className="font-mono text-[11px] text-muted tabular-nums"
+                >
+                  Ln {caretPosition.line}, Col {caretPosition.column}
+                </span>
+              </div>
               <NeuralDiffEditorSurface
                 textareaRef={textareaRef}
                 value={content}
@@ -1748,12 +2120,19 @@ function NoteEditorModalContent({
                   );
                 }}
                 onKeyDown={handleTextareaKeyDown}
+                onScroll={scrollSync.handleMarkdownScroll}
+                onSelectionChange={setCaretOffset}
                 diff={neuralDiff.diff}
                 highlightEnabled={neuralDiff.highlightEnabled}
                 activeChangeGroupId={
                   neuralDiff.changeGroups[neuralDiff.activeChangeIndex]?.id ?? null
                 }
                 scrollToLineRequest={scrollToLineRequest}
+                searchMatches={neuralFind.matches}
+                activeSearchMatchIndex={
+                  neuralFind.totalMatches > 0 ? neuralFind.activeMatchIndex : null
+                }
+                scrollToSearchMatchRequest={neuralFind.scrollToSearchMatchRequest}
                 placeholder="Write your note content here..."
                 ariaLabel="Markdown and Component Body"
                 minHeightClass="min-h-[300px]"
@@ -1776,14 +2155,61 @@ function NoteEditorModalContent({
           </div>
         )}
 
+        {/* Draggable Split Resize Divider */}
+        {viewMode === 'split' && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and preview panels"
+            aria-valuenow={Math.round(splitRatio * 100)}
+            aria-valuemin={30}
+            aria-valuemax={70}
+            tabIndex={0}
+            title="Drag to resize · Double-click to reset"
+            data-testid="split-resize-handle"
+            onPointerDown={handleSplitPointerDown}
+            onDoubleClick={() => {
+              if (!didDragSplitRef.current) {
+                setSplitRatio(DEFAULT_SPLIT_RATIO);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setSplitRatio((prev) => stepSplitRatio(prev, -0.04));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setSplitRatio((prev) => stepSplitRatio(prev, 0.04));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setSplitRatio(DEFAULT_SPLIT_RATIO);
+              }
+            }}
+            className={`hidden lg:flex w-2 shrink-0 cursor-col-resize items-center justify-center border-x border-line/70 bg-surface-2/50 transition hover:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              isResizingSplit ? 'bg-accent/20' : ''
+            }`}
+          >
+            <span className="flex h-8 w-4 items-center justify-center rounded-md border border-line bg-surface shadow-sm">
+              <GripVertical className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            </span>
+          </div>
+        )}
+
         {/* Preview Right Pane */}
         {(viewMode === 'preview' || viewMode === 'split') && (
           <div
-            ref={previewPaneRef}
-            className={`h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 ${
-              viewMode === 'split' ? 'hidden lg:block w-1/2' : 'w-full'
+            className={`relative h-full ${
+              viewMode === 'split'
+                ? 'hidden lg:block lg:flex-1 lg:min-w-0'
+                : 'w-full'
             }`}
           >
+            <div
+              ref={previewPaneRef}
+              onScroll={scrollSync.handlePreviewScroll}
+              onDoubleClick={handlePreviewDoubleClick}
+              className="h-full overflow-y-auto bg-canvas/40 px-4 sm:px-8 pb-24"
+            >
             <div className="py-4 sm:py-8">
               {viewMode === 'preview' && neuralDiff.hasBaseline && (
               <div className="mx-auto max-w-2xl mb-4 overflow-hidden rounded-xl border border-line shadow-soft">
@@ -1846,17 +2272,35 @@ function NoteEditorModalContent({
 
               {/* Rendered Live Note Body with Error Boundary */}
               <PreviewErrorBoundary>
-                <NoteBody note={previewNote} isPreview previewDiff={previewDiffContext} />
+                <NoteBody
+                  note={previewNote}
+                  isPreview
+                  previewDiff={previewDiffContext}
+                  enableSourceAnchors
+                />
                 <NeuralChallengesSection challenges={previewChallenges} />
               </PreviewErrorBoundary>
             </div>
+            </div>
+            </div>
+
+            {/* Preview Top/Bottom Viewport Navigation */}
+            <div className="pointer-events-none absolute bottom-20 right-4 sm:right-6 z-20">
+              <PreviewScrollNav
+                previewPaneRef={previewPaneRef}
+                textareaRef={textareaRef}
+                scrollSyncEnabled={scrollSyncEnabled}
+                isSplitMode={viewMode === 'split'}
+                lockProgrammaticScroll={scrollSync.lockProgrammaticScroll}
+                contentKey={debouncedContent}
+              />
             </div>
           </div>
         )}
 
         {/* Dedicated Changes Comparison Tab */}
         {viewMode === 'changes' && (
-          <div className="flex-1 min-h-0 p-3 sm:p-5 bg-canvas/40">
+          <div className="flex-1 min-h-0 p-3 sm:p-5 pb-24 bg-canvas/40">
             <NeuralDiffView
               diff={neuralDiff.diff}
               activeChangeIndex={neuralDiff.activeChangeIndex}
@@ -1871,42 +2315,66 @@ function NoteEditorModalContent({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-t border-line px-4 sm:px-6 bg-surface">
-        <div className="flex items-center gap-2 text-xs text-muted">
-          {isDirty ? (
-            <span className="inline-flex items-center gap-1 text-amber-500">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-4 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {/* Bottom-Left: Floating Save Status Pill */}
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="editor-save-status"
+          className="pointer-events-auto"
+        >
+          {isSubmitting ? (
+            <span className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-surface/95 px-3 py-1.5 text-xs font-medium text-accent shadow-lift backdrop-blur-md">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+              Saving changes...
+            </span>
+          ) : errorMessage ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/35 bg-surface/95 px-3 py-1.5 text-xs font-medium text-danger shadow-lift backdrop-blur-md">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              Save failed
+            </span>
+          ) : isDirty ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-surface/95 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 shadow-lift backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
               Unsaved changes
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-muted">
-              <Check className="h-3.5 w-3.5 text-success" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-surface/95 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 shadow-lift backdrop-blur-md">
+              <Check className="h-3.5 w-3.5 shrink-0" />
               All changes saved
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
+        {/* Bottom-Right: Premium Cancel & Save Changes Actions */}
+        <div className="pointer-events-auto flex items-center gap-2.5">
+          <NeuralActionButton
+            variant="neutral"
+            presentation="full"
             onClick={handleSafeClose}
-            className="rounded-xl border border-line px-4 py-2 text-xs font-semibold text-muted hover:bg-surface-2 hover:text-ink transition"
+            data-testid="editor-cancel-button"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <span>Cancel</span>
+              <kbd
+                aria-hidden="true"
+                className="inline-flex items-center rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-muted"
+              >
+                Esc
+              </kbd>
+            </span>
+          </NeuralActionButton>
+
+          <NeuralActionButton
+            variant="primary"
+            presentation="full"
+            loading={isSubmitting}
+            icon={<Check className="h-4 w-4" aria-hidden="true" />}
             onClick={() => handleSubmit()}
-            disabled={isSubmitting}
-            className="flex items-center gap-2 rounded-xl bg-accent px-5 py-2 text-xs font-semibold text-white shadow-soft hover:opacity-90 transition disabled:opacity-50"
+            data-testid="editor-save-button"
           >
-            {isSubmitting ? (
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-            ) : (
-              <Check className="h-4 w-4" />
-            )}
             {isEditMode ? 'Save Changes' : 'Create Note'}
-          </button>
+          </NeuralActionButton>
         </div>
       </div>
 
