@@ -392,6 +392,8 @@ function NoteEditorModalContent({
   const [scrollSyncEnabled, setScrollSyncEnabled] = useState(false);
   const pendingJumpRef = useRef<JumpToSourceTarget | null>(null);
   const [showSnippetsMenu, setShowSnippetsMenu] = useState(false);
+  const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
+  const referencesPopoverRef = useRef<HTMLDivElement>(null);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [editingLinkIndex, setEditingLinkIndex] = useState<number | null>(null);
@@ -833,23 +835,49 @@ function NoteEditorModalContent({
     [handleUndo, handleRedo]
   );
 
-  // Escape & fallback Undo/Redo keyboard handler
+  // Escape, Cmd/Ctrl+F Neural Find, & fallback Undo/Redo keyboard handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const hasSubModalOpen =
+        linkModalOpen ||
+        tabsModalOpen ||
+        interviewModalOpen ||
+        showDiscardDialog ||
+        pendingRemoveTabsGroupIndex !== null;
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'f'
+      ) {
+        if (hasSubModalOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        neuralFind.focusSearchInput();
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (linkModalOpen || tabsModalOpen || interviewModalOpen) return;
         e.preventDefault();
-        if (pendingRemoveTabsGroupIndex !== null) {
+        if (showSnippetsMenu) {
+          setShowSnippetsMenu(false);
+        } else if (referencesPopoverOpen) {
+          setReferencesPopoverOpen(false);
+        } else if (pendingRemoveTabsGroupIndex !== null) {
           setPendingRemoveTabsGroupIndex(null);
         } else if (showDiscardDialog) {
           setShowDiscardDialog(false);
+        } else if (neuralFind.query.length > 0) {
+          neuralFind.clearSearch(true);
         } else {
           handleSafeClose();
         }
         return;
       }
 
-      if (linkModalOpen || tabsModalOpen || interviewModalOpen || showDiscardDialog || pendingRemoveTabsGroupIndex !== null) {
+      if (hasSubModalOpen) {
         return;
       }
 
@@ -871,12 +899,15 @@ function NoteEditorModalContent({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     showDiscardDialog,
+    showSnippetsMenu,
+    referencesPopoverOpen,
     linkModalOpen,
     tabsModalOpen,
     interviewModalOpen,
     pendingRemoveTabsGroupIndex,
     handleSafeClose,
     handleUndoRedoShortcut,
+    neuralFind,
   ]);
 
   const parsedNoteLinks = useMemo(() => extractNoteLinksFromMarkdown(content), [content]);
@@ -1085,9 +1116,6 @@ function NoteEditorModalContent({
     return items;
   }, [challengeDrafts]);
 
-  const [referencesPopoverOpen, setReferencesPopoverOpen] = useState(false);
-  const referencesPopoverRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     if (!referencesPopoverOpen) return;
     const handleOutside = (e: MouseEvent) => {
@@ -1258,6 +1286,7 @@ function NoteEditorModalContent({
       className="fixed inset-0 z-[70] flex flex-col bg-surface overflow-hidden"
       aria-modal="true"
       role="dialog"
+      data-neural-find-owner="true"
     >
       {/* Top Header Bar */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4 sm:px-6 bg-surface">

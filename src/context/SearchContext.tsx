@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SearchDialog } from '@/components/search/SearchDialog';
+import { shouldHandleGlobalSearchShortcut } from '@/lib/keyboardShortcuts';
 
 interface SearchContextValue {
   isOpen: boolean;
@@ -13,10 +14,9 @@ export function SearchProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault();
-        setOpen((previous) => !previous);
-      }
+      if (!shouldHandleGlobalSearchShortcut(event)) return;
+      event.preventDefault();
+      setOpen((previous) => !previous);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
