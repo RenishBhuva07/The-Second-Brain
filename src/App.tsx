@@ -10,6 +10,7 @@ import { RoadmapProvider } from "@/context/RoadmapContext";
 import { FavoritesProvider } from "@/context/FavoritesContext";
 import { RevisionProvider } from "@/context/RevisionContext";
 import { SearchProvider } from "@/context/SearchContext";
+import { NeuralCelebrationProvider } from "@/components/celebrations/NeuralCelebrationProvider";
 import { ProtectedRoute } from "@/components/layout/ProtectedRoute";
 import { WorkspaceBootstrapper } from "@/components/layout/WorkspaceBootstrapper";
 import { AuthGateScreen } from "@/components/auth/AuthGateScreen";
@@ -250,9 +251,11 @@ export default function App() {
               <FavoritesProvider>
                 <RevisionProvider>
                 <BrowserRouter>
-                  <SearchProvider>
-                    <TransitionRoutes />
-                  </SearchProvider>
+                  <NeuralCelebrationProvider>
+                    <SearchProvider>
+                      <TransitionRoutes />
+                    </SearchProvider>
+                  </NeuralCelebrationProvider>
                 </BrowserRouter>
               </RevisionProvider>
             </FavoritesProvider>

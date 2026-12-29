@@ -82,6 +82,7 @@ export function NoteHero({
 
       <div className="mt-4">
         <NoteMetadata
+          topicSlug={topicSlug}
           readingTime={readingTime}
           updatedAt={updatedAt}
           revisionCount={revisionCount}

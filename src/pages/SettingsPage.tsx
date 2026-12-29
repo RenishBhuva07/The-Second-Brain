@@ -32,6 +32,9 @@ import {
   type ThemeMode,
 } from '@/context/SettingsContext';
 import { useNotes } from '@/context/NotesContext';
+import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
+import { NoteRevisionActions } from '@/components/notes/hero/NoteRevisionActions';
+import { useNeuralCelebration } from '@/hooks/useNeuralCelebration';
 
 const BACKUP_STORAGE_KEYS = [
   'second-brain.settings',
@@ -67,6 +70,8 @@ export function SettingsPage() {
     restoreNote,
   } = useNotes();
   const { settings, updateSettings } = useSettings();
+  const { triggerNeuralIgnition } = useNeuralCelebration();
+  const [previewLearned, setPreviewLearned] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -468,6 +473,45 @@ export function SettingsPage() {
         <SettingGroup label="Security & Access">
           <SecuritySettingsSection />
         </SettingGroup>
+
+        {import.meta.env.DEV && (
+          <SettingGroup label="Developer Preview">
+            <SettingCard
+              title="Neural Ignition Full Sequence Preview"
+              description="Development-only preview of Mark as Learned → Neural Ignition → Learned → Sequential Revision Controls. Does not modify notes, Supabase, or learning activity."
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <NoteRevisionActions
+                  topicSlug="__dev-preview-neural-ignition__"
+                  topicTitle="The JavaScript Event Loop"
+                  isLearned={previewLearned}
+                  isLearningHydrated
+                  onMarkLearned={async () => {
+                    setPreviewLearned(true);
+                    triggerNeuralIgnition({
+                      operationId: `preview-${Date.now()}`,
+                      slug: '__dev-preview-neural-ignition__',
+                      noteTitle: 'The JavaScript Event Loop',
+                      isPreview: true,
+                    });
+                  }}
+                  onRevise={async () => undefined}
+                  onOpenHistory={() => {}}
+                />
+                {previewLearned && (
+                  <NeuralActionButton
+                    variant="neutral"
+                    presentation="full"
+                    onClick={() => setPreviewLearned(false)}
+                    icon={<RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                  >
+                    Reset Preview
+                  </NeuralActionButton>
+                )}
+              </div>
+            </SettingCard>
+          </SettingGroup>
+        )}
       </div>
       </div>
     </>

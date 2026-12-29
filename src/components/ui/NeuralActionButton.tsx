@@ -248,7 +248,7 @@ export const NeuralActionButton = forwardRef<HTMLButtonElement, NeuralActionButt
       : [
           'cursor-pointer',
           'hover:-translate-y-[1px]',
-          'active:translate-y-[1.5px]',
+          variant === 'learn' ? 'active:translate-y-[1.5px] active:scale-[0.97]' : 'active:translate-y-[1.5px]',
           styleConfig.hover,
           styleConfig.active,
         ].join(' ');

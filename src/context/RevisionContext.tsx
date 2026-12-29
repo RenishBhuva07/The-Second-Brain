@@ -63,7 +63,7 @@ export interface RevisionContextValue {
   isLearningHydrated: boolean;
   isNoteLearned: (noteIdOrSlug: string) => boolean;
   getLearningState: (noteIdOrSlug: string) => NoteLearningState | null;
-  markAsLearned: (input: MarkAsLearnedInput) => Promise<{ state: NoteLearningState; operationId: string }>;
+  markAsLearned: (input: MarkAsLearnedInput) => Promise<{ state: NoteLearningState; operationId: string; transitioned: boolean }>;
   deleteLearningState: (noteId: string) => Promise<boolean>;
   getTopicRevisions: (slug: string) => TopicRevisionInfo;
   markAsRevised: (slug: string, remarks?: string, noteId?: string | null, noteTitle?: string) => Promise<RevisionRecord>;
@@ -175,7 +175,11 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
     async (input: MarkAsLearnedInput) => {
       const existing = learningStatesRef.current[input.noteId];
       if (existing) {
-        return { state: existing, operationId: existing.operationId ?? crypto.randomUUID() };
+        return {
+          state: existing,
+          operationId: existing.operationId ?? crypto.randomUUID(),
+          transitioned: false,
+        };
       }
 
       const now = Date.now();
@@ -214,7 +218,11 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
           };
           setLearningStates(reconciled);
           saveLocalLearningStates(reconciled, userId);
-          return { state: synced, operationId: synced.operationId ?? operationId };
+          return {
+            state: synced,
+            operationId: synced.operationId ?? operationId,
+            transitioned: true,
+          };
         } catch {
           enqueueLifecycleMutation(userId, {
             mutationId: crypto.randomUUID(),
@@ -232,7 +240,7 @@ export function RevisionProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      return { state: optimisticState, operationId };
+      return { state: optimisticState, operationId, transitioned: true };
     },
     [isAuthenticated, userId]
   );
