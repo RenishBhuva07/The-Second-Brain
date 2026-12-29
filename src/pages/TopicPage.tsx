@@ -23,6 +23,7 @@ import { useNotes } from '@/context/NotesContext';
 import { useUserData } from '@/context/UserDataContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useRevision } from '@/context/RevisionContext';
+import { useNeuralCelebration } from '@/hooks/useNeuralCelebration';
 import { RevisionHistoryModal } from '@/components/revision/RevisionHistoryModal';
 import { FloatingEditNoteButton } from '@/components/notes/FloatingEditNoteButton';
 import { getVisibleNeuralChallenges } from '@/lib/neuralChallenges';
@@ -107,6 +108,11 @@ function TopicView({ slug }: { slug: string }) {
     isLearningHydrated,
     markAsLearned,
   } = useRevision();
+  const {
+    beginLearningPresentation,
+    cancelLearningPresentation,
+    triggerNeuralIgnition,
+  } = useNeuralCelebration();
   const [toast, setToast] = useState<{
     message: string;
     variant: 'status' | 'error';
@@ -393,13 +399,34 @@ function TopicView({ slug }: { slug: string }) {
             isLearned={isNoteLearned(topic.id || slug)}
             isLearningHydrated={isLearningHydrated}
             onMarkLearned={async () => {
-              await markAsLearned({
-                noteId: topic.id || slug,
-                slug,
-                noteTitle: topic.meta.title,
-                contentVersion: topic.meta.version ?? null,
-              });
-              setToast({ message: 'Marked as learned', variant: 'status' });
+              const noteKey = topic.id || slug;
+              if (isNoteLearned(noteKey)) return;
+              const guardId = beginLearningPresentation([noteKey, slug]);
+              try {
+                const result = await markAsLearned({
+                  noteId: noteKey,
+                  slug,
+                  noteTitle: topic.meta.title,
+                  contentVersion: topic.meta.version ?? null,
+                });
+                if (result.transitioned) {
+                  const celebrated = triggerNeuralIgnition({
+                    operationId: result.operationId,
+                    noteId: noteKey,
+                    slug,
+                    noteTitle: topic.meta.title,
+                    guardId,
+                  });
+                  if (!celebrated) {
+                    setToast({ message: 'Marked as learned', variant: 'status' });
+                  }
+                } else {
+                  cancelLearningPresentation(guardId);
+                }
+              } catch (err) {
+                cancelLearningPresentation(guardId);
+                throw err;
+              }
             }}
             onOpenRevisionHistory={() => setHistoryModalOpen(true)}
           />

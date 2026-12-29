@@ -351,7 +351,12 @@ test('8. SupabasePersonalNoteRepository: RPC & fallback preserve omitted subcate
         return builder;
       },
       delete: () => builder,
-      maybeSingle: async () => ({ data: filterRows()[0] ?? null, error: null }),
+      maybeSingle: async () => {
+        if (action === 'insert' || action === 'update') {
+          return (builder.single as () => Promise<unknown>)();
+        }
+        return { data: filterRows()[0] ?? null, error: null };
+      },
       single: async () => {
         if (action === 'insert' && payload) {
           tables[tableName].push(payload);

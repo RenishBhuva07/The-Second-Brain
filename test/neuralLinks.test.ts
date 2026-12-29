@@ -228,8 +228,9 @@ function createMockSupabaseClient(builtinNotes: Note[]) {
           const rec = userNotes[uIdx];
           if (params.p_title != null) rec.title = params.p_title;
           if (params.p_slug != null) rec.slug = params.p_slug;
-          if (params.p_raw_markdown !== undefined) rec.raw_markdown = params.p_raw_markdown;
-          if (params.p_plain_text !== undefined) rec.plain_text = params.p_plain_text;
+          if (params.p_raw_markdown !== undefined && params.p_raw_markdown !== null) rec.raw_markdown = params.p_raw_markdown;
+          if (params.p_plain_text !== undefined && params.p_plain_text !== null) rec.plain_text = params.p_plain_text;
+          if (params.p_content_blocks !== undefined && params.p_content_blocks !== null) rec.content_blocks = params.p_content_blocks;
           rec.version = Number(rec.version || 1) + 1;
           rec.updated_at = now;
           return { data: { ...rec }, error: null };
@@ -241,8 +242,9 @@ function createMockSupabaseClient(builtinNotes: Note[]) {
           const rec = overrides[oIdx];
           if (params.p_title != null) rec.title = params.p_title;
           if (params.p_slug != null) rec.slug = params.p_slug;
-          if (params.p_raw_markdown !== undefined) rec.raw_markdown = params.p_raw_markdown;
-          if (params.p_plain_text !== undefined) rec.plain_text = params.p_plain_text;
+          if (params.p_raw_markdown !== undefined && params.p_raw_markdown !== null) rec.raw_markdown = params.p_raw_markdown;
+          if (params.p_plain_text !== undefined && params.p_plain_text !== null) rec.plain_text = params.p_plain_text;
+          if (params.p_content_blocks !== undefined && params.p_content_blocks !== null) rec.content_blocks = params.p_content_blocks;
           rec.version = Number(rec.version || 1) + 1;
           rec.updated_at = now;
           return { data: { ...rec }, error: null };
@@ -264,7 +266,7 @@ function createMockSupabaseClient(builtinNotes: Note[]) {
             featured: can.meta.featured || false,
             order_index: can.meta.order || null,
             related_slugs: can.meta.related || [],
-            content_blocks: [], // intentionally omitted by RPC to match real SQL migration!
+            content_blocks: params.p_content_blocks ?? can.contentBlocks ?? [],
             plain_text: params.p_plain_text ?? can.plainText,
             raw_markdown: params.p_raw_markdown ?? can.content,
             code_examples: 0,
@@ -599,42 +601,35 @@ test('7. NoteUtils (TOC, plainText, codeExamples) remain unaffected by NoteLink 
   assert.ok(!plain.includes('targetNoteId'));
 });
 
-test('8. Consistency & recovery when save_note_with_version succeeds but content_blocks sync fails', async () => {
+test('8. Atomic persistence via save_note_with_version and reconcileContentBlocks recovery on legacy stale blocks', async () => {
   const builtins = createBuiltinNotesFixture();
   const baseClient = createMockSupabaseClient(builtins);
   const canonicalRepo = new BuiltinNoteRepository(builtins);
   const TEST_USER_ID = '11111111-2222-3333-4444-555555555555';
 
-  // Wrap mock client to inject controlled failures on content_blocks .update(...) calls
-  let failMode: 'none' | 'db_error' | 'network_throw' | 'transient_once' = 'none';
-  let updateCallCount = 0;
+  // Wrap mock client to inject controlled RPC failures and verify zero secondary content_blocks updates
+  let failRpc = false;
+  let secondaryBlockUpdates = 0;
 
   const client = {
-    rpc: baseClient.rpc.bind(baseClient),
+    rpc: async (fn: string, params: Record<string, unknown>) => {
+      if (fn === 'save_note_with_version' && failRpc) {
+        return {
+          data: null,
+          error: { code: '57014', message: 'statement timeout during atomic save' },
+        };
+      }
+      return baseClient.rpc(fn, params);
+    },
     _getTables: baseClient._getTables.bind(baseClient),
     from: (table: string) => {
       const q = baseClient.from(table) as unknown as Record<string, (...args: unknown[]) => unknown>;
       const origUpdate = q.update;
       q.update = (record: Record<string, unknown>) => {
-        const res = origUpdate.call(q, record) as Record<string, unknown>;
         if ('content_blocks' in record) {
-          updateCallCount++;
-          if (failMode === 'db_error') {
-            res.single = async () => ({
-              data: null,
-              error: { code: '57014', message: 'statement timeout on content_blocks' },
-            });
-          } else if (failMode === 'network_throw') {
-            res.single = async () => {
-              throw new Error('Network connection lost');
-            };
-          } else if (failMode === 'transient_once' && updateCallCount === 1) {
-            res.single = async () => {
-              throw new Error('Transient fetch failure');
-            };
-          }
+          secondaryBlockUpdates++;
         }
-        return res;
+        return origUpdate.call(q, record);
       };
       return q;
     },
@@ -653,40 +648,35 @@ test('8. Consistency & recovery when save_note_with_version succeeds but content
   const customNote = await repo.createNote({
     title: 'Consistency Test Note',
     category: 'dsa',
-    description: 'Tests RPC + content_blocks consistency.',
+    description: 'Tests atomic RPC persistence.',
     content: '## Initial Section\n\nNo links yet.',
   });
 
-  // A. Transient failure recovers automatically via retry without failing save
-  failMode = 'transient_once';
-  updateCallCount = 0;
-  const recovered = await repo.updateNote(customNote.id, {
+  // A. Atomic update persists raw_markdown and content_blocks in single RPC call (0 secondary updates)
+  const saved = await repo.updateNote(customNote.id, {
     content: `## Linked Section\n\n<NoteLink targetNoteId="${bigOId}" label="Big-O" />`,
   });
-  assert.equal(updateCallCount, 2, 'Should retry transient content_blocks sync failure');
-  assert.ok(recovered.contentBlocks?.some((b) => b.type === 'noteLink' && b.targetNoteId === bigOId));
+  assert.equal(secondaryBlockUpdates, 0);
+  assert.ok(saved.contentBlocks?.some((b) => b.type === 'noteLink' && b.targetNoteId === bigOId));
 
-  // B. Persistent DB error throws (no silent success), and reload reconciles from raw_markdown
-  failMode = 'db_error';
+  // B. Failed RPC leaves DB completely untouched (no partial raw_markdown or version bump)
+  failRpc = true;
   await assert.rejects(
     async () => {
       await repo.updateNote(customNote.id, {
         content: `## Updated Section\n\n<NoteLink targetNoteId="${sortingId}" label="Sorting" />`,
       });
     },
-    /synchronizing structured blocks failed/
+    /Failed to update note/
   );
+  failRpc = false;
 
-  // Confirm DB row still has stale content_blocks (pointing to bigOId), while raw_markdown has sortingId
   const rawRow = client._getTables().user_notes.find((r) => r.id === customNote.id)!;
-  assert.ok(String(rawRow.raw_markdown).includes(sortingId));
-  assert.ok(
-    (rawRow.content_blocks as NoteLinkBlock[]).some((b) => b.targetNoteId === bigOId),
-    'DB content_blocks intentionally stale after simulated failure'
-  );
+  assert.ok(String(rawRow.raw_markdown).includes(bigOId), 'Failed RPC must not overwrite raw_markdown');
+  assert.equal(rawRow.version, 2, 'Failed RPC must not increment version');
 
-  // Simulate reload on fresh repository -> reconcileContentBlocks must derive from raw_markdown
-  failMode = 'none';
+  // C. Legacy DB row with stale content_blocks still reconciles from raw_markdown on read
+  rawRow.raw_markdown = `## Updated Section\n\n<NoteLink targetNoteId="${sortingId}" label="Sorting" />`;
   const reloadedRepo = new SupabasePersonalNoteRepository({
     client,
     canonicalRepo,
@@ -699,35 +689,13 @@ test('8. Consistency & recovery when save_note_with_version succeeds but content
     [sortingId],
     'Reconciled note must reflect raw_markdown Neural Link, not stale content_blocks'
   );
-  const backlinksAfterDbErr = buildBacklinksIndex(reloadedNotes);
-  assert.equal((backlinksAfterDbErr.get(sortingId) ?? []).length, 1);
-  assert.equal((backlinksAfterDbErr.get(bigOId) ?? []).length, 0);
-
-  // C. Network throw when REMOVING all Neural Links -> reload must NOT resurrect stale link
-  failMode = 'network_throw';
-  await assert.rejects(
-    async () => {
-      await reloadedRepo.updateNote(customNote.id, {
-        content: '## Updated Section\n\nLink removed cleanly.',
-      });
-    },
-    /synchronizing structured blocks failed/
-  );
-
-  failMode = 'none';
-  const device2Repo = new SupabasePersonalNoteRepository({
-    client,
-    canonicalRepo,
-    userId: TEST_USER_ID,
-  });
-  const device2Notes = await device2Repo.getAllNotes();
-  const device2Note = device2Notes.find((n) => n.id === customNote.id)!;
-  assert.deepEqual(extractTargetNoteIdsFromNote(device2Note), []);
-  assert.equal((buildBacklinksIndex(device2Notes).get(sortingId) ?? []).length, 0);
+  const backlinksAfterRead = buildBacklinksIndex(reloadedNotes);
+  assert.equal((backlinksAfterRead.get(sortingId) ?? []).length, 1);
+  assert.equal((backlinksAfterRead.get(bigOId) ?? []).length, 0);
 
   // D. PostgreSQL JSONB key-reordered blocks match raw_markdown without false mismatch,
   // and metadata-only COW edit preserves canonical contentBlocks
-  await device2Repo.updateNote(sortingId, { title: 'Sorting Algorithms (Renamed)' });
+  await reloadedRepo.updateNote(sortingId, { title: 'Sorting Algorithms (Renamed)' });
   const overrideRow = client._getTables().user_note_overrides.find(
     (r) => r.canonical_note_id === sortingId
   )!;

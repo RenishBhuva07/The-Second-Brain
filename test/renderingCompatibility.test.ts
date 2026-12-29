@@ -91,6 +91,11 @@ import { NeuralEloquenceArtwork } from "../src/components/neuralInterview/Neural
 import { ThemedIllustration } from "../src/components/content/ThemedIllustration.tsx";
 import { ImageBlock } from "../src/components/content/ImageBlock.tsx";
 import { createIllustrationRegistry } from "../src/lib/themedIllustrationRegistry.ts";
+import { NeuralCelebrationProvider } from "../src/components/celebrations/NeuralCelebrationProvider.tsx";
+import { NeuralCelebrationContext } from "../src/hooks/useNeuralCelebration.ts";
+import { NeuralIgnition } from "../src/components/celebrations/NeuralIgnition.tsx";
+import { NoteMetadata } from "../src/components/notes/hero/NoteMetadata.tsx";
+import { NoteRevisionActions } from "../src/components/notes/hero/NoteRevisionActions.tsx";
 import type { ContentBlock } from "../src/types/structuredContent.ts";
 import type { Note } from "../src/types/content.ts";
 
@@ -5411,4 +5416,106 @@ test("Markdown & Structured Image Rendering: prevents figure-inside-p nesting an
   assert.ok(structHtml.includes("System Arch"), "Structured type:image caption must render");
   assert.ok(structHtml.includes('src="/images/saved.png"'), "Saved paragraph standalone image must render");
   assert.ok(!/<p[^>]*>(?:(?!<\/p>)[\s\S])*?<figure\b/.test(structHtml), "StructuredContentRenderer must never nest <figure> inside <p>");
+});
+
+test("Neural Celebration System: centered NeuralIgnition, NoteMetadata, and NoteRevisionActions render cleanly", () => {
+  const providerHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(
+        NeuralCelebrationProvider,
+        null,
+        React.createElement("div", null, "App Child"),
+      ),
+    ),
+  );
+  assert.ok(providerHtml.includes("App Child"));
+  assert.ok(!providerHtml.includes("neural-celebration-layer"), "Idle provider must not render empty overlay");
+
+  const ignitionHtml = renderToStaticMarkup(
+    React.createElement(NeuralIgnition, {
+      celebration: {
+        id: "test-cel-1",
+        operationId: "op-test-1",
+        noteTitle: "Event Loop",
+      },
+    }),
+  );
+  assert.ok(ignitionHtml.includes("neural-ignition-root"));
+  assert.ok(ignitionHtml.includes("A New Connection Formed."));
+  assert.ok(!ignitionHtml.includes("Event Loop"));
+  assert.ok(ignitionHtml.includes("<svg"), "NeuralIgnition renders lightweight SVG geometry");
+
+  // NoteRevisionActions defers revision controls during active celebration without a bordered Learned button
+  const celebratingActionsHtml = renderToStaticMarkup(
+    React.createElement(NoteRevisionActions, {
+      topicSlug: "js-event-loop",
+      topicTitle: "Event Loop",
+      isLearned: true,
+      isLearningHydrated: true,
+      isCelebratingOverride: true,
+      onRevise: async () => undefined,
+      onOpenHistory: () => {},
+    }),
+  );
+  assert.ok(celebratingActionsHtml.includes("revision-controls-deferred"));
+  assert.ok(!celebratingActionsHtml.includes("learned-confirmation-state"));
+  assert.ok(!celebratingActionsHtml.includes("Mark as Revised"));
+
+  // NoteRevisionActions renders revision controls immediately for pre-learned notes or completed celebrations
+  const readyActionsHtml = renderToStaticMarkup(
+    React.createElement(NoteRevisionActions, {
+      topicSlug: "js-event-loop",
+      topicTitle: "Event Loop",
+      isLearned: true,
+      isLearningHydrated: true,
+      isCelebratingOverride: false,
+      onRevise: async () => undefined,
+      onOpenHistory: () => {},
+    }),
+  );
+  assert.ok(readyActionsHtml.includes("revision-controls-group"));
+  assert.ok(readyActionsHtml.includes("Revision Note"));
+  assert.ok(readyActionsHtml.includes("Sessions"));
+  assert.ok(readyActionsHtml.includes("Mark as Revised"));
+
+  // NoteMetadata renders the original Learned badge when not celebrating
+  const metadataHtml = renderToStaticMarkup(
+    React.createElement(NoteMetadata, {
+      topicSlug: "js-event-loop",
+      readingTime: 5,
+      updatedAt: "2026-12-28",
+      revisionCount: 0,
+      isLearned: true,
+    }),
+  );
+  assert.ok(metadataHtml.includes("note-metadata-learned-badge"));
+  assert.ok(metadataHtml.includes("Learned"));
+
+  // NoteMetadata suppresses the Learned badge while presentation guard or celebration is active
+  const guardedMetadataHtml = renderToStaticMarkup(
+    React.createElement(
+      NeuralCelebrationContext.Provider,
+      {
+        value: {
+          isCelebrating: true,
+          beginLearningPresentation: () => "g1",
+          cancelLearningPresentation: () => {},
+          triggerNeuralIgnition: () => true,
+          isCelebratingNote: (key: string) => key === "js-event-loop",
+          clearCelebrations: () => {},
+        },
+      },
+      React.createElement(NoteMetadata, {
+        topicSlug: "js-event-loop",
+        readingTime: 5,
+        updatedAt: "2026-12-28",
+        revisionCount: 0,
+        isLearned: true,
+      }),
+    ),
+  );
+  assert.ok(!guardedMetadataHtml.includes("note-metadata-learned-badge"));
+  assert.ok(!guardedMetadataHtml.includes("Learned"));
 });

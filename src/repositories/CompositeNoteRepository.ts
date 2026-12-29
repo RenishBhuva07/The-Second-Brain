@@ -213,12 +213,7 @@ export class CompositeNoteRepository implements INoteRepository {
     if (this.remotePersonalRepo && this.remotePersonalRepo.getUserId()) {
       const updated = await this.remotePersonalRepo.updateNote(idOrSlug, input);
       try {
-        const local = (await this.localRepo.getNoteById(idOrSlug)) || (await this.localRepo.getNoteBySlug(idOrSlug));
-        if (local) {
-          await this.localRepo.updateNote(local.id, input);
-        } else {
-          await this.localRepo.saveOverride(updated);
-        }
+        await this.localRepo.saveOverride(updated);
       } catch {
         // Non-fatal cache failure
       }

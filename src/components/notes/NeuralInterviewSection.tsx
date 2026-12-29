@@ -174,7 +174,10 @@ export function NeuralInterviewSection({
       { blockId, blockIndex },
       newQuestion
     );
-    await notesContext.updateNote(latestNote.id, { content: updatedMarkdown });
+    await notesContext.updateNote(latestNote.id, {
+      content: updatedMarkdown,
+      expectedVersion: latestNote.meta.version,
+    });
     setToast({ message: 'Question added', variant: 'status' });
   };
 
@@ -195,7 +198,10 @@ export function NeuralInterviewSection({
       { blockId, blockIndex, questionId: editingQuestion.id },
       updatedQuestion
     );
-    await notesContext.updateNote(latestNote!.id, { content: updatedMarkdown });
+    await notesContext.updateNote(latestNote!.id, {
+      content: updatedMarkdown,
+      expectedVersion: latestNote!.meta.version,
+    });
     setToast({ message: 'Question updated', variant: 'status' });
   };
 
@@ -214,7 +220,10 @@ export function NeuralInterviewSection({
         blockIndex,
         questionId: deletingQuestion.id,
       });
-      await notesContext.updateNote(latestNote!.id, { content: updatedMarkdown });
+      await notesContext.updateNote(latestNote!.id, {
+        content: updatedMarkdown,
+        expectedVersion: latestNote!.meta.version,
+      });
       setDeletingQuestion(null);
       setToast({ message: 'Question deleted', variant: 'status' });
     } catch (err) {

@@ -108,6 +108,16 @@ export class LocalNoteRepository implements INoteRepository {
       throw new Error(`Note not found: ${idOrSlug}`);
     }
 
+    if (
+      input.expectedVersion !== undefined &&
+      existing.meta.version !== undefined &&
+      existing.meta.version !== input.expectedVersion
+    ) {
+      throw new Error(
+        `Concurrency conflict: This note was updated elsewhere since you opened it (current: v${existing.meta.version}, expected: v${input.expectedVersion}).`
+      );
+    }
+
     const today = new Date().toISOString().split('T')[0];
     const newContent = input.content !== undefined ? input.content : (existing.content ?? '');
     const contentChanged = input.content !== undefined && input.content !== existing.content;
@@ -140,6 +150,7 @@ export class LocalNoteRepository implements INoteRepository {
       order: input.order !== undefined ? input.order : existing.meta.order,
       related: input.related !== undefined ? input.related : existing.meta.related,
       isArchived: input.isArchived !== undefined ? input.isArchived : existing.meta.isArchived,
+      version: (existing.meta.version ?? 1) + 1,
     };
 
     const nextPracticeProblems =

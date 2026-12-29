@@ -1,14 +1,21 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Brain, Check, CheckCircle2, History, MessageSquarePlus, X } from 'lucide-react';
 import { NeuralActionButton } from '@/components/ui/NeuralActionButton';
 import { NeuralModal } from '@/components/ui/NeuralModal';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useNeuralCelebration } from '@/hooks/useNeuralCelebration';
+import {
+  CELEBRATION_EASING,
+  CELEBRATION_REVEAL_TIMINGS,
+} from '@/lib/celebrations/celebrationConfig';
 
 interface NoteRevisionActionsProps {
   topicSlug: string;
   topicTitle: string;
   isLearned?: boolean;
   isLearningHydrated?: boolean;
+  isCelebratingOverride?: boolean;
   onMarkLearned?: () => Promise<void>;
   onRevise: (slug: string, remarks?: string) => Promise<unknown>;
   onOpenHistory: () => void;
@@ -19,6 +26,7 @@ export function NoteRevisionActions({
   topicTitle,
   isLearned = true,
   isLearningHydrated = true,
+  isCelebratingOverride,
   onMarkLearned,
   onRevise,
   onOpenHistory,
@@ -26,9 +34,24 @@ export function NoteRevisionActions({
   const [isOpen, setIsOpen] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [learningPending, setLearningPending] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [revealAnimated, setRevealAnimated] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const shouldReduceMotion = useReducedMotion();
+  const { isCelebratingNote } = useNeuralCelebration();
+  const isCelebrating = isCelebratingOverride ?? isCelebratingNote(topicSlug);
+
+  useEffect(() => {
+    setRevealAnimated(false);
+  }, [topicSlug]);
+
+  useEffect(() => {
+    if (isCelebrating) {
+      setRevealAnimated(true);
+    }
+  }, [isCelebrating]);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -64,12 +87,12 @@ export function NoteRevisionActions({
   };
 
   const handleMarkLearned = async () => {
-    if (submitting || !onMarkLearned) return;
-    setSubmitting(true);
+    if (submitting || learningPending || !onMarkLearned) return;
+    setLearningPending(true);
     try {
       await onMarkLearned();
     } finally {
-      setSubmitting(false);
+      setLearningPending(false);
     }
   };
 
@@ -81,13 +104,13 @@ export function NoteRevisionActions({
     );
   }
 
-  if (!isLearned) {
+  if (!isLearned || learningPending) {
     return (
-      <div className="note-hero-revision-group flex flex-wrap items-center gap-2">
+      <div className="note-hero-revision-group flex min-h-[36px] flex-wrap items-center gap-2">
         <NeuralActionButton
           variant="learn"
           presentation="full"
-          loading={submitting}
+          loading={learningPending}
           onClick={handleMarkLearned}
           icon={<CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />}
         >
@@ -97,51 +120,97 @@ export function NoteRevisionActions({
     );
   }
 
+  if (isCelebrating) {
+    return (
+      <div
+        data-testid="revision-controls-deferred"
+        className="note-hero-revision-group min-h-[36px]"
+        aria-hidden="true"
+      />
+    );
+  }
+
+  const getRevealProps = (index: number) => {
+    if (!revealAnimated) {
+      return {};
+    }
+    if (shouldReduceMotion) {
+      return {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        transition: {
+          duration: CELEBRATION_REVEAL_TIMINGS.reducedMotionRevealDurationSec,
+        },
+      };
+    }
+    return {
+      initial: {
+        opacity: 0,
+        y: CELEBRATION_REVEAL_TIMINGS.controlOffsetYPx,
+      },
+      animate: { opacity: 1, y: 0 },
+      transition: {
+        duration: CELEBRATION_REVEAL_TIMINGS.controlRevealDurationSec,
+        delay: index * CELEBRATION_REVEAL_TIMINGS.controlStaggerSec,
+        ease: CELEBRATION_EASING.organicOut,
+      },
+    };
+  };
+
   return (
-    <div className="note-hero-revision-group relative flex flex-wrap items-center gap-2">
+    <div
+      data-testid="revision-controls-group"
+      className="note-hero-revision-group relative flex min-h-[36px] flex-wrap items-center gap-2"
+    >
       {/* Add revision note */}
-      <NeuralActionButton
-        variant="revision-note"
-        presentation="full"
-        disabled={submitting}
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-label="Add revision note"
-        aria-expanded={isOpen}
-        title="Add revision notes / remarks"
-        icon={<MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden="true" />}
-      >
-        <span className="note-hero-revision-note-label">Revision Note</span>
-      </NeuralActionButton>
+      <motion.div {...getRevealProps(0)}>
+        <NeuralActionButton
+          variant="revision-note"
+          presentation="full"
+          disabled={submitting}
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-label="Add revision note"
+          aria-expanded={isOpen}
+          title="Add revision notes / remarks"
+          icon={<MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        >
+          <span className="note-hero-revision-note-label">Revision Note</span>
+        </NeuralActionButton>
+      </motion.div>
 
       {/* Revision Sessions */}
-      <NeuralActionButton
-        variant="sessions"
-        presentation="full"
-        onClick={onOpenHistory}
-        title="View revision sessions"
-        icon={<History className="h-4 w-4 shrink-0" aria-hidden="true" />}
-      >
-        Sessions
-      </NeuralActionButton>
+      <motion.div {...getRevealProps(1)}>
+        <NeuralActionButton
+          variant="sessions"
+          presentation="full"
+          onClick={onOpenHistory}
+          title="View revision sessions"
+          icon={<History className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        >
+          Sessions
+        </NeuralActionButton>
+      </motion.div>
 
       {/* Primary action: Mark as Revised */}
-      <NeuralActionButton
-        variant="revise"
-        presentation="full"
-        loading={submitting}
-        onClick={handleQuickRevise}
-        title="Quickly record revision session for this topic"
-        className="note-hero-primary-action"
-        icon={
-          showSuccess ? (
-            <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
-          ) : (
-            <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
-          )
-        }
-      >
-        {showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}
-      </NeuralActionButton>
+      <motion.div {...getRevealProps(2)}>
+        <NeuralActionButton
+          variant="revise"
+          presentation="full"
+          loading={submitting}
+          onClick={handleQuickRevise}
+          title="Quickly record revision session for this topic"
+          className="note-hero-primary-action"
+          icon={
+            showSuccess ? (
+              <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
+            ) : (
+              <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )
+          }
+        >
+          {showSuccess ? 'Marked as Revised!' : 'Mark as Revised'}
+        </NeuralActionButton>
+      </motion.div>
 
       {/* Add Revision Note Modal */}
       <NeuralModal

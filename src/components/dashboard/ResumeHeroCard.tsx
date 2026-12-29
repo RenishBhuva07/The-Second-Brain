@@ -1,5 +1,6 @@
 import { BookmarkActionButton, FavoriteActionButton, NeuralActionButton } from '@/components/ui/NeuralActionButton';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -15,6 +16,11 @@ import { formatRelativeTime } from '@/lib/format';
 import { isReadingCompleted } from '@/lib/readingProgress';
 import { useRevision } from '@/context/RevisionContext';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useNeuralCelebration } from '@/hooks/useNeuralCelebration';
+import {
+  CELEBRATION_EASING,
+  CELEBRATION_REVEAL_TIMINGS,
+} from '@/lib/celebrations/celebrationConfig';
 import type { Topic } from '@/types/content';
 
 interface ResumeHeroCardProps {
@@ -39,8 +45,31 @@ export function ResumeHeroCard({
   onMarkRevised,
 }: ResumeHeroCardProps) {
   const [revising, setRevising] = useState(false);
+  const [learningPending, setLearningPending] = useState(false);
   const [revisedSuccess, setRevisedSuccess] = useState(false);
+  const [revealAnimated, setRevealAnimated] = useState(false);
+  const shouldReduceMotion = useReducedMotion();
   const { isNoteLearned, isLearningHydrated, markAsLearned } = useRevision();
+  const {
+    beginLearningPresentation,
+    cancelLearningPresentation,
+    triggerNeuralIgnition,
+    isCelebratingNote,
+  } = useNeuralCelebration();
+  const topicIdentity = topic ? (topic.id || topic.meta.slug) : '';
+  const isCelebrating = topic
+    ? isCelebratingNote(topicIdentity) || isCelebratingNote(topic.meta.slug)
+    : false;
+
+  useEffect(() => {
+    setRevealAnimated(false);
+  }, [topic?.meta.slug]);
+
+  useEffect(() => {
+    if (isCelebrating) {
+      setRevealAnimated(true);
+    }
+  }, [isCelebrating]);
   const favoritesContext = useFavorites();
   const isFav = topic ? (favorited ?? favoritesContext.isFavorited(topic.meta.slug)) : false;
   const handleToggleFavorite = onToggleFavorite ?? favoritesContext.toggleFavorite;
@@ -86,19 +115,35 @@ export function ResumeHeroCard({
   const percent = Math.round(progress * 100);
   const estimatedMinLeft = Math.max(1, Math.round(topic.meta.readingTime * (1 - progress)));
 
-  const handleMarkLearned = async (e: React.MouseEvent) => {
+  const handleMarkLearned = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (revising) return;
-    setRevising(true);
+    if (revising || learningPending || isLearned) return;
+    const noteKey = topic.id || topic.meta.slug;
+    const guardId = beginLearningPresentation([noteKey, topic.meta.slug]);
+    setLearningPending(true);
     try {
-      await markAsLearned({
-        noteId: topic.id || topic.meta.slug,
+      const result = await markAsLearned({
+        noteId: noteKey,
         slug: topic.meta.slug,
         noteTitle: topic.meta.title,
         contentVersion: topic.meta.version ?? null,
       });
+      if (result.transitioned) {
+        triggerNeuralIgnition({
+          operationId: result.operationId,
+          noteId: noteKey,
+          slug: topic.meta.slug,
+          noteTitle: topic.meta.title,
+          guardId,
+        });
+      } else {
+        cancelLearningPresentation(guardId);
+      }
+    } catch (err) {
+      cancelLearningPresentation(guardId);
+      throw err;
     } finally {
-      setRevising(false);
+      setLearningPending(false);
     }
   };
 
@@ -210,32 +255,54 @@ export function ResumeHeroCard({
           <ArrowRight className="h-4 w-4" />
         </Link>
 
-        {isLearningHydrated && !isLearned ? (
+        {isLearningHydrated && (!isLearned || learningPending) ? (
           <NeuralActionButton
             variant="learn"
             presentation="full"
-            loading={revising}
+            loading={learningPending}
             onClick={handleMarkLearned}
             icon={<CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />}
           >
             Mark as Learned
           </NeuralActionButton>
-        ) : isLearningHydrated ? (
-          <NeuralActionButton
-            variant="revise"
-            presentation="full"
-            loading={revising}
-            onClick={handleQuickRevise}
-            icon={
-              revisedSuccess ? (
-                <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
-              ) : (
-                <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
-              )
+        ) : isLearningHydrated && !isCelebrating ? (
+          <motion.div
+            key="resume-revise-control"
+            initial={
+              !revealAnimated
+                ? false
+                : shouldReduceMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: CELEBRATION_REVEAL_TIMINGS.controlOffsetYPx }
+            }
+            animate={{ opacity: 1, y: 0 }}
+            transition={
+              !revealAnimated
+                ? { duration: 0 }
+                : shouldReduceMotion
+                  ? { duration: CELEBRATION_REVEAL_TIMINGS.reducedMotionRevealDurationSec }
+                  : {
+                      duration: CELEBRATION_REVEAL_TIMINGS.controlRevealDurationSec,
+                      ease: CELEBRATION_EASING.organicOut,
+                    }
             }
           >
-            {revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}
-          </NeuralActionButton>
+            <NeuralActionButton
+              variant="revise"
+              presentation="full"
+              loading={revising}
+              onClick={handleQuickRevise}
+              icon={
+                revisedSuccess ? (
+                  <Check className="h-4 w-4 shrink-0 text-emerald-200" aria-hidden="true" />
+                ) : (
+                  <Brain className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )
+              }
+            >
+              {revisedSuccess ? 'Revision Recorded!' : 'Mark as Revised'}
+            </NeuralActionButton>
+          </motion.div>
         ) : null}
       </div>
     </div>

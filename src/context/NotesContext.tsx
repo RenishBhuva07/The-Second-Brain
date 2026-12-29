@@ -251,6 +251,7 @@ export function NotesProvider({
 
       // Optimistic update
       const { practiceProblems: inputProblems, subcategory: inputSubcategory, ...metaPatch } = input;
+      delete metaPatch.expectedVersion;
       const optimisticNotes = notes.map((n) => {
         if (n.id === idOrSlug || n.meta.slug === idOrSlug) {
           const nextProblems =
