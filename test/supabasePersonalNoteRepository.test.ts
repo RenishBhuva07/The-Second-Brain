@@ -211,22 +211,66 @@ function createMockSupabaseClient() {
     from: (table: string) => createQuery(table),
     rpc: async (fn: string, params: any) => {
       if (fn === 'save_note_with_version') {
-        const { p_target_id_or_slug, p_title, p_description, p_tags, p_reading_time, p_plain_text, p_raw_markdown } = params;
+        const serialized = JSON.parse(JSON.stringify(params));
+        const {
+          p_target_id_or_slug,
+          p_expected_version = null,
+          p_title = null,
+          p_slug = null,
+          p_category = null,
+          p_subcategory = null,
+          p_clear_subcategory = false,
+          p_description = null,
+          p_tags = null,
+          p_reading_time = null,
+          p_featured = null,
+          p_order_index = null,
+          p_related_slugs = null,
+          p_raw_markdown = null,
+          p_plain_text = null,
+          p_code_examples = null,
+          p_toc = null,
+          p_is_archived = null,
+          p_content_blocks = null,
+        } = serialized;
         const now = new Date().toISOString();
         // Check if user note
         const userNotes = tables['user_notes'] || [];
         const uIdx = userNotes.findIndex(r => r.id === p_target_id_or_slug || r.slug === p_target_id_or_slug);
         if (uIdx >= 0) {
           const rec = userNotes[uIdx];
-          if (p_title !== null && p_title !== undefined) rec.title = p_title;
-          if (p_description !== undefined) rec.description = p_description;
-          if (p_tags !== undefined) rec.tags = p_tags;
-          if (p_reading_time !== undefined) rec.reading_time = p_reading_time;
-          if (p_plain_text !== undefined) rec.plain_text = p_plain_text;
-          if (p_raw_markdown !== undefined) rec.raw_markdown = p_raw_markdown;
+          if (p_expected_version !== null && rec.version !== p_expected_version) {
+            return {
+              data: null,
+              error: {
+                code: 'P0002',
+                message: `Concurrency conflict: Note version has changed (current: ${rec.version}, expected: ${p_expected_version}).`,
+              },
+            };
+          }
+          if (p_title !== null && p_title.trim() !== '') rec.title = p_title;
+          if (p_slug !== null && p_slug.trim() !== '') rec.slug = p_slug;
+          if (p_category !== null && p_category.trim() !== '') rec.category = p_category;
+          if (p_clear_subcategory || (p_subcategory !== null && p_subcategory.trim() === '')) {
+            rec.subcategory = null;
+          } else if (p_subcategory !== null) {
+            rec.subcategory = p_subcategory.trim();
+          }
+          if (p_description !== null) rec.description = p_description;
+          if (p_tags !== null) rec.tags = p_tags;
+          if (p_reading_time !== null) rec.reading_time = p_reading_time;
+          if (p_featured !== null) rec.featured = p_featured;
+          if (p_order_index !== null) rec.order_index = p_order_index;
+          if (p_related_slugs !== null) rec.related_slugs = p_related_slugs;
+          if (p_plain_text !== null) rec.plain_text = p_plain_text;
+          if (p_raw_markdown !== null) rec.raw_markdown = p_raw_markdown;
+          if (p_code_examples !== null) rec.code_examples = p_code_examples;
+          if (p_toc !== null) rec.toc = p_toc;
+          if (p_is_archived !== null) rec.is_archived = p_is_archived;
+          if (p_content_blocks !== null) rec.content_blocks = p_content_blocks;
           rec.version = (rec.version || 1) + 1;
           rec.updated_at = now;
-          return { data: rec, error: null };
+          return { data: { ...rec }, error: null };
         }
 
         // Check if existing override
@@ -234,15 +278,27 @@ function createMockSupabaseClient() {
         const oIdx = overrides.findIndex(r => r.canonical_note_id === p_target_id_or_slug || r.slug === p_target_id_or_slug);
         if (oIdx >= 0) {
           const rec = overrides[oIdx];
-          if (p_title !== null && p_title !== undefined) rec.title = p_title;
-          if (p_description !== undefined) rec.description = p_description;
-          if (p_tags !== undefined) rec.tags = p_tags;
-          if (p_reading_time !== undefined) rec.reading_time = p_reading_time;
-          if (p_plain_text !== undefined) rec.plain_text = p_plain_text;
-          if (p_raw_markdown !== undefined) rec.raw_markdown = p_raw_markdown;
+          if (p_expected_version !== null && rec.version !== p_expected_version) {
+            return {
+              data: null,
+              error: {
+                code: 'P0002',
+                message: `Concurrency conflict: Override version has changed (current: ${rec.version}, expected: ${p_expected_version}).`,
+              },
+            };
+          }
+          if (p_title !== null && p_title.trim() !== '') rec.title = p_title;
+          if (p_description !== null) rec.description = p_description;
+          if (p_tags !== null) rec.tags = p_tags;
+          if (p_reading_time !== null) rec.reading_time = p_reading_time;
+          if (p_featured !== null) rec.featured = p_featured;
+          if (p_related_slugs !== null) rec.related_slugs = p_related_slugs;
+          if (p_plain_text !== null) rec.plain_text = p_plain_text;
+          if (p_raw_markdown !== null) rec.raw_markdown = p_raw_markdown;
+          if (p_content_blocks !== null) rec.content_blocks = p_content_blocks;
           rec.version = (rec.version || 1) + 1;
           rec.updated_at = now;
-          return { data: rec, error: null };
+          return { data: { ...rec }, error: null };
         }
 
         // Check canonical note (COW)
@@ -254,18 +310,18 @@ function createMockSupabaseClient() {
             canonical_note_id: can.id,
             user_id: TEST_USER_ID,
             slug: can.meta.slug,
-            title: p_title !== null && p_title !== undefined ? p_title : can.meta.title,
+            title: p_title !== null ? p_title : can.meta.title,
             category: can.meta.category,
             subcategory: can.meta.subcategory || null,
-            description: p_description !== undefined ? p_description : can.meta.description,
-            tags: p_tags !== undefined ? p_tags : can.meta.tags,
-            reading_time: p_reading_time !== undefined ? p_reading_time : can.meta.readingTime,
-            featured: can.meta.featured || false,
+            description: p_description !== null ? p_description : can.meta.description,
+            tags: p_tags !== null ? p_tags : can.meta.tags,
+            reading_time: p_reading_time !== null ? p_reading_time : can.meta.readingTime,
+            featured: p_featured !== null ? p_featured : (can.meta.featured || false),
             order_index: can.meta.order || null,
-            related_slugs: can.meta.related || [],
-            content_blocks: can.contentBlocks || [],
-            plain_text: p_plain_text !== undefined ? p_plain_text : can.plainText,
-            raw_markdown: p_raw_markdown !== undefined ? p_raw_markdown : can.content,
+            related_slugs: p_related_slugs !== null ? p_related_slugs : (can.meta.related || []),
+            content_blocks: p_content_blocks !== null ? p_content_blocks : (can.contentBlocks || []),
+            plain_text: p_plain_text !== null ? p_plain_text : can.plainText,
+            raw_markdown: p_raw_markdown !== null ? p_raw_markdown : can.content,
             code_examples: 1,
             toc: can.toc || [],
             is_archived: false,
@@ -275,7 +331,7 @@ function createMockSupabaseClient() {
           };
           overrides.push(rec);
           tables['user_note_overrides'] = overrides;
-          return { data: rec, error: null };
+          return { data: { ...rec }, error: null };
         }
 
         return { data: null, error: { code: 'P0002', message: 'Target note not found' } };
@@ -641,4 +697,196 @@ test('10. Unified mode: reads builtin+custom from user_notes, soft-deletes & res
   assert.equal(client._getTables().user_notes.length, 1);
   assert.equal(client._getTables().user_note_overrides.length, 0);
   assert.equal(client._getTables().user_note_tombstones.length, 0);
+});
+
+test('P0 data integrity: partial updates preserve unrelated metadata, support explicit clears, and enforce optimistic concurrency', async () => {
+  const rpcPayloads: Record<string, unknown>[] = [];
+  let secondaryBlockUpdates = 0;
+
+  const baseClient = createMockSupabaseClient();
+  const client = {
+    from: (table: string) => {
+      const q = baseClient.from(table);
+      if (table === 'user_notes') {
+        const origUpdate = q.update;
+        q.update = (payload: Record<string, unknown>) => {
+          if (payload && 'content_blocks' in payload) {
+            secondaryBlockUpdates++;
+          }
+          return origUpdate(payload);
+        };
+      }
+      return q;
+    },
+    rpc: async (fn: string, params: Record<string, unknown>) => {
+      if (fn === 'save_note_with_version') {
+        rpcPayloads.push(JSON.parse(JSON.stringify(params)) as Record<string, unknown>);
+      }
+      return baseClient.rpc(fn, params);
+    },
+    _getTables: baseClient._getTables,
+  };
+
+  const repo = new SupabasePersonalNoteRepository({
+    client: client as unknown as ConstructorParameters<typeof SupabasePersonalNoteRepository>[0]['client'],
+    userId: TEST_USER_ID,
+    canonicalRepo: {
+      getAllNotes: async () => [],
+      getNoteBySlug: async () => null,
+      getNoteById: async () => null,
+    } as unknown as ConstructorParameters<typeof SupabasePersonalNoteRepository>[0]['canonicalRepo'],
+    unifiedMode: true,
+  });
+
+  // 1. Create note with populated metadata
+  const created = await repo.createNote({
+    title: 'Metadata Integrity Test',
+    slug: 'metadata-integrity-test',
+    category: 'dsa',
+    subcategory: 'Sorting Algorithms',
+    description: 'METADATA_INTEGRITY_SENTINEL',
+    tags: ['integrity-test-a', 'integrity-test-b'],
+    readingTime: 14,
+    featured: true,
+    related: ['time-complexity-big-o'],
+    content: '## Intro\n\nInitial body',
+    practiceProblems: [
+      {
+        title: 'Two Sum',
+        url: 'https://leetcode.com/problems/two-sum/',
+        problemNumber: 1,
+        difficulty: 'easy',
+      },
+    ],
+  });
+
+  assert.equal(created.meta.version, 1);
+  assert.equal(created.meta.description, 'METADATA_INTEGRITY_SENTINEL');
+  assert.deepEqual(created.meta.tags, ['integrity-test-a', 'integrity-test-b']);
+  assert.equal(created.meta.readingTime, 14);
+  assert.equal(created.meta.featured, true);
+  assert.deepEqual(created.meta.related, ['time-complexity-big-o']);
+
+  // Warm cache so atomic p_content_blocks path is exercised
+  await repo.getAllNotes();
+
+  // 2. Partial Markdown-only update (e.g. Neural Interview mutation) preserves all metadata & challenges atomically
+  const afterMd = await repo.updateNote(created.id, {
+    content: '## Intro\n\nUpdated with <NeuralInterview />',
+    expectedVersion: 1,
+  });
+  assert.equal(afterMd.meta.version, 2);
+  assert.equal(afterMd.meta.description, 'METADATA_INTEGRITY_SENTINEL');
+  assert.deepEqual(afterMd.meta.tags, ['integrity-test-a', 'integrity-test-b']);
+  assert.equal(afterMd.meta.readingTime, 14);
+  assert.equal(afterMd.meta.featured, true);
+  assert.deepEqual(afterMd.meta.related, ['time-complexity-big-o']);
+  assert.equal(afterMd.meta.subcategory, 'Sorting Algorithms');
+  assert.equal(afterMd.practiceProblems?.length, 1);
+  assert.equal(secondaryBlockUpdates, 0, 'content_blocks should be persisted atomically in save_note_with_version');
+  assert.equal(rpcPayloads[0].p_description, null);
+  assert.equal(rpcPayloads[0].p_tags, null);
+  assert.equal(rpcPayloads[0].p_expected_version, 1);
+
+  // 3. Metadata-only updates preserve Markdown and unrelated metadata
+  const afterDesc = await repo.updateNote(created.id, {
+    description: 'Updated summary only',
+    expectedVersion: 2,
+  });
+  assert.equal(afterDesc.meta.version, 3);
+  assert.equal(afterDesc.meta.description, 'Updated summary only');
+  assert.deepEqual(afterDesc.meta.tags, ['integrity-test-a', 'integrity-test-b']);
+  assert.equal(afterDesc.content, '## Intro\n\nUpdated with <NeuralInterview />');
+
+  const afterTags = await repo.updateNote(created.id, {
+    tags: ['only-new-tag'],
+    expectedVersion: 3,
+  });
+  assert.equal(afterTags.meta.version, 4);
+  assert.deepEqual(afterTags.meta.tags, ['only-new-tag']);
+  assert.equal(afterTags.meta.description, 'Updated summary only');
+
+  // 4. Explicit clearing & falsy/zero writes work intentionally
+  const afterExplicitClear = await repo.updateNote(created.id, {
+    description: '',
+    tags: [],
+    subcategory: null,
+    featured: false,
+    readingTime: 0,
+    expectedVersion: 4,
+  });
+  assert.equal(afterExplicitClear.meta.version, 5);
+  assert.equal(afterExplicitClear.meta.description, '');
+  assert.deepEqual(afterExplicitClear.meta.tags, []);
+  assert.equal(afterExplicitClear.meta.subcategory, undefined);
+  assert.equal(afterExplicitClear.meta.featured, false);
+
+  // 5. Stale expectedVersion is rejected without mutating DB or advancing version
+  await assert.rejects(
+    () =>
+      repo.updateNote(created.id, {
+        description: 'STALE_OVERWRITE',
+        expectedVersion: 2,
+      }),
+    /Concurrency conflict/
+  );
+  const currentRow = client._getTables().user_notes.find((r: Record<string, unknown>) => r.id === created.id);
+  assert.equal(currentRow.version, 5);
+  assert.equal(currentRow.description, '');
+
+  // 6. Omitting expectedVersion on a cached note still enforces cachedNote.meta.version
+  await repo.getAllNotes();
+  // Simulate concurrent remote update bumping DB version from 5 -> 6 behind cache's back
+  currentRow.version = 6;
+  await assert.rejects(
+    () => repo.updateNote(created.id, { description: 'UNVERSIONED_STALE_WRITE' }),
+    /Concurrency conflict/
+  );
+  assert.equal(currentRow.version, 6);
+  assert.equal(currentRow.description, '');
+});
+
+test('CompositeNoteRepository: IndexedDB cache sync failure does not fail committed remote update', async () => {
+  const client = createMockSupabaseClient();
+  const remoteRepo = new SupabasePersonalNoteRepository({
+    client: client as unknown as ConstructorParameters<typeof SupabasePersonalNoteRepository>[0]['client'],
+    userId: TEST_USER_ID,
+    canonicalRepo: {
+      getAllNotes: async () => [],
+      getNoteBySlug: async () => null,
+      getNoteById: async () => null,
+    } as unknown as ConstructorParameters<typeof SupabasePersonalNoteRepository>[0]['canonicalRepo'],
+    unifiedMode: true,
+  });
+
+  const created = await remoteRepo.createNote({
+    title: 'Cache Failure Resilience',
+    slug: 'cache-failure-resilience',
+    category: 'dsa',
+    description: 'Initial desc',
+    tags: ['tag1'],
+    content: '## Body',
+  });
+
+  const failingLocalRepo = {
+    saveOverride: async () => {
+      throw new Error('IndexedDB quota exceeded');
+    },
+    getNoteById: async () => null,
+    getNoteBySlug: async () => null,
+  };
+
+  const composite = new CompositeNoteRepository(
+    new BuiltinNoteRepository([]),
+    failingLocalRepo as unknown as ConstructorParameters<typeof CompositeNoteRepository>[1],
+    remoteRepo
+  );
+
+  const updated = await composite.updateNote(created.id, {
+    content: '## Updated Body',
+    expectedVersion: 1,
+  });
+  assert.equal(updated.meta.version, 2);
+  assert.equal(updated.meta.description, 'Initial desc');
+  assert.deepEqual(updated.meta.tags, ['tag1']);
 });

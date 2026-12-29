@@ -242,8 +242,11 @@ function createMockSupabaseClient(
           });
           if (params.p_title != null) rec.title = params.p_title;
           if (params.p_slug != null) rec.slug = params.p_slug;
-          if (params.p_raw_markdown !== undefined) rec.raw_markdown = params.p_raw_markdown;
-          if (params.p_plain_text !== undefined) rec.plain_text = params.p_plain_text;
+          if (params.p_description !== undefined && params.p_description !== null) rec.description = params.p_description;
+          if (params.p_tags !== undefined && params.p_tags !== null) rec.tags = params.p_tags;
+          if (params.p_raw_markdown !== undefined && params.p_raw_markdown !== null) rec.raw_markdown = params.p_raw_markdown;
+          if (params.p_plain_text !== undefined && params.p_plain_text !== null) rec.plain_text = params.p_plain_text;
+          if (params.p_content_blocks !== undefined && params.p_content_blocks !== null) rec.content_blocks = params.p_content_blocks;
           rec.version = Number(rec.version || 1) + 1;
           rec.updated_at = now;
           return { data: { ...rec }, error: null };
@@ -257,8 +260,11 @@ function createMockSupabaseClient(
           const rec = overrides[oIdx];
           if (params.p_title != null) rec.title = params.p_title;
           if (params.p_slug != null) rec.slug = params.p_slug;
-          if (params.p_raw_markdown !== undefined) rec.raw_markdown = params.p_raw_markdown;
-          if (params.p_plain_text !== undefined) rec.plain_text = params.p_plain_text;
+          if (params.p_description !== undefined && params.p_description !== null) rec.description = params.p_description;
+          if (params.p_tags !== undefined && params.p_tags !== null) rec.tags = params.p_tags;
+          if (params.p_raw_markdown !== undefined && params.p_raw_markdown !== null) rec.raw_markdown = params.p_raw_markdown;
+          if (params.p_plain_text !== undefined && params.p_plain_text !== null) rec.plain_text = params.p_plain_text;
+          if (params.p_content_blocks !== undefined && params.p_content_blocks !== null) rec.content_blocks = params.p_content_blocks;
           rec.version = Number(rec.version || 1) + 1;
           rec.updated_at = now;
           return { data: { ...rec }, error: null };
@@ -280,7 +286,7 @@ function createMockSupabaseClient(
             featured: false,
             order_index: null,
             related_slugs: [],
-            content_blocks: [],
+            content_blocks: params.p_content_blocks ?? can.contentBlocks ?? [],
             plain_text: params.p_plain_text ?? can.plainText,
             raw_markdown: params.p_raw_markdown ?? can.plainText,
             code_examples: 0,
@@ -649,8 +655,15 @@ test('6. SupabasePersonalNoteRepository persists challenges via JSONB and reconc
   assert.equal(cowReloaded?.practiceProblems?.length, 1);
   assert.equal(cowReloaded?.contentBlocks?.some((b) => b.type === 'heading'), true);
 
-  // 6. Failure propagation when content_blocks sync fails
+  // 6. Atomic failure propagation when save_note_with_version fails (no partial writes)
   const failingClient = createMockSupabaseClient(builtinNotes, { failContentBlocksSync: true });
+  const origRpc = failingClient.rpc;
+  failingClient.rpc = async (fn: string, params: Record<string, unknown>) => {
+    if (fn === 'save_note_with_version') {
+      return { data: null, error: { code: '57014', message: 'atomic rpc failure' } } as Awaited<ReturnType<typeof origRpc>>;
+    }
+    return origRpc(fn, params);
+  };
   const failingRepo = new SupabasePersonalNoteRepository({
     client: failingClient,
     userId: failingClient._userId,
@@ -668,8 +681,9 @@ test('6. SupabasePersonalNoteRepository persists challenges via JSONB and reconc
           },
         ],
       }),
-    /synchronizing structured blocks failed/i
+    /Failed to update note/i
   );
+  assert.equal((await failingRepo.getOverrides()).length, 0);
 
   invalidateSyncSession();
 });

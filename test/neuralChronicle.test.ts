@@ -264,4 +264,43 @@ describe('Neural Chronicle Online-Only & Security Invariants', () => {
     assert.match(sql, /SET search_path = public, auth, pg_temp/);
     assert.match(sql, /LIMIT 100/);
   });
+
+  it('preserves NOTE_UPDATED Neural Chronicle recording in save_note_with_version defaults fix migration and skips unchanged or rejected saves', () => {
+    const chronicleSql = fs.readFileSync(
+      path.resolve('supabase/migrations/20261227000002_neural_chronicle.sql'),
+      'utf8'
+    );
+    const hotfixSql = fs.readFileSync(
+      path.resolve('supabase/migrations/20261228000000_fix_save_note_with_version_defaults.sql'),
+      'utf8'
+    );
+
+    const extractSaveFn = (source: string) => {
+      const start = source.indexOf('CREATE OR REPLACE FUNCTION public.save_note_with_version(');
+      assert.notEqual(start, -1, 'save_note_with_version definition must exist');
+      const end = source.indexOf('$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;', start);
+      assert.notEqual(end, -1, 'save_note_with_version terminator must exist');
+      return source.slice(start, end);
+    };
+
+    const chronicleFn = extractSaveFn(chronicleSql);
+    const hotfixFn = extractSaveFn(hotfixSql);
+
+    // 1. Hotfix preserves NOTE_UPDATED chronicle recording after UPDATE ... RETURNING and before RETURN v_result
+    const updateIdx = hotfixFn.indexOf('RETURNING to_jsonb(public.user_notes.*) INTO v_result;');
+    const chronicleCallIdx = hotfixFn.indexOf("PERFORM public.record_neural_chronicle_event(\n    v_user_id,\n    'NOTE_UPDATED',");
+    const returnIdx = hotfixFn.lastIndexOf('RETURN v_result;');
+    assert.ok(updateIdx > 0 && chronicleCallIdx > updateIdx && returnIdx > chronicleCallIdx);
+
+    // 2. Unchanged early-return and version conflict check appear BEFORE chronicle recording
+    const conflictIdx = hotfixFn.indexOf('IF p_expected_version IS NOT NULL AND v_existing_note.version <> p_expected_version THEN');
+    const unchangedIdx = hotfixFn.indexOf('IF v_is_unchanged THEN\n    RETURN to_jsonb(v_existing_note);');
+    assert.ok(conflictIdx > 0 && unchangedIdx > conflictIdx && chronicleCallIdx > unchangedIdx);
+
+    // 3. Body after DECLARE/BEGIN is functionally identical to 20261227000002_neural_chronicle.sql
+    const normalize = (s: string) => s.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+    const chronicleBody = chronicleFn.slice(chronicleFn.indexOf('RETURNS JSONB AS $$'));
+    const hotfixBody = hotfixFn.slice(hotfixFn.indexOf('RETURNS JSONB AS $$'));
+    assert.equal(normalize(hotfixBody), normalize(chronicleBody));
+  });
 });
