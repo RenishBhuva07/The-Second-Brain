@@ -435,6 +435,7 @@ function NoteEditorModalContent({
   // Frozen session baseline so remote updates never silently overwrite active baseline/draft
   const [initialData, setInitialData] = useState(() => ({
     noteId: noteToEdit?.id ?? '__new__',
+    version: noteToEdit?.meta.version,
     title: defaultTitle,
     slug: defaultSlug,
     description: noteToEdit?.meta.description || '',
@@ -452,6 +453,7 @@ function NoteEditorModalContent({
     const nextContent = getInitialEditableContent(noteToEdit);
     setInitialData({
       noteId: incomingId,
+      version: noteToEdit?.meta.version,
       title: defaultTitle,
       slug: defaultSlug,
       description: noteToEdit?.meta.description || '',
@@ -1300,12 +1302,14 @@ function NoteEditorModalContent({
           content,
           readingTime: finalReadingTime,
           practiceProblems: challengeValidation.challenges,
+          expectedVersion: initialData.version,
         });
 
         // Confirm baseline reset ONLY after save confirms success
         neuralDiff.commitBaseline(content);
         setInitialData((prev) => ({
           ...prev,
+          version: updated.meta.version,
           title: cleanTitle,
           slug: cleanSlug,
           description: description.trim(),

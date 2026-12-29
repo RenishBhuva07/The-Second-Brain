@@ -642,37 +642,79 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       input.subcategory !== undefined && normalizedPatchSubcategory === undefined;
     const rpcSubcategory = clearSubcategory ? null : (normalizedPatchSubcategory ?? null);
 
+    const cachedNote = this.byId.get(idOrSlug) || this.bySlug.get(idOrSlug);
+    let existingBlocksForRpc: ContentBlock[] | undefined = cachedNote
+      ? (cachedNote.contentBlocks || [])
+      : undefined;
+    let existingChallengesForRpc: ReturnType<typeof normalizePracticeProblems> | undefined = cachedNote
+      ? normalizePracticeProblems(cachedNote.practiceProblems)
+      : undefined;
+
+    if (
+      (input.content !== undefined && input.practiceProblems === undefined && existingChallengesForRpc === undefined) ||
+      (input.content === undefined && input.practiceProblems !== undefined && existingBlocksForRpc === undefined)
+    ) {
+      const { data: existingMetaRow } = await this.client
+        .from('user_notes')
+        .select('content_blocks')
+        .eq('user_id', userId)
+        .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
+        .maybeSingle();
+
+      const rawBlocks = existingMetaRow?.content_blocks;
+      if (isValidContentBlocks(rawBlocks)) {
+        existingBlocksForRpc = rawBlocks;
+        existingChallengesForRpc = extractPracticeProblemsFromBlocks(rawBlocks);
+      } else if (!this.unifiedMode) {
+        const canonical =
+          (await this.canonicalRepo.getNoteById(idOrSlug)) ||
+          (await this.canonicalRepo.getNoteBySlug(idOrSlug));
+        if (canonical) {
+          existingBlocksForRpc = canonical.contentBlocks || [];
+          existingChallengesForRpc = normalizePracticeProblems(canonical.practiceProblems);
+        }
+      }
+    }
+
     // 0. Attempt atomic update via PostgreSQL RPC save_note_with_version
     const precomputedBlocks =
       input.content !== undefined
         ? mergePracticeProblemsIntoBlocks(
             parseMarkdownToStructuredBlocks(input.content),
-            input.practiceProblems !== undefined ? normalizePracticeProblems(input.practiceProblems) : []
+            input.practiceProblems !== undefined
+              ? normalizePracticeProblems(input.practiceProblems)
+              : (existingChallengesForRpc ?? [])
           )
-        : undefined;
+        : input.practiceProblems !== undefined
+          ? mergePracticeProblemsIntoBlocks(
+              stripNeuralChallengesBlocks(existingBlocksForRpc ?? []),
+              normalizePracticeProblems(input.practiceProblems)
+            )
+          : undefined;
+
+    const effectiveExpectedVersion = input.expectedVersion ?? cachedNote?.meta.version ?? null;
 
     try {
       const { data: rpcResult, error: rpcError } = await this.client.rpc('save_note_with_version', {
         p_target_id_or_slug: idOrSlug,
-        p_title: input.title ? input.title.trim() : undefined,
-        p_slug: input.slug ? input.slug.trim() : undefined,
-        p_category: input.category ? input.category.trim() : undefined,
+        p_expected_version: effectiveExpectedVersion as unknown as number | undefined,
+        p_title: (input.title !== undefined ? input.title.trim() : null) as unknown as string | undefined,
+        p_slug: (input.slug !== undefined ? input.slug.trim() : null) as unknown as string | undefined,
+        p_category: (input.category !== undefined ? input.category.trim() : null) as unknown as string | undefined,
         p_subcategory: rpcSubcategory as unknown as string | undefined,
         p_clear_subcategory: clearSubcategory,
-        p_description: input.description,
-        p_tags: input.tags,
-        p_reading_time: input.readingTime,
-        p_featured: input.featured,
-        p_order_index: input.order,
-        p_related_slugs: input.related,
-        p_raw_markdown: input.content,
-        p_plain_text: input.content !== undefined ? toPlainText(input.content) : undefined,
-        p_code_examples: input.content !== undefined ? countCodeExamples(input.content) : undefined,
-        p_toc: input.content !== undefined ? (extractHeadings(input.content) as any) : undefined,
-        p_is_archived: input.isArchived,
-        ...(precomputedBlocks !== undefined && input.practiceProblems !== undefined
-          ? { p_content_blocks: precomputedBlocks as unknown as Json }
-          : {}),
+        p_description: (input.description !== undefined ? input.description.trim() : null) as unknown as string | undefined,
+        p_tags: (input.tags !== undefined ? [...input.tags] : null) as unknown as string[] | undefined,
+        p_reading_time: (input.readingTime ?? null) as unknown as number | undefined,
+        p_featured: (input.featured ?? null) as unknown as boolean | undefined,
+        p_order_index: (input.order ?? null) as unknown as number | undefined,
+        p_related_slugs: (input.related !== undefined ? [...input.related] : null) as unknown as string[] | undefined,
+        p_raw_markdown: (input.content ?? null) as unknown as string | undefined,
+        p_plain_text: (input.content !== undefined ? toPlainText(input.content) : null) as unknown as string | undefined,
+        p_code_examples: (input.content !== undefined ? countCodeExamples(input.content) : null) as unknown as number | undefined,
+        p_toc: (input.content !== undefined ? extractHeadings(input.content) : null) as unknown as Json | undefined,
+        p_is_archived: (input.isArchived ?? null) as unknown as boolean | undefined,
+        p_content_blocks: (precomputedBlocks !== undefined ? precomputedBlocks : null) as unknown as Json | undefined,
       });
 
       if (!rpcError && rpcResult) {
@@ -680,85 +722,6 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         const canonical = !this.unifiedMode && row.canonical_note_id
           ? await this.canonicalRepo.getNoteById(row.canonical_note_id)
           : null;
-
-        // Sync structured content_blocks JSONB if not already persisted atomically by the RPC.
-        // Never swallow sync failures or mutate row.content_blocks before DB confirmation.
-        const existingRowBlocks = isValidContentBlocks(row.content_blocks) ? row.content_blocks : [];
-        const hasCanonicalBlockFallback =
-          Boolean(row.canonical_note_id) &&
-          existingRowBlocks.length === 0 &&
-          (Boolean(canonical?.contentBlocks?.length) || Boolean(canonical?.practiceProblems?.length));
-
-        const shouldSyncBlocks =
-          input.content !== undefined ||
-          input.practiceProblems !== undefined ||
-          hasCanonicalBlockFallback;
-
-        if (shouldSyncBlocks) {
-          const baseBodyBlocks =
-            input.content !== undefined
-              ? parseMarkdownToStructuredBlocks(input.content)
-              : existingRowBlocks.length > 0
-                ? stripNeuralChallengesBlocks(existingRowBlocks)
-                : canonical?.contentBlocks?.length
-                  ? stripNeuralChallengesBlocks(canonical.contentBlocks)
-                  : typeof row.raw_markdown === 'string' &&
-                      row.raw_markdown.length > 0 &&
-                      row.raw_markdown !== canonical?.plainText
-                    ? parseMarkdownToStructuredBlocks(row.raw_markdown)
-                    : [];
-
-          const effectiveChallenges =
-            input.practiceProblems !== undefined
-              ? normalizePracticeProblems(input.practiceProblems)
-              : extractPracticeProblemsFromBlocks(existingRowBlocks).length > 0
-                ? extractPracticeProblemsFromBlocks(existingRowBlocks)
-                : hasCanonicalBlockFallback && canonical?.practiceProblems?.length
-                  ? normalizePracticeProblems(canonical.practiceProblems)
-                  : [];
-
-          const blocksToPersist = mergePracticeProblemsIntoBlocks(baseBodyBlocks, effectiveChallenges);
-          let lastSyncError: Error | null = null;
-          let synced = false;
-          const payload = { content_blocks: (blocksToPersist ?? []) as unknown as NonNullable<Json> };
-
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              const res = !this.unifiedMode && row.canonical_note_id
-                ? await asLegacySupabaseClient(this.client)
-                    .from('user_note_overrides')
-                    .update(payload)
-                    .eq('user_id', userId)
-                    .eq('canonical_note_id', row.canonical_note_id)
-                    .select('*')
-                    .single()
-                : await this.client
-                    .from('user_notes')
-                    .update(payload)
-                    .eq('user_id', userId)
-                    .eq('id', row.id)
-                    .select('*')
-                    .single();
-
-              if (!res.error) {
-                synced = true;
-                break;
-              }
-              lastSyncError = new Error(`[${res.error.code}]: ${res.error.message}`);
-            } catch (syncErr) {
-              lastSyncError = syncErr instanceof Error ? syncErr : new Error(String(syncErr));
-            }
-          }
-
-          if (!synced) {
-            this.invalidateCache();
-            throw new Error(
-              `Note text was saved, but synchronizing structured blocks failed (${lastSyncError?.message || 'unknown error'}). Please retry saving.`
-            );
-          }
-
-          row.content_blocks = blocksToPersist;
-        }
 
         this.invalidateCache();
         if (row.canonical_note_id) {
@@ -769,6 +732,11 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
       }
 
       if (rpcError && rpcError.code !== 'PGRST202' && rpcError.code !== '42883') {
+        if (rpcError.code === 'P0002' || rpcError.message?.includes('Concurrency conflict')) {
+          throw new Error(
+            'Concurrency conflict: This note was updated elsewhere since you opened it. Please refresh to load the latest version and reapply your changes.'
+          );
+        }
         throw new Error(`Failed to update note [${rpcError.code}]: ${rpcError.message}`);
       }
     } catch (rpcErr: any) {
@@ -791,6 +759,11 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
 
     if (userNoteRow) {
       const existing = userNoteRow as unknown as UserNoteRow;
+      if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
+        throw new Error(
+          `Concurrency conflict: This note was updated elsewhere since you opened it (current: v${existing.version}, expected: v${input.expectedVersion}). Please refresh to load the latest version and reapply your changes.`
+        );
+      }
       const targetSlug = input.slug !== undefined ? input.slug.trim() : existing.slug;
 
       // Check slug collision if slug changed
@@ -854,16 +827,23 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         client_updated_at: now,
       };
 
+      const expectedVer = input.expectedVersion ?? existing.version;
       const { data: updatedData, error: updateError } = await this.client
         .from('user_notes')
         .update(updateRecord)
         .eq('id', existing.id)
         .eq('user_id', userId)
+        .eq('version', expectedVer)
         .select('*')
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         throw new Error(`Failed to update user note [${updateError.code}]: ${updateError.message}`);
+      }
+      if (!updatedData) {
+        throw new Error(
+          'Concurrency conflict: This note was updated elsewhere since you opened it. Please refresh to load the latest version and reapply your changes.'
+        );
       }
 
       this.invalidateCache();
@@ -935,16 +915,28 @@ export class SupabasePersonalNoteRepository implements INoteRepository {
         client_updated_at: now,
       };
 
+      if (input.expectedVersion !== undefined && existingOverride.version !== input.expectedVersion) {
+        throw new Error(
+          `Concurrency conflict: This note was updated elsewhere since you opened it (current: v${existingOverride.version}, expected: v${input.expectedVersion}). Please refresh to load the latest version and reapply your changes.`
+        );
+      }
+      const expectedOverrideVer = input.expectedVersion ?? existingOverride.version;
       const { data: updatedData, error: updateError } = await asLegacySupabaseClient(this.client)
         .from('user_note_overrides')
         .update(updateRecord)
         .eq('id', existingOverride.id)
         .eq('user_id', userId)
+        .eq('version', expectedOverrideVer)
         .select('*')
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         throw new Error(`Failed to update note override [${updateError.code}]: ${updateError.message}`);
+      }
+      if (!updatedData) {
+        throw new Error(
+          'Concurrency conflict: This note was updated elsewhere since you opened it. Please refresh to load the latest version and reapply your changes.'
+        );
       }
 
       this.invalidateCache();

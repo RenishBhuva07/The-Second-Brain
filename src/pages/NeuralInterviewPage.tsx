@@ -188,7 +188,10 @@ export function NeuralInterviewPage() {
       },
       updatedQuestion
     );
-    await updateNote(latestNote!.id, { content: updatedMarkdown });
+    await updateNote(latestNote!.id, {
+      content: updatedMarkdown,
+      expectedVersion: latestNote!.meta.version,
+    });
     setToast({ message: 'Question updated', variant: 'status' });
   };
 
@@ -207,7 +210,10 @@ export function NeuralInterviewPage() {
         blockIndex: deletingItem.blockIndex,
         questionId: deletingItem.questionId,
       });
-      await updateNote(latestNote!.id, { content: updatedMarkdown });
+      await updateNote(latestNote!.id, {
+        content: updatedMarkdown,
+        expectedVersion: latestNote!.meta.version,
+      });
       setDeletingItem(null);
       setToast({ message: 'Question deleted', variant: 'status' });
     } catch (err) {

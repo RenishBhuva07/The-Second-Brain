@@ -90,6 +90,7 @@ export interface UpdateNoteInput {
   related?: string[];
   isArchived?: boolean;
   practiceProblems?: NeuralChallenge[];
+  expectedVersion?: number;
 }
 
 export interface StoredUserNote {
